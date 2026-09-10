@@ -79,3 +79,6 @@ coverage/
 
 # Publish workflows pack here before handing the tarballs to `npm publish`.
 dist-tarballs/
+
+# Superpowers SDD scratch
+.superpowers/
