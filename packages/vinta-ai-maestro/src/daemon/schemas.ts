@@ -1235,6 +1235,61 @@ export const PlanScheduleResponseSchema = z.strictObject({
 })
 
 // ---------------------------------------------------------------------------
+// Settings — §18.6
+// ---------------------------------------------------------------------------
+
+/** A path into `.vinta-ai-workflows.yaml`: keys, and indices into sequences. */
+export const SettingsPathSchema = z
+  .array(z.union([z.string().min(1).max(200), z.number().int().min(0)]))
+  .min(1)
+  .max(16)
+
+/** One change the form made. The form sends these, never the document (§18.6). */
+export const SettingsEditSchema = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('set'), path: SettingsPathSchema, value: z.json() }),
+  z.strictObject({ op: z.literal('delete'), path: SettingsPathSchema }),
+])
+
+/** sha256 of the file's text, as the read returned it. */
+const SettingsHashSchema = z.string().regex(/^[0-9a-f]{64}$/)
+
+/** A save or a check: the form's edits, or the YAML tab's whole text, over the read's hash. */
+export const SettingsChangeRequestSchema = z.union([
+  z.strictObject({ hash: SettingsHashSchema, edits: z.array(SettingsEditSchema).min(1).max(1000) }),
+  z.strictObject({ hash: SettingsHashSchema, text: z.string().max(1_000_000) }),
+])
+
+export const SettingsResponseSchema = z.strictObject({
+  /** The file's name, relative to the checkout. */
+  file: z.string(),
+  text: z.string(),
+  hash: SettingsHashSchema,
+  /** `false` when the text is not YAML: the page shows the YAML tab alone. */
+  parses: z.boolean(),
+  /** The parsed file, or `null` when it does not parse. */
+  value: z.unknown(),
+  /** What is wrong with the file as it stands. Paths and rules, never values. */
+  issues: z.array(IssueSchema),
+  /** The bundled `vinta-ai-workflows-config.v1.schema.json` the form is drawn from. */
+  schema: z.record(z.string(), z.unknown()),
+  /** Top-level fields the form shows read-only, and the skill that changes them. */
+  bootstrapOwned: z.array(z.string()),
+  bootstrapSkill: z.string(),
+})
+
+export const SettingsCheckResponseSchema = z.strictObject({
+  valid: z.boolean(),
+  issues: z.array(IssueSchema),
+  /** Bootstrap-owned fields the change would alter — warned about, not refused. */
+  bootstrapChanged: z.array(z.string()),
+})
+
+export const SettingsSaveResponseSchema = z.strictObject({
+  settings: SettingsResponseSchema,
+  bootstrapChanged: z.array(z.string()),
+})
+
+// ---------------------------------------------------------------------------
 // The WebSocket envelope
 // ---------------------------------------------------------------------------
 
@@ -1377,6 +1432,11 @@ export type EventPage = z.infer<typeof EventPageSchema>
 export type JournalEvent = z.infer<typeof JournalEventSchema>
 export type Frame = z.infer<typeof FrameSchema>
 export type Issue = z.infer<typeof IssueSchema>
+export type SettingsEdit = z.infer<typeof SettingsEditSchema>
+export type SettingsChangeRequest = z.infer<typeof SettingsChangeRequestSchema>
+export type SettingsResponse = z.infer<typeof SettingsResponseSchema>
+export type SettingsCheckResponse = z.infer<typeof SettingsCheckResponseSchema>
+export type SettingsSaveResponse = z.infer<typeof SettingsSaveResponseSchema>
 export type WorkflowResponse = z.infer<typeof WorkflowResponseSchema>
 export type WorkflowListResponse = z.infer<typeof WorkflowListResponseSchema>
 export type PlanIssueResponse = z.infer<typeof PlanIssueSchema>

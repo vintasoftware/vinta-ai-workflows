@@ -22,7 +22,7 @@
  * ever changes shape.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -47,6 +47,13 @@ const localBin = (...segments) => join(PACKAGE_ROOT, 'node_modules', ...segments
 
 run(process.execPath, [localBin('typescript', 'bin', 'tsc'), '-p', 'tsconfig.build.json'])
 run(process.execPath, [localBin('vite', 'bin', 'vite.js'), 'build', '--config', 'ui/vite.config.ts'])
+
+// `tsc` emits code and nothing else, and the Settings view (§18.6) validates
+// `.vinta-ai-workflows.yaml` against this schema at runtime. A tarball without
+// it would answer every settings read with a missing-file error. The copy in
+// `src/config/` is kept equal to the repo root's by `tests/settings.test.ts`.
+const CONFIG_SCHEMA = 'vinta-ai-workflows-config.v1.schema.json'
+copyFileSync(join(PACKAGE_ROOT, 'src', 'config', CONFIG_SCHEMA), join(PACKAGE_ROOT, 'dist', 'config', CONFIG_SCHEMA))
 
 const entry = join(PACKAGE_ROOT, 'dist', 'cli', 'bin.js')
 const source = readFileSync(entry, 'utf8')

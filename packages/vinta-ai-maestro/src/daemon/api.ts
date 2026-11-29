@@ -130,6 +130,7 @@ import {
   type WorkflowResponse,
 } from './schemas.ts'
 import { registerPlanRoutes } from './plans.ts'
+import { registerSettingsRoutes } from './settings.ts'
 import { createWorkflowStore, isWorkflowId, plansDirFor } from './workflows.ts'
 
 /**
@@ -2024,6 +2025,9 @@ export function createApi(options: ApiOptions): Hono {
 
   // §19: plans under review, read from the same `ai-plans/` the editor opens.
   registerPlanRoutes(app, { repoDir, stateRoot: journal.root, workflows: store })
+
+  // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
+  registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })
 
   return app
 
