@@ -38,7 +38,7 @@ Today `implement-plan` *is* the orchestrator, written as a prompt. That prompt i
 
 **Non-goals, stated so they don't get built by accident:**
 
-- Authoring plans. `plan-feature` keeps that job; `vinta-ai-maestro` executes and reports back (§13.6).
+- Authoring plans. `plan-feature` keeps that job; `vinta-ai-maestro` executes and reports back (§13.6). Hosting the session that runs `create-spec` or `plan-feature` (§21) is not authoring: the skill's agent writes every question and every artifact.
 - Multi-user access control. Runs are operator-owned; anyone who can reach the daemon can drive it, which is why it binds loopback behind a token.
 - Speculative execution — starting a node on a dependency that is reviewed-green but not yet merged. It would cut latency on deep chains, and it makes every rollback path a partial-rebase problem. Revisit only with a measured critical path (§13.3) showing it would pay.
 
@@ -741,6 +741,8 @@ React + Vite, served by `vinta-ai-maestro ui` at `127.0.0.1` behind a random tok
 | Editor | `vinta-dag-editor` in edit mode (add node, draw dependency, set gates/harness/model/effort) plus `vinta-state-machine-editor` for pipelines |
 | Plans | §19's review page for a plan that has not run: the graph coloured by review state, each phase's brief, composed prompts and gates, its crew member and effort, the plan's markdown, a gate matrix, the projected schedule, comments anchored to any of them, and the conversation with the agent that wrote the plan |
 | Logs | The daemon's own log (§13.8) — level, run, node and substring filters, following the tail. Its own section rather than a run panel, because the records worth reading most are the ones with no run to file them under |
+| New feature | `#/authoring`, a **New feature** section: a feature prompt, a harness, model and effort, and the list of authoring sessions with their status. `#/authoring/<id>` is one session (§21): its interview inline (the Interview view's component, against the `ui`'s mounted interview routes), the agent's transcript, a message box, Stop and Discard, any out-of-scope writes, and, once the spec is written, the spec rendered with **Generate plan**. A plan session hands over to Plans when its plan validates |
+| Settings | `#/settings`: `.vinta-ai-workflows.yaml` as a form generated from its schema, with a YAML tab (§18.6). Bootstrap-owned fields are read-only with the skill that changes them named; a save is validated whole and refused on a stale read |
 | Interview | `interview.html`, served by `vinta-ai-maestro interview` (§20) rather than by `ui`: an agent's interview as a form, one decision per screen — the rail of groups and decisions, the decision with its context, explainer and option cards, the question panel for the agent — and a bar that moves between decisions and submits the round |
 
 The run view and the workflow editor are **the same component in two modes**, which is what keeps them from drifting into two different pictures of the same graph.
@@ -1279,6 +1281,24 @@ A claude-code `PreToolUse` hook (`guard-hook`) is installed for every spawn in e
 - **opencode enforcement.** Its plugin API could host the guard before a call runs.
 - **A plan branch on a remote.** The reload reads the local ref, and a commit pushed from another machine is not fetched.
 
+### 18.6 Editing the configuration
+
+The **Settings** view (§10) edits `.vinta-ai-workflows.yaml`, the whole file and not only the two blocks a run reads. The file is the project's single source of truth for the bootstrap and every skill, and a person tuning a gate command should not need a second tool for the PR policy beside it.
+
+**The form is generated from the schema.** `vinta-ai-workflows-config.v1.schema.json` is bundled into maestro's build, and a test fails when the bundled copy differs from the root's. Objects become sections, enums become selects, booleans become toggles, strings and numbers become inputs, scalar lists become list editors, and keyed maps (`maestro.gates`, `maestro.resources`, `commands`) become keyed lists with add and remove. A `description` becomes the field's help text. A subtree the generator cannot draw faithfully (a `oneOf` with overlapping branches) falls back to an inline YAML editor for that subtree alone, not to a guess. The **YAML** tab is the file's text.
+
+**Bootstrap-owned fields are shown, not edited, in the form**: `schema_version`, `vinta_ai_workflows_version`, `last_synced_at`, `vendors`, `stacks`, `stack_specialist_agents`, `foundation_skills`, `foundation_agents`, `integrations`. Each one decides what is installed in `ai-tools/`, and changing it without re-running the skill that installs things leaves the file describing a project that does not exist. Each is labelled with that skill (`vinta-update-project-skills`). The YAML tab can still change them, and a save that does gets a warning that names the skill.
+
+**A save writes what changed, and keeps the file a person wrote.** As in §18.1's editor, the form sends the changed paths, not the document. The server applies them to the file's parsed `yaml` Document, which keeps comments, key order and quoting, and writes back the edited text. A save from the YAML tab replaces the text. Either way, before anything is written:
+
+- The result is validated against the bundled schema (Ajv, strict 2020-12, the same check `npm run validate-schemas` makes) and against `config/project-config.ts`'s own validation, which is the load a run does. Any issue refuses the save with each issue's path and rule, never the value (§11).
+- A read returns the file's content hash, and a save carries it. A file that changed since the read is refused `409 stale`, because an agent or a person in an editor may have written it meanwhile, and the page reloads it.
+- The write is atomic. A file that does not parse is shown in the YAML tab and is never overwritten from the form.
+
+`POST /api/settings/check` runs the same validation without writing, which is what the form's inline errors read. All settings routes take only the operator's token.
+
+**A save does not reach a live run.** A run reads the configuration from its plan branch (§18.2), and the page says so: a change reaches a running plan when it is committed and merged there. The page never commits. No file means a project that has not been bootstrapped, so the page says to run the bootstrap. It does not write a skeleton that would pass for the bootstrap's output.
+
 ## 19. Plan review
 
 A plan is cheapest to fix before anything has run, and a reviewer who sees only the markdown sees half of what will happen. The other half is three things: the graph, the prompts each agent will be sent, and the gates each phase must pass. Plan review puts all of it on one page and gives the reviewer a channel back to the agent that wrote the plan.
@@ -1336,7 +1356,7 @@ The page polls the review every two seconds, along with a stamp of every file th
 
 ### 19.5 Not done here
 
-- **A hosted reviser.** When no agent is listening, messages wait. Spawning a harness to answer them would add an author maestro would have to permission. A §17-style adapter for that is the natural next step.
+- ~~**A hosted reviser.**~~ **Done in §21.4**: a hosted `plan-feature` session listens in place of `review wait`, under the `ui`'s permission.
 - **Multi-reviewer identity.** A comment's author is `human`, with an optional name. Runs are operator-owned (§1), and so are reviews.
 - **Line-anchored comments on the plan.** Anchors are headings, not lines. A heading survives the edits a review causes; a line number does not.
 
@@ -1368,5 +1388,60 @@ Both schemas are generated from `src/interview/document.ts`. The agent's loop is
 
 ### 20.4 Not done here
 
-- **Hosting the interviewer.** When no agent is running `wait`, a submitted round waits. Spawning a harness to read it would make maestro the author of the interview.
+- ~~**Hosting the interviewer.**~~ **Done in §21.** Maestro hosts a session for the interview; the skill's agent still writes every question, so maestro is still not the author.
 - **Editing a round from the page.** The person answers; the agent revises by writing the next round. A page that let the person rewrite a question would leave two authors of one file.
+
+---
+
+## 21. Hosted authoring
+
+A feature reaches maestro as a plan, and before this section every plan began in a terminal: a person opened their harness, invoked `create-spec`, answered its interview (in chat or on §20's page), invoked `plan-feature` on the spec, answered a second interview, opened §19's review and kept a session attached to it with `review wait`. The browser already held most of that work, but no part of it could start there, and a terminal had to stay attached throughout.
+
+Hosted authoring starts the whole path from the `ui`. A person types the feature, answers the spec interview on the page, presses **Generate plan**, answers the plan interview, and reviews the plan on §19's page while the same hosted session answers the review. This crosses two lines this document had drawn: §20.4 left *hosting the interviewer* undone, and §19.5 left *a hosted reviser* undone. It does not cross the §1 non-goal. **Maestro hosts the session; the skill still authors.** The skill's agent writes every question, every reply and every artifact; maestro starts the session, carries the person's answers to it, checks what it claims, and shows the result. Nothing in this section has maestro write a word of a spec or a plan.
+
+### 21.1 The session
+
+An **authoring session** is one hosted agent conversation running one skill in the main checkout: `create-spec`, or `plan-feature`. A lane is the wrong place for it, because a spec and a plan are written beside the code they describe, on the branch the person is on, and nothing about either needs isolation from a run. Its record is `.vinta-ai-maestro/authoring/<id>/session.json`: the skill, harness, model and effort; the permission it runs under; its status; the vendor's session id; its interview directory; its inputs (the spec, for a plan session); the artifacts it reported; and the session it was started from. The transcript is `transcript.jsonl` beside it, in the normalized entries a phase's transcript uses, so the run view's transcript renderer draws it unchanged. All of it lives in the project, gitignored, for §11's reasons. The feature prompt is the person's text about their codebase, so it is stored there and nowhere else. It is never logged, and `purge --authoring [<id>]` removes the record.
+
+**The brief names the skill by path.** Since workflow skills load only when invoked by name, the first turn says to follow `ai-tools/skills/<skill>/SKILL.md`. It quotes the person's feature prompt verbatim in a fence, gives the interview directory, and says the session is hosted, which is the contract in §21.2. The skill file must exist. A project without it is refused `skill_missing`, and the page prints the bootstrap command instead of a session that would improvise the skill from memory. The session's environment carries `VINTA_AI_MAESTRO_AUTHORING_SESSION=<id>`, which the skills read as the same signal.
+
+**Who works it is the person's choice.** The page offers the three adapters (§7) with a model and an effort, and remembers the last choice in the browser. The adapter is driven the way the coordinator is (`monitor/monitor.ts`): `spawn` with the brief, keep the vendor's session id, and `resumeSessionId` on every later turn, down `defaults.model_fallbacks` when a model is out of quota. It runs under the `ui`'s `--permission`, with `judged` dropping to `auto` as the coordinator's does (`judged` needs a run's hook). On claude-code the session gets a settings file that allows writes only under `project.ai_plans_dir` and its own interview directory. On the other two harnesses the brief states that scope, and every turn end compares `git status` before and after the turn. The page lists any file changed outside the scope as a warning. The warning names the paths, never their contents.
+
+**One turn at a time, and none between turns.** Each session keeps a serial queue, as the coordinator does, so an answer and an operator message never share a turn. More than one session may exist per project, each with its own directory. While a session waits for a person, no process of it is alive, so a closed tab or a stopped `ui` loses nothing. A session recorded `working` whose turn is gone after a `ui` restart becomes `interrupted`. Resuming it sends "your last turn was cut off; read the interview directory and continue". A vendor that has forgotten the session (§15.4) gets a cold brief that also points at the interview directory. The rounds and answers there are the record of what was asked and decided, so a lost conversation costs a re-read and loses no decisions.
+
+Statuses: `starting`, `working`, `awaiting_answers`, `awaiting_review`, `interrupted`, `stalled`, `done`, `failed`, `cancelled`.
+
+### 21.2 The turn-based interview
+
+§20's agent loop blocks in `interview wait` inside one long turn, which is right for a session a person runs in a terminal and wrong for a hosted one: it pins a live process to every unanswered round and loops on a harness's command timeout. A hosted session ends its turn instead, and the answers start the next one. The contract is written once, in the `interview-ui` skill's *Hosted by maestro* section, so the brief points at it rather than restating it:
+
+- The surface is decided: the browser. No surface question, no `interview start|wait|stop`, no URL to share. The page is the `ui`'s.
+- No question goes through chat or the harness's question tool, because no person reads the terminal. Every question for the person is a decision in a round.
+- A turn ends with a status block. `status: AWAITING_ANSWERS` with `round: NN` after writing a round. `status: DONE` with `artifacts:` once the artifact is written. `status: BLOCKED` with a one-line `reason:` when it cannot go on.
+
+**The block is a claim, and maestro checks it against the files.** `AWAITING_ANSWERS` holds only when `rounds/round-NN.json` parses under `interview-round.v1` and has no answers. `DONE` holds only when each artifact exists inside `project.ai_plans_dir`, after following symlinks. For a plan session that means the markdown and its `workflow.json`, and the workflow passes §19.4's `validate`. A claim that does not hold is answered once, in the same session, with what failed by location (`round-03.json: /groups/1/decisions/0/input: required`, `validate: 2 issues`), never with the file's text. A second failure makes the session `stalled`, with the reason on the page and a box to message the agent or retry. A turn that ends with no block, or with a question tool call as its last act (`src/questions` reads it as it reads a phase's), is answered the same way: once with the contract, then `stalled`.
+
+**Answers resume the session.** The interview routes are §20.2's app (`createInterviewApp`), mounted in the `ui` under `/api/authoring/:id/interview` behind the operator's token rather than a token of its own. Validation, write-once and `409` are unchanged. A submission writes `answers/round-NN.json` and queues the turn "Round NN is answered: `<path>`". The `interview` CLI is unchanged for the terminal path. `interview start` inside a hosted session (the environment variable is set) is refused `hosted_session`, because a second server on the same directory would take answers the host never relays.
+
+**The person may talk to the agent between rounds.** A message box sends free text as the next turn, prefixed "From the operator:", which the skill treats as interview input. The page offers **Stop** (cut the running turn; the session is `interrupted`) and **Discard** (`cancelled`; the record stays until purged).
+
+### 21.3 From spec to plan
+
+A `create-spec` session that ends `done` shows its spec rendered from the artifact, beside **Generate plan**. That starts a `plan-feature` session with the spec as its input and the spec session as its origin. Harness and model start from the spec session's and can be changed. `plan-feature`'s Step 0 has the same browser surface `create-spec`'s has, and reads the spec first, so its rounds hold the decisions a plan adds (phase granularity, flag, rollout, staffing) rather than the spec's again.
+
+A plan session's `DONE` is checked as above, and then the session does not end. It becomes the plan's reviewer (§21.4), its status `awaiting_review`, and the page hands over to `#/plans/<workflow-id>`.
+
+### 21.4 The hosted reviser
+
+§19.3's listener is a terminal session beating a heartbeat while it blocks in `review wait`. A hosted plan session is the listener without the block. Its claim is written into the same `.vinta-ai-maestro/reviews/<id>.listener.json` as `host: { kind: 'authoring', session: <id> }`, and the page shows a fourth state, **hosted**, beside listening, working and away. When the person sends ("Send to agent"), the `ui` marks the message delivered under the review lock, as `review wait` does. It then queues a turn carrying the JSON object `review wait` would have printed, so the skill's handling of a message is one piece of text whichever way it arrives. The agent answers through `review reply` and edits the plan as §19.3 describes. §19.2's authorship rule is unchanged: the browser writes only as the person, and only the agent's `review reply` writes as the agent. It ends the turn `status: AWAITING_REVIEW`. An approval ends it `status: DONE`, and the session with it.
+
+**One listener per plan.** While a hosted claim stands, `review wait` from another process is refused `hosted_listener`, naming the session. `--take-over` releases the claim, and the hosted session ends `done` with `review_taken_over`. A claim whose session is `failed` or `cancelled` is not a claim.
+
+**Any plan can get one.** A plan with no listener shows **Host an agent here** on the away state, beside the `review wait` command it already prints. It starts a `plan-feature` session briefed to review this plan: no interview, straight to `awaiting_review`. So a plan written in a terminal can still be reviewed with nobody keeping that terminal attached.
+
+### 21.5 Not done here
+
+- **Starting the run from the authoring page.** An approved plan is run from the Plans and Runs views as before.
+- **Write scoping on codex and opencode.** Their writes outside the scope are reported, not refused (§21.1).
+- **Concurrent authoring across projects.** One project per daemon (§1) holds here too.
+- **Editing a round from the page.** §20.4's reason stands.
