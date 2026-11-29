@@ -5,6 +5,26 @@ All notable changes to `vinta-ai-workflows` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`plan-feature` can hold its Step 0 interview in the browser.** When
+  `interview-ui` is installed, it asks once whether to make the plan decisions
+  in the browser or in chat, as `create-spec` already does. In the browser,
+  each question becomes a decision on maestro's interview page, with the
+  spec's answers quoted back and each option's effect on the phase graph
+  stated. Group H–J questions come in later rounds, after the data model and
+  API are settled.
+- **Skills know when maestro hosts them.** `interview-ui` gains a **Hosted by
+  maestro** section, which `create-spec` and `plan-feature` follow when
+  `VINTA_AI_MAESTRO_AUTHORING_SESSION` is set. In that mode they don't ask
+  which surface to use, never ask in chat, and end every turn with a status
+  block (`AWAITING_ANSWERS`, `AWAITING_REVIEW`, `DONE` or `BLOCKED`). This
+  lets maestro's UI start a spec from a prompt, drive both interviews and
+  answer plan-review comments without a terminal attached. Outside a hosted
+  session, nothing changes.
+
 ## [0.10.0] — 2026-11-26
 
 ### Changed
