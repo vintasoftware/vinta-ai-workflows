@@ -20,6 +20,25 @@ Ask below in **batched, numbered groups**. Skip only when SPEC.md or prior conve
 
 Drop irrelevant groups; don't drop questions inside relevant group:
 
+### Pick the interview surface first — browser or chat
+
+When `ai-tools/skills/interview-ui/SKILL.md` exists in the project, ask once before the first batch, via `AskUserQuestion`: *"Where do you want to make the plan decisions?"*, with the options `In the browser (one decision per screen, with diagrams)` and `Here in chat`. The browser needs `vinta-ai-maestro` runnable from the project (`npx --no-install vinta-ai-maestro`, or `npx vinta-ai-maestro`) and a browser on this machine. When either is in doubt, say so and default to chat. When the skill is absent, interview in chat and don't mention the browser.
+
+**Hosted by maestro.** When your first message says maestro hosts this session (`VINTA_AI_MAESTRO_AUTHORING_SESSION` is set), the surface is the browser and there is nothing to ask. Follow the browser surface below, with the changes in the **Hosted by maestro** section of `ai-tools/skills/interview-ui/SKILL.md`: no `interview start|wait|stop`, no chat or `AskUserQuestion` questions, and every turn ends with a status block. Your `DONE` block lists the plan markdown and its `workflow.json`, after `validate` passes. The review then continues in the same session (see "Review the plan with the human").
+
+**Browser surface.** Follow `ai-tools/skills/interview-ui/SKILL.md`. Everything below about *what* to ask still holds: groups A–J, the clarity loop, the read-back and the exit conditions. What changes is *how*:
+
+- Read the spec before writing round 1, and quote it back. A decision the spec already settles is not asked again. Put it in the round's `intro` as "settled by the spec" so the person can see it was read.
+- Each numbered question below becomes one **decision** in a round file (`interview-round.v1`). Its finite options become `input.options[]`, each with a `consequences` line saying what picking it does to the plan: a phase added or split, a wave that can no longer run in parallel, a feature flag and its removal phase, a migration that becomes a one-way door. Mark your recommended default. Questions with no candidate answers are `text` inputs.
+- `context` quotes what you already know that bears on the decision: the spec's use-cases, earlier answers, repo facts you found (the model a field lands on, the endpoint a change touches). Draw a Mermaid diagram for data flows and for the phase graph a choice would produce. When the options need a comparison table to be weighed, add an `explainer` doc under `docs/`.
+- Round 1 covers what the spec leaves open in groups A–D, plus phase granularity. Groups E–G depend on the data model and API those answers fix, and H–J depend on the shape of the rollout, so they go in later rounds with that context quoted back. Never put every group in one round.
+- The clarity loop is the next round. `replies[]` answers every question from the previous `answers` file. Re-ask any decision an answer could change.
+- The read-back is a `kind: "readback"` round. `summary` carries the one-paragraph read-back, and a single `confirm` decision carries `Looks good` / `Some corrections (I'll list)` / `More to clarify` / `Stop, rethink`, with `allow_other: true`.
+- A `waived` answer means "not applicable". Record it in **Guiding Decisions** as out of scope, never under **Open Questions**. Quote `note` fields; don't paraphrase them.
+- In chat, say only which round is ready and at what URL. The decisions happen in the browser.
+
+**Chat surface.** Continue below as written.
+
 ### Use `AskUserQuestion` for finite-choice questions
 
 Every question in groups B–J with discrete answer set — yes/no, named option, finite enum — **must** go through `AskUserQuestion` tool, not free-form prose. `AskUserQuestion` = Claude Code's name; on other harnesses use the equivalent structured question tool (OpenCode `question`, Codex `request_user_input`, Cursor `AskQuestion`, Copilot `askQuestions`, Gemini `ask_user` — see **Asking the human** in [AGENTS.md](../../../AGENTS.md)). Why:
@@ -1180,6 +1199,19 @@ A plan is cheapest to change before anything runs. Once both files are written a
 | `Done for now` | always | "Stop here. The plan can be reviewed later." |
 
 When maestro is not installed, add one line before the question: a visual review page with comments and a chat comes with `vinta-ai-maestro`. Do not install it.
+
+**Hosted by maestro.** When maestro hosts this session, don't ask: the review happens on the page, and maestro has already opened it. Skip steps 1 and 3 of "The review page" below. Never run `review open` or `review wait`, because a hosted session is the plan's listener and `review wait` refuses to run while it is. Instead:
+
+1. Post the opening message (step 2) with `review reply`, then end your turn with:
+
+   ```
+   status: AWAITING_REVIEW
+   ```
+
+2. When the person sends something, your next turn carries the same JSON object `review wait` would print, with `kind: "messages"`. Handle each comment as step 4 says, through `review reply`, then end the turn with `status: AWAITING_REVIEW` again.
+3. On `kind: "approved"`, end with `status: DONE`. The session ends there.
+
+A session started on the page's **Host an agent here** button begins at item 1 above, for a plan that is already written. Its first message names the workflow.
 
 ### The review page
 

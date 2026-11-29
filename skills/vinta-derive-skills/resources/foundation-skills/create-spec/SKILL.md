@@ -22,6 +22,8 @@ For finite-set answers, **list options**. Provide one-sentence **why** so they u
 
 When `ai-tools/skills/interview-ui/SKILL.md` exists in the project, ask once before the first batch, via `AskUserQuestion`: *"Where do you want to make the spec decisions?"* — `In the browser (one decision per screen, with diagrams)` or `Here in chat`. Browser needs `vinta-ai-maestro` runnable from the project (`npx --no-install vinta-ai-maestro`, or `npx vinta-ai-maestro`) and a browser on this machine; when in doubt, say so and default to chat. When the skill is absent, interview in chat; don't mention the browser.
 
+**Hosted by maestro.** When your first message says maestro hosts this session (`VINTA_AI_MAESTRO_AUTHORING_SESSION` is set), the surface is the browser and there is nothing to ask. Follow the browser surface below, with the changes in the **Hosted by maestro** section of `ai-tools/skills/interview-ui/SKILL.md`: no `interview start|wait|stop`, no chat or `AskUserQuestion` questions, and every turn ends with a status block. Your `DONE` block lists the spec file.
+
 **Browser surface.** Follow `ai-tools/skills/interview-ui/SKILL.md`. Everything below about *what* to ask still holds — groups A–I, the clarity loop, the read-back, the exit conditions. What changes is *how*:
 
 - Each numbered question below becomes one **decision** in a round file (`interview-round.v1`). Its `*Why:*` line is the decision's `why`. Its finite options become `input.options[]`, each with a `consequences` line saying what picking it means for the spec and the plan (a new phase, a one-way door, a dependency). Mark your recommended default. Genuinely open questions (A2, C1) are `text` inputs.

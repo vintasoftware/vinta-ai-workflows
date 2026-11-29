@@ -1,6 +1,6 @@
 ---
 name: interview-ui
-description: Run an agent interview as a full-screen browser form instead of a chat exchange. The agent writes one round at a time as JSON (`interview-round.v1`) plus Markdown/Mermaid or HTML explainer docs; `vinta-ai-maestro interview` serves the interview page — the same design system as maestro's run monitor — where the user answers one decision per screen with context, diagrams, and per-option consequences in view, and writes the answers back as JSON (`interview-answers.v1`) to unblock the agent. The chat panel inside the page is for questions to the agent, not decisions. Used by `create-spec` for its Step 0 interview when the user prefers the browser; reusable by any skill with a decision-heavy interview. Use when a user says "open the interview in the browser", "I want to see the options properly", "walk me through the decisions in a UI", or when a skill delegates its interview here.
+description: Run an agent interview as a full-screen browser form instead of a chat exchange. The agent writes one round at a time as JSON (`interview-round.v1`) plus Markdown/Mermaid or HTML explainer docs; `vinta-ai-maestro interview` serves the interview page — the same design system as maestro's run monitor — where the user answers one decision per screen with context, diagrams, and per-option consequences in view, and writes the answers back as JSON (`interview-answers.v1`) to unblock the agent. The chat panel inside the page is for questions to the agent, not decisions. Used by `create-spec` and `plan-feature` for their Step 0 interviews when the user prefers the browser, and always when maestro's UI hosts the session (turn-based, ending each turn with a status block); reusable by any skill with a decision-heavy interview. Use when a user says "open the interview in the browser", "I want to see the options properly", "walk me through the decisions in a UI", or when a skill delegates its interview here.
 disable-model-invocation: true
 ---
 
@@ -33,7 +33,7 @@ No network access is needed from the browser: the page, its Markdown renderer an
 
 ### 0. Decide the surface
 
-Only when the calling skill hasn't already decided. `AskUserQuestion`: *"Where do you want to make the interview decisions?"* with options `In the browser (one decision per screen, with diagrams)` and `Here in chat`. Browser requires `vinta-ai-maestro` to be runnable and the user to have a browser on this machine; if either is in doubt, say so and default to chat.
+Only when the calling skill hasn't already decided, and never when maestro hosts the session (see [Hosted by maestro](#hosted-by-maestro)). `AskUserQuestion`: *"Where do you want to make the interview decisions?"* with options `In the browser (one decision per screen, with diagrams)` and `Here in chat`. Browser requires `vinta-ai-maestro` to be runnable and the user to have a browser on this machine; if either is in doubt, say so and default to chat.
 
 ### 1. Start the server once per interview
 
@@ -94,6 +94,40 @@ vinta-ai-maestro interview stop --dir .vinta-ai-workflows/interviews/<slug>
 ```
 
 After the artefact is written. `status` prints the server state and which rounds are answered, useful when resuming an interrupted interview: start the server again, and `wait` on the first unanswered round.
+
+## Hosted by maestro
+
+Maestro's UI can start the session itself: a person types the feature on its **New feature** page, and maestro runs the calling skill in a headless agent session. You are hosted when your first message says so and names the interview directory, and when `VINTA_AI_MAESTRO_AUTHORING_SESSION` is set in your environment. Steps 0, 1, 3 and 6 above change. Steps 2, 4 and 5 (writing rounds, reading answers, the read-back) stay exactly as written, and so does everything the calling skill says about *what* to ask.
+
+- **The surface is decided: the browser.** Do not ask where to hold the interview. Do not run `interview start`, `wait` or `stop`. The page is part of maestro's UI and is already open, so there is no URL to give anyone. `interview start` refuses to run in a hosted session.
+- **Nobody reads your terminal.** Do not ask anything in chat or through your harness's question tool (`AskUserQuestion` and its equivalents). A question for the person is a decision in a round, including one you would normally ask in chat, such as "anything I got wrong before I draft?" (that is the read-back round).
+- **End every turn with a status block** as the last thing in your final message. Maestro reads it, checks it against the files, and starts your next turn when there is something to do:
+
+  ```
+  status: AWAITING_ANSWERS
+  round: 03
+  ```
+
+  after writing `rounds/round-03.json`. The next message you get is `Round 03 is answered: <path>`. Read that file and carry on from step 4.
+
+  ```
+  status: DONE
+  artifacts:
+    - ai-plans/2026-11-29-ORDER_TAGS_SPEC.md
+  ```
+
+  once the artefact is written. List every file the calling skill produces. For `plan-feature`, that is the plan markdown and its `workflow.json`.
+
+  ```
+  status: BLOCKED
+  reason: the spec this plan names does not exist
+  ```
+
+  when you cannot go on. Write the reason in one line, for the person reading the page.
+
+- **The block is checked.** `AWAITING_ANSWERS` must name a round file that validates against `interview-round.v1` and has no answers yet. `DONE` must list files that exist under the project's plans directory, and a `workflow.json` must pass `vinta-ai-maestro validate`. When a claim does not hold, the next message says what failed and where (a JSON path, a validate issue count). Fix it and end the turn again. A second failed claim stops the session until a person looks.
+- **Messages from the person** may arrive between rounds, prefixed `From the operator:`. Treat one as interview input: answer it in the next round's `replies[]` and quote it in the artefact where it bears on a decision, as you would a `note`.
+- **Write only what the skill produces**: files under the plans directory and the interview directory. Maestro lists any other file a turn changed on the page.
 
 ## Page behaviour the agent can rely on
 
