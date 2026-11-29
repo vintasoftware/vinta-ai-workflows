@@ -1,5 +1,5 @@
 /**
- * Nine views, so the route is the fragment and there is still no router.
+ * Ten views, so the route is the fragment and there is still no router.
  *
  * The fragment is also the only navigation that is safe to render: the token
  * lives in the page's query string, and a fragment link leaves it exactly
@@ -41,6 +41,8 @@ import { Replay } from './Replay.tsx'
 import { pageReplayClient, type ReplayClient } from './replay-client.ts'
 import { Run } from './Run.tsx'
 import { Runs } from './Runs.tsx'
+import { SettingsView } from './Settings.tsx'
+import { pageSettingsClient, type SettingsClient } from './settings-client.ts'
 import { ThemeProvider, ThemeToggle } from './theme.tsx'
 import { useRunWatch } from './watch.ts'
 
@@ -58,6 +60,7 @@ const ANALYTICS_ROUTE = /^#\/runs\/([^/]+)\/analytics$/
 const EDITOR_ROUTE = /^#\/editor(?:\/([^/]+))?$/
 const LOGS_ROUTE = /^#\/logs$/
 const PLANS_ROUTE = /^#\/plans(?:\/([^/]+))?$/
+const SETTINGS_ROUTE = /^#\/settings$/
 
 type Route =
   | { readonly kind: 'run'; readonly runId: string; readonly nodeId: string | null }
@@ -87,6 +90,8 @@ type Route =
   // ones with no run to address them by: a bind that failed, a start request
   // refused before a run id existed, a crash with three runs in flight.
   | { readonly kind: 'logs' }
+  // §18.6: the project's `.vinta-ai-workflows.yaml`, not anything a run owns.
+  | { readonly kind: 'settings' }
 
 /**
  * The editor talks to workflow endpoints the run client does not carry, so it
@@ -100,6 +105,7 @@ export function App({
   replay,
   logs,
   plans,
+  settings,
 }: {
   readonly client: Client
   readonly workflows?: WorkflowClient
@@ -109,12 +115,15 @@ export function App({
   readonly logs?: LogsClient
   /** §19's plan review, for the same reason again. */
   readonly plans?: PlansClient
+  /** §18.6's configuration editor, for the same reason again. */
+  readonly settings?: SettingsClient
 }) {
   const [route, setRoute] = useState<Route | null>(() => routeOf(location.hash))
   const workflowClient = useMemo(() => workflows ?? pageWorkflowClient(), [workflows])
   const replayClient = useMemo(() => replay ?? pageReplayClient(), [replay])
   const logsClient = useMemo(() => logs ?? pageLogsClient(), [logs])
   const plansClient = useMemo(() => plans ?? pagePlansClient(), [plans])
+  const settingsClient = useMemo(() => settings ?? pageSettingsClient(), [settings])
   // §9.1: a pause is announced whatever is on screen, not only on its run.
   useRunWatch(client)
 
@@ -131,7 +140,9 @@ export function App({
         ? 'logs'
         : route?.kind === 'plans'
           ? 'plans'
-          : 'runs'
+          : route?.kind === 'settings'
+            ? 'settings'
+            : 'runs'
 
   return (
     <ThemeProvider>
@@ -156,6 +167,9 @@ export function App({
             <AppNavLink href="#/logs" current={section === 'logs'}>
               Logs
             </AppNavLink>
+            <AppNavLink href="#/settings" current={section === 'settings'}>
+              Settings
+            </AppNavLink>
           </AppNav>
           {/* One row on a phone too: the inbox and the theme never wrap under each other. */}
           <AppTopbarActions className="shrink-0 flex-nowrap">
@@ -172,6 +186,7 @@ export function App({
   function view() {
     if (route === null) return <Runs client={client} />
     if (route.kind === 'logs') return <Logs logs={logsClient} />
+    if (route.kind === 'settings') return <SettingsView settings={settingsClient} />
     if (route.kind === 'plans') {
       return route.workflowId === null ? (
         <PlansList plans={plansClient} />
@@ -227,6 +242,7 @@ export function App({
 
 function routeOf(hash: string): Route | null {
   if (LOGS_ROUTE.test(hash)) return { kind: 'logs' }
+  if (SETTINGS_ROUTE.test(hash)) return { kind: 'settings' }
   const plans = PLANS_ROUTE.exec(hash)
   if (plans !== null) {
     const id = plans[1]

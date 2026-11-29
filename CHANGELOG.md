@@ -24,6 +24,18 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   lets maestro's UI start a spec from a prompt, drive both interviews and
   answer plan-review comments without a terminal attached. Outside a hosted
   session, nothing changes.
+- **maestro's UI edits `.vinta-ai-workflows.yaml`.** A new **Settings**
+  section (`#/settings`) shows the whole file as a form generated from
+  `vinta-ai-workflows-config.v1.schema.json`, with a **YAML** tab for the raw
+  text. A save from the form changes only the values you edited, so comments,
+  key order and quoting stay as written. Every save is checked against the
+  schema and against what a maestro run loads. A save over a file that
+  changed since you opened it is refused, and the page reloads it. Fields the
+  bootstrap owns (`vendors`, `stacks`, `foundation_skills` and the like) are
+  read-only in the form. Changing one in the YAML tab warns you to re-run
+  `vinta-update-project-skills`. A running plan still reads the file from its
+  plan branch, so a save reaches it only once committed there. The page never
+  commits, and in a project without the file it asks you to run the bootstrap.
 
 ## [0.10.0] — 2026-11-26
 
