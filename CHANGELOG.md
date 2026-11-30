@@ -99,6 +99,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rather than offered a session. Records live in `.vinta-ai-maestro/authoring/`
   and `purge --authoring` removes them. Inside a hosted session,
   `interview start` is refused (`hosted_session`).
+- **Generate a plan from the spec, and have the same agent answer its
+  review.** A finished spec session offers **Generate plan**, which starts a
+  hosted `plan-feature` session on the spec (harness and model start from
+  the spec session's; notes for the planner are optional). Its interview runs
+  on the page like the spec's. Once the plan and its `workflow.json` are
+  written and pass `validate`, the session becomes the plan's reviewer, and
+  the page moves to the plan's review. Messages and approvals sent there start
+  the agent's next turn, carrying what `review wait` would print, and an
+  approval ends the session. The review chat shows a fourth presence,
+  **hosted**, linking the session. A plan with no agent listening offers
+  **Host an agent here**, which starts a reviewer for a plan written
+  elsewhere. While a hosted reviewer holds a plan, `review wait` is refused
+  (`hosted_listener`); `review wait --take-over` ends that session and
+  listens in the terminal instead.
 
 ### Changed
 

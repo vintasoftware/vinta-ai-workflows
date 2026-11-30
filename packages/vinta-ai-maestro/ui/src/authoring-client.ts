@@ -16,6 +16,7 @@ import {
   type AuthoringIndex,
   type AuthoringRecord,
   type CreateSessionRequest,
+  type HostReviewRequest,
 } from '../../src/authoring/wire.ts'
 import { ErrorResponseSchema } from '../../src/daemon/schemas.ts'
 import { createInterviewClient, type InterviewClient } from './interview-client.ts'
@@ -36,6 +37,8 @@ export class AuthoringRefused extends Error {
 export interface AuthoringClient {
   readonly index: () => Promise<AuthoringIndex>
   readonly create: (request: CreateSessionRequest) => Promise<AuthoringRecord>
+  /** **Host an agent here** on a plan's review page (§21.4). */
+  readonly hostReview: (request: HostReviewRequest) => Promise<AuthoringRecord>
   readonly detail: (id: string) => Promise<AuthoringDetail>
   /** An artifact the session's checked `DONE` listed, as text. */
   readonly artifact: (id: string, path: string) => Promise<string>
@@ -51,6 +54,7 @@ export function createAuthoringClient(origin: string, token: string): AuthoringC
   return {
     index: () => call('GET', API, AuthoringIndexSchema),
     create: async (request) => (await call('POST', API, SessionResponseSchema, request)).session,
+    hostReview: async (request) => (await call('POST', `${API}/reviews`, SessionResponseSchema, request)).session,
     detail: (id) => call('GET', session(id), AuthoringDetailSchema),
     artifact: async (id, path) => {
       const response = await fetch(`${origin}${session(id)}/artifact?path=${encodeURIComponent(path)}`, {

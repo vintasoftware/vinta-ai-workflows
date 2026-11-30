@@ -58,6 +58,16 @@ import { PlanDocument } from './PlanDocument.tsx'
 import { PlanGates } from './PlanGates.tsx'
 import { PlanSchedule } from './PlanSchedule.tsx'
 import { ReviewChat } from './ReviewChat.tsx'
+import type { Choice } from './agent-choice.tsx'
+import { AuthoringRefused, type AuthoringClient } from './authoring-client.ts'
+
+const HOST_REFUSALS: Readonly<Record<string, string>> = {
+  skill_missing: 'This project has no plan-feature skill under ai-tools/skills/.',
+  plan_missing: 'The plan is no longer in the plans directory.',
+  review_hosted: 'A maestro session already answers this review.',
+  review_attended: 'An agent is already listening from a terminal.',
+  coordinator_forbidden: 'Only the operator can host an agent.',
+}
 import { ReviewComments, type DraftTarget } from './ReviewComments.tsx'
 import { Segmented } from './Segmented.tsx'
 import {
@@ -263,9 +273,12 @@ function usePlanData(plans: PlansClient, planId: string) {
 export function PlanReviewView({
   plans,
   planId,
+  authoring,
 }: {
   readonly plans: PlansClient
   readonly planId: string
+  /** §21.4's **Host an agent here**. Absent, the away state offers only the command. */
+  readonly authoring?: AuthoringClient
 }) {
   const { view, state, setState, loadError, changedAt } = usePlanData(plans, planId)
   const [tab, setTab] = useState<MainTab>('graph')
@@ -655,6 +668,20 @@ export function PlanReviewView({
               workflowPath={workflowPath}
               onSend={(body) => mutate(() => plans.message(planId, body, 'none'))}
               onReveal={reveal}
+              {...(authoring === undefined
+                ? {}
+                : {
+                    onHost: async (choice: Choice) => {
+                      try {
+                        await authoring.hostReview({ workflow: planId, ...choice, model: choice.model.trim() })
+                        return null
+                      } catch (error) {
+                        return error instanceof AuthoringRefused
+                          ? (HOST_REFUSALS[error.code] ?? `The daemon refused it (${error.code}).`)
+                          : 'The daemon could not be reached.'
+                      }
+                    },
+                  })}
               error={actionError}
             />
           )}
