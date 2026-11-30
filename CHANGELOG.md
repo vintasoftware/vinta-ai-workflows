@@ -68,6 +68,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   elsewhere. While a hosted reviewer holds a plan, `review wait` is refused
   (`hosted_listener`); `review wait --take-over` ends that session and
   listens in the terminal instead.
+- **maestro can host a prototype session between the spec and the plan.**
+  A `build-prototype` session runs vinta-prototype-lab's skill on a spec. It
+  asks what the spec leaves open as interview rounds, builds
+  `prototypes/<slug>/`, and must pass `prototype-lab build` before maestro
+  accepts it. Maestro then runs `prototype-lab dev` for it. Messages from the
+  viewer reach the agent as turns, each carrying references to the screen,
+  component, comment and frame the person was looking at. The agent's reply
+  joins the conversation, and an approval ends the session. The viewer's tab
+  gets a token scoped to that one session's `/prototype` routes, and the
+  daemon allows cross-origin requests only from that prototype server.
+  Starting a session needs `vinta-prototype-lab` ≥ 0.6.0, its
+  `build-prototype` skill, and the Maestro tab in the project's tabs module.
+  The routes and the session exist now; the tab and the page's buttons are
+  coming next.
 
 ## [0.10.0] — 2026-11-26
 

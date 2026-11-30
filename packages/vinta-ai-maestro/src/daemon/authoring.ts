@@ -7,13 +7,19 @@
  * and checked against the operator's token rather than a token of its own, so
  * validation, write-once and `409` are the standalone server's to the byte.
  *
+ * §22's prototype conversation is the one part a second client reaches: the
+ * Maestro tab in prototype-lab's viewer, holding a token scoped to one
+ * session's `/prototype` routes (`prototypeTokenMayReach`), from the one
+ * origin `prototypeCors` answers.
+ *
  * What a response carries is the session's own record and transcript, which
  * the person wrote or the agent wrote for them; what a refusal or a log line
  * carries is a code.
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import type { Context, Hono } from 'hono'
+import type { Context, Hono, MiddlewareHandler } from 'hono'
+import { streamSSE } from 'hono/streaming'
 
 import { skillFile } from '../authoring/brief.ts'
 import type { AuthoringHost, HostRefusal } from '../authoring/host.ts'
@@ -25,6 +31,7 @@ import {
   HostReviewRequestSchema,
   MessageRequestSchema,
 } from '../authoring/wire.ts'
+import { PROTOCOL_HEADER, PROTOTYPE_PROTOCOL, PrototypeMessageRequestSchema, TAB_PACKAGE } from '../authoring/prototype-wire.ts'
 import { createInterviewApp } from '../interview/server.ts'
 import type { Logger } from '../log/index.ts'
 
@@ -34,7 +41,51 @@ export interface AuthoringRoutesOptions {
   /** The operator's token, which each mounted interview app checks. */
   readonly token: string
   readonly isOperator: (c: Context) => boolean
+  /** Whether the request came with a prototype server's scoped token (§22.4). */
+  readonly isScoped?: (c: Context) => boolean
   readonly logger?: Logger
+  /** How often the prototype event stream looks for a change. */
+  readonly pollMs?: number
+}
+
+/** The `/prototype` routes a scoped token may reach, for its own session only (§22.4). */
+const TAB_ROUTES: readonly { readonly method: string; readonly tail: string }[] = [
+  { method: 'GET', tail: '' },
+  { method: 'GET', tail: '/events' },
+  { method: 'POST', tail: '/messages' },
+  { method: 'POST', tail: '/approve' },
+]
+
+export function prototypeTokenMayReach(session: string, method: string, path: string): boolean {
+  const base = `/api/authoring/${session}/prototype`
+  return TAB_ROUTES.some((route) => route.method === method && path === `${base}${route.tail}`)
+}
+
+const PROTOTYPE_PATH = /^\/api\/authoring\/([^/]+)\/prototype(?:\/|$)/
+
+/**
+ * CORS for the Maestro tab, ahead of the token check because a preflight
+ * carries no token. Only a session's own prototype server's origin is
+ * answered, and only on that session's `/prototype` routes.
+ */
+export function prototypeCors(host: AuthoringHost): MiddlewareHandler {
+  return async (c, next) => {
+    const match = PROTOTYPE_PATH.exec(c.req.path)
+    const origin = c.req.header('origin')
+    const allowed = match === null || origin === undefined ? null : host.prototypeOrigin(match[1] as string)
+    if (allowed === null || origin !== allowed) return await next()
+    const headers: Record<string, string> = { 'access-control-allow-origin': allowed, vary: 'Origin' }
+    if (c.req.method === 'OPTIONS') {
+      return c.body(null, 204, {
+        ...headers,
+        'access-control-allow-methods': 'GET, POST',
+        'access-control-allow-headers': `authorization, content-type, ${PROTOCOL_HEADER}`,
+        'access-control-max-age': '600',
+      })
+    }
+    await next()
+    for (const [name, value] of Object.entries(headers)) c.res.headers.set(name, value)
+  }
 }
 
 /** What a project without the skills runs, printed instead of a session that would improvise them. */
@@ -53,7 +104,15 @@ const REFUSAL_STATUS: Record<HostRefusal, 404 | 409> = {
   plan_missing: 404,
   review_hosted: 409,
   review_attended: 409,
+  prototype_lab_missing: 409,
+  prototype_tab_missing: 409,
+  not_prototype: 409,
+  server_failed: 409,
 }
+
+/** Between two looks at a prototype session for the event stream, and between pings. */
+const POLL_MS = 1000
+const PING_MS = 15_000
 
 export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptions): void {
   const { host, repoDir } = options
@@ -67,7 +126,7 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
     return c.json({
       sessions: host.list(),
       plansDir: host.plansDir(),
-      skills: { 'create-spec': has('create-spec'), 'plan-feature': has('plan-feature') },
+      skills: { 'create-spec': has('create-spec'), 'plan-feature': has('plan-feature'), 'build-prototype': host.hasPrototypeSkill() },
       bootstrap: BOOTSTRAP_COMMAND,
       permission: host.permission,
     } satisfies AuthoringIndex)
@@ -149,6 +208,71 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
     return c.json({ ok: true }, 202)
   })
 
+  // §22.4–22.5: the prototype conversation, the Maestro tab's and the page's.
+  const tabProtocol = async (c: Context, next: () => Promise<void>): Promise<Response | void> => {
+    if (options.isScoped?.(c) === true) {
+      const declared = c.req.header(PROTOCOL_HEADER) ?? c.req.query('protocol')
+      if (declared !== String(PROTOTYPE_PROTOCOL)) {
+        return c.json({ error: 'protocol_mismatch', issues: null, protocol: PROTOTYPE_PROTOCOL, package: TAB_PACKAGE }, 409)
+      }
+    }
+    await next()
+  }
+  app.use('/api/authoring/:id/prototype', tabProtocol)
+  app.use('/api/authoring/:id/prototype/*', tabProtocol)
+
+  app.get('/api/authoring/:id/prototype', (c) => {
+    const view = host.prototypeView(c.req.param('id'))
+    if (!view.ok) return fail(c, REFUSAL_STATUS[view.code], view.code)
+    return c.json(view.value)
+  })
+
+  app.get('/api/authoring/:id/prototype/events', (c) => {
+    const id = c.req.param('id')
+    const first = host.prototypeView(id)
+    if (!first.ok) return fail(c, REFUSAL_STATUS[first.code], first.code)
+    const pollMs = options.pollMs ?? POLL_MS
+    return streamSSE(c, async (stream) => {
+      let last = ''
+      let lastWrite = Date.now()
+      while (!stream.aborted) {
+        const view = host.prototypeView(id)
+        if (!view.ok) break
+        const state = JSON.stringify(view.value)
+        if (state !== last) {
+          last = state
+          lastWrite = Date.now()
+          await stream.writeSSE({ event: 'state', data: state })
+        } else if (Date.now() - lastWrite >= PING_MS) {
+          lastWrite = Date.now()
+          await stream.write(': ping\n\n')
+        }
+        await stream.sleep(pollMs)
+      }
+    })
+  })
+
+  app.post('/api/authoring/:id/prototype/messages', async (c) => {
+    const parsed = PrototypeMessageRequestSchema.safeParse(await readJson(c))
+    if (!parsed.success) return fail(c, 400, 'invalid_request')
+    const sent = host.prototypeMessage(c.req.param('id'), parsed.data)
+    if (!sent.ok) return fail(c, REFUSAL_STATUS[sent.code], sent.code)
+    return c.json({ entry: sent.value }, 201)
+  })
+
+  app.post('/api/authoring/:id/prototype/approve', (c) => {
+    const approved = host.approvePrototype(c.req.param('id'))
+    if (!approved.ok) return fail(c, REFUSAL_STATUS[approved.code], approved.code)
+    return c.json({ session: approved.value })
+  })
+
+  /** **Start prototype server** (§22.3). The operator's only: a scoped token has no server to start. */
+  app.post('/api/authoring/:id/prototype/server', async (c) => {
+    const started = await host.startPrototypeServer(c.req.param('id'))
+    if (!started.ok) return fail(c, REFUSAL_STATUS[started.code], started.code)
+    return c.json(started.value)
+  })
+
   const interview = async (c: Context): Promise<Response> => {
     const id = c.req.param('id') ?? ''
     if (!SESSION_ID.test(id)) return fail(c, 404, 'unknown_session')
@@ -175,6 +299,8 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
   app.all('/api/authoring/:id/interview/*', interview)
 
   async function operatorOnly(c: Context, next: () => Promise<void>): Promise<Response | void> {
+    // A scoped token was held to its session's tab routes before routing.
+    if (options.isScoped?.(c) === true) return await next()
     if (!options.isOperator(c)) return fail(c, 403, 'coordinator_forbidden')
     await next()
   }

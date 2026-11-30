@@ -131,7 +131,7 @@ import {
 } from './schemas.ts'
 import { registerPlanRoutes } from './plans.ts'
 import type { AuthoringHost } from '../authoring/host.ts'
-import { registerAuthoringRoutes } from './authoring.ts'
+import { prototypeCors, prototypeTokenMayReach, registerAuthoringRoutes } from './authoring.ts'
 import { registerSettingsRoutes } from './settings.ts'
 import { createWorkflowStore, isWorkflowId, plansDirFor } from './workflows.ts'
 
@@ -357,6 +357,8 @@ export function createApi(options: ApiOptions): Hono {
   const liveExecs = new Map<string, LiveExec>()
   /** Requests the coordinator's token authenticated. Everyone else is the operator. */
   const actors = new WeakMap<Request, Actor>()
+  /** Requests that came with a prototype server's scoped token (§22.4). */
+  const scoped = new WeakSet<Request>()
   const actorOf = (c: Context): Actor => actors.get(c.req.raw) ?? 'operator'
   /** `X-Maestro-Reason`, decoded and bounded; undefined when absent, blank or malformed. */
   const reasonOf = (c: Context): string | undefined => {
@@ -457,6 +459,9 @@ export function createApi(options: ApiOptions): Hono {
    * rather than left to each handler to remember. Its routes read no actor, so
    * it is not given one.
    */
+  // §22.4: a preflight carries no token, so the Maestro tab's CORS is answered first.
+  if (options.authoring !== undefined) app.use('*', prototypeCors(options.authoring))
+
   app.use('*', async (c, next) => {
     const presented = presentedToken(c.req.header('authorization'), new URL(c.req.url))
     if (options.coordinatorToken !== undefined && tokenMatches(options.coordinatorToken, presented)) {
@@ -464,7 +469,11 @@ export function createApi(options: ApiOptions): Hono {
     } else if (options.agentToken !== undefined && tokenMatches(options.agentToken, presented)) {
       if (!agentMayReach(c.req.method, c.req.path)) return fail(c, 403, 'agent_forbidden')
     } else if (!tokenMatches(options.token, presented)) {
-      return fail(c, 401, 'unauthorized')
+      // §22.4: a prototype server's token reaches its own session's tab routes and nothing else.
+      const session = options.authoring?.prototypeTokenSession(presented) ?? null
+      if (session === null) return fail(c, 401, 'unauthorized')
+      if (!prototypeTokenMayReach(session, c.req.method, c.req.path)) return fail(c, 403, 'prototype_forbidden')
+      scoped.add(c.req.raw)
     }
     await next()
   })
@@ -2047,7 +2056,8 @@ export function createApi(options: ApiOptions): Hono {
       repoDir,
       host: options.authoring,
       token: options.token,
-      isOperator: (c) => actorOf(c) === 'operator',
+      isOperator: (c) => actorOf(c) === 'operator' && !scoped.has(c.req.raw),
+      isScoped: (c) => scoped.has(c.req.raw),
       logger: log,
     })
   }

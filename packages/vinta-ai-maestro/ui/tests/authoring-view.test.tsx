@@ -43,6 +43,9 @@ const record = (overrides: Partial<AuthoringRecord> = {}): AuthoringRecord => ({
   artifacts: [],
   origin: null,
   review: null,
+  prototype: null,
+  approved_at: null,
+  delivered: 0,
   round: 1,
   reason: null,
   claim_failures: 0,
@@ -89,7 +92,7 @@ function double(
     index: async () => ({
       sessions: current() === undefined ? [] : [current() as AuthoringRecord],
       plansDir: 'ai-plans',
-      skills: { 'create-spec': true, 'plan-feature': true },
+      skills: { 'create-spec': true, 'plan-feature': true, 'build-prototype': false },
       bootstrap: 'npx vinta-ai-workflows install',
       permission: 'auto',
       ...options.index,
@@ -156,7 +159,7 @@ test('starts a spec session with the prompt and the chosen harness, model and ef
 })
 
 test('a project without the skill is told how to install it, and cannot start', async () => {
-  const client = double({ index: { skills: { 'create-spec': false, 'plan-feature': false } } })
+  const client = double({ index: { skills: { 'create-spec': false, 'plan-feature': false, 'build-prototype': false } } })
   const page = render(<AuthoringList authoring={client} />)
   await waitFor(() => expect(page.container.querySelector('[data-authoring="skill-missing"]')).not.toBeNull())
   expect(page.container.textContent).toContain('npx vinta-ai-workflows install')

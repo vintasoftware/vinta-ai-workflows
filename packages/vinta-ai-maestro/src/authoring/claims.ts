@@ -19,6 +19,7 @@ import { parseWorkflow } from '../validate.ts'
 export type StatusBlock =
   | { readonly status: 'AWAITING_ANSWERS'; readonly round: number }
   | { readonly status: 'AWAITING_REVIEW' }
+  | { readonly status: 'AWAITING_FEEDBACK' }
   | { readonly status: 'DONE'; readonly artifacts: readonly string[] }
   | { readonly status: 'BLOCKED'; readonly reason: string }
 
@@ -62,6 +63,7 @@ export function parseStatusBlock(text: string): StatusBlock | null {
       return { status, round: Number(round) }
     }
     case 'AWAITING_REVIEW':
+    case 'AWAITING_FEEDBACK':
       return { status }
     case 'DONE': {
       // A reviewer's `DONE` after an approval lists nothing (§21.4); whether a

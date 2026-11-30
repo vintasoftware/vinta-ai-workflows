@@ -46,6 +46,7 @@ const STATUS: Readonly<Record<AuthoringStatus, { readonly tone: Tone; readonly l
   working: { tone: 'active', label: 'Working' },
   awaiting_answers: { tone: 'attention', label: 'Your answers' },
   awaiting_review: { tone: 'attention', label: 'In review' },
+  awaiting_feedback: { tone: 'attention', label: 'Your feedback' },
   interrupted: { tone: 'wait', label: 'Interrupted' },
   stalled: { tone: 'attention', label: 'Needs you' },
   done: { tone: 'ok', label: 'Done' },

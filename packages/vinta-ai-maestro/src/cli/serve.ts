@@ -67,6 +67,7 @@ import type { Workflow } from '../types.ts'
 import { loadProjectConfig } from '../config/project-config.ts'
 import { resolveWorkflow } from '../config/resolve.ts'
 import { AuthoringHost } from '../authoring/host.ts'
+import { PrototypeServers } from '../authoring/prototype-server.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { storeFor } from './paths.ts'
 import { jobArgs, resumeRefusal, toRunPolicy, type JobTarget, type RunPolicy } from './policy.ts'
@@ -362,6 +363,8 @@ export async function serveCommand(
     storeRoot: storeFor(bind.repoPath),
     permission: policy.permission,
     logger: log,
+    // §22.4: each prototype server's token is a secret like the daemon's own.
+    prototypeServers: new PrototypeServers({ onSecret: redactValue, logger: log }),
   })
   authoring.recover()
   let daemon: Daemon
@@ -402,6 +405,7 @@ export async function serveCommand(
   redactValue(daemon.token)
   redactValue(daemon.coordinatorToken)
   redactValue(daemon.agentToken)
+  authoring.setDaemonUrl(daemon.url)
 
   daemon.acceptRuns(
     jobStarter({
@@ -453,6 +457,7 @@ export async function serveCommand(
     clearInterval(versionCheck)
     removeUiRecord(bind.repoPath, process.pid)
     uninstallCrashHandlers()
+    await authoring.shutdown()
     await daemon.close()
     log.info('serve.stopped')
     reportLogFailures(logging.sink, io)

@@ -1,5 +1,6 @@
 /**
- * Hosting `create-spec` and `plan-feature` sessions from the `ui` (§21).
+ * Hosting `create-spec`, `plan-feature` and prototype-lab's `build-prototype`
+ * sessions from the `ui` (§21, §22).
  *
  * **Maestro hosts; the skill authors.** This module starts an agent session,
  * carries the person's answers and messages to it one turn at a time, checks
@@ -19,6 +20,12 @@
  * message sent on the review page is delivered under the review lock and
  * carried to the session as a turn — the object `review wait` would print.
  * An approval ends it `done`, and the claim with it.
+ *
+ * **A prototype session takes feedback in its viewer** (§22). Its checked
+ * `DONE` starts `prototype-lab dev` for it, and from then on a message sent
+ * from the viewer's Maestro tab is carried to it as a turn, with references
+ * to what the person was looking at. Its reply is the turn's final text. An
+ * approval ends it `done`, and the server with it.
  *
  * **What it logs is identifiers.** Session ids, statuses, refusal kinds and
  * counts. The feature prompt, the transcript and every round are the person's
@@ -43,10 +50,13 @@ import { createReviewStore, deliver, undelivered, WORKFLOW_FILE_SUFFIX, type Rev
 import type { Effort } from '../types.ts'
 import {
   answeredBrief,
+  type BriefContext,
   claimBrief,
   contractBrief,
   firstBrief,
   operatorBrief,
+  prototypeApprovedBrief,
+  prototypeTurnBrief,
   resumeBrief,
   reviewOpenBrief,
   reviewTurnBrief,
@@ -69,6 +79,23 @@ import {
   writeRecord,
 } from './record.ts'
 import { outOfScope, snapshot as gitSnapshot, type Snapshot } from './scope.ts'
+import {
+  appendChat,
+  BUILD_LOG,
+  checkPrototypeFolder,
+  checkSetup,
+  newEntryId,
+  type PrototypeBuilder,
+  prototypesDirOf,
+  prototypeSkillFile,
+  readChat,
+  replyOf,
+  runBuild,
+  undeliveredMessages,
+} from './prototype.ts'
+import { PrototypeServers } from './prototype-server.ts'
+import type { ChatEntry, PrototypeMessageRequest, PrototypeView } from './prototype-wire.ts'
+import { PrototypeMessageRequestSchema } from './prototype-wire.ts'
 
 /** The role maestro's own messages to the agent are filed under in the transcript. */
 export const MAESTRO_ROLE = 'maestro'
@@ -99,6 +126,12 @@ export interface AuthoringHostOptions {
   readonly snapshot?: (repoDir: string) => Promise<Snapshot | null>
   readonly logger?: Logger
   readonly now?: () => Date
+  /** §22.3's servers. Tests pass a fake `serve`. */
+  readonly prototypeServers?: PrototypeServers
+  /** §22.2's build check. Tests pass a fake. */
+  readonly buildPrototype?: PrototypeBuilder
+  /** The daemon's origin, for the Maestro tab. Set later with `setDaemonUrl` when the port is not known yet. */
+  readonly daemonUrl?: string
 }
 
 export interface CreateInput {
@@ -131,6 +164,10 @@ export type HostRefusal =
   | 'plan_missing'
   | 'review_hosted'
   | 'review_attended'
+  | 'prototype_lab_missing'
+  | 'prototype_tab_missing'
+  | 'not_prototype'
+  | 'server_failed'
 
 export type HostResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: HostRefusal }
 
@@ -140,6 +177,8 @@ type Turn =
   | { readonly kind: 'message'; readonly text: string; readonly shown: string; readonly role: string }
   /** Hand the review's undelivered messages over, if there still are any when the turn runs. */
   | { readonly kind: 'review' }
+  /** Hand the prototype tab's undelivered messages over, likewise (§22.5). */
+  | { readonly kind: 'prototype' }
 
 /** The project's plans directory, repo-relative with forward slashes. */
 export function plansDirOf(repoDir: string): string {
@@ -190,10 +229,27 @@ export class AuthoringHost {
   readonly #epochs = new Map<string, number>()
   /** Sessions whose live turn Stop or Discard cut. */
   readonly #cut = new Set<string>()
+  readonly #servers: PrototypeServers
+  #daemonUrl: string | null
 
   constructor(options: AuthoringHostOptions) {
     this.#options = options
     this.#log = options.logger ?? nullLogger()
+    this.#servers = options.prototypeServers ?? new PrototypeServers({ logger: this.#log })
+    this.#daemonUrl = options.daemonUrl ?? null
+  }
+
+  /** The daemon's origin, once it is bound. The Maestro tab calls it. */
+  setDaemonUrl(url: string): void {
+    const parsed = new URL(url)
+    // The tab runs on loopback beside the prototype server, whatever `--host` bound.
+    if (parsed.hostname === '0.0.0.0' || parsed.hostname === '[::]') parsed.hostname = '127.0.0.1'
+    this.#daemonUrl = parsed.origin
+  }
+
+  /** Stops every prototype server. For the `ui`'s shutdown. */
+  async shutdown(): Promise<void> {
+    await this.#servers.stopAll()
   }
 
   /** The `ui`'s `--permission`, which every session runs under. */
@@ -239,6 +295,16 @@ export class AuthoringHost {
     return plansDirOf(this.#options.repoDir)
   }
 
+  /** The repo's prototypes directory, repo-relative (§22.2). */
+  prototypesDir(): string {
+    return prototypesDirOf(this.#options.repoDir)
+  }
+
+  /** Whether the project has prototype-lab's skill in one of §22.2's places. */
+  hasPrototypeSkill(): boolean {
+    return prototypeSkillFile(this.#options.repoDir) !== null
+  }
+
   /** Waits for every queued turn. For tests and for a clean shutdown. */
   async idle(): Promise<void> {
     while (true) {
@@ -251,7 +317,12 @@ export class AuthoringHost {
 
   create(input: CreateInput): HostResult<AuthoringRecord> {
     const { repoDir } = this.#options
-    if (!existsSync(join(repoDir, ...skillFile(input.skill).split('/')))) return { ok: false, code: 'skill_missing' }
+    if (input.skill === 'build-prototype') {
+      const missing = checkSetup(repoDir)
+      if (missing !== null) return { ok: false, code: missing }
+    } else if (!existsSync(join(repoDir, ...skillFile(input.skill).split('/')))) {
+      return { ok: false, code: 'skill_missing' }
+    }
     if (input.spec !== undefined && !this.#insidePlans(input.spec)) return { ok: false, code: 'spec_missing' }
 
     return { ok: true, value: this.#start(input, null) }
@@ -311,6 +382,9 @@ export class AuthoringHost {
       artifacts: [],
       origin: input.origin ?? null,
       review,
+      prototype: null,
+      approved_at: null,
+      delivered: 0,
       round: null,
       reason: null,
       claim_failures: 0,
@@ -345,6 +419,11 @@ export class AuthoringHost {
     const record = this.get(id)
     if (record === null) return { ok: false, code: 'unknown_session' }
     if (FINAL_STATUSES.has(record.status)) return { ok: false, code: 'session_closed' }
+    // §22.5: once a prototype takes feedback, the page's box joins the tab's conversation.
+    if (record.prototype !== null) {
+      const sent = this.prototypeMessage(id, { text })
+      return sent.ok ? { ok: true, value: null } : sent
+    }
     this.#enqueue(id, { kind: 'message', text: operatorBrief(text), shown: text, role: OPERATOR_ROLE })
     return { ok: true, value: null }
   }
@@ -377,6 +456,7 @@ export class AuthoringHost {
     if (record.status === 'cancelled') return { ok: true, value: record }
     this.#log.info('authoring.discarded', { session: id })
     if (record.review !== null) this.#reviewStore(record.review).release(id)
+    await this.#servers.stop(id)
     return { ok: true, value: this.#save({ ...record, status: 'cancelled' }) }
   }
 
@@ -391,6 +471,125 @@ export class AuthoringHost {
   }
 
   // -------------------------------------------------------------------------
+  // §22: the prototype conversation.
+
+  /** What the Maestro tab and the page show of a prototype session. */
+  prototypeView(id: string): HostResult<PrototypeView> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (record.skill !== 'build-prototype') return { ok: false, code: 'not_prototype' }
+    const chat = readChat(this.#options.storeRoot, id)
+    const server = this.#servers.get(id)
+    const slug = record.prototype === null ? null : this.#slugOf(record.prototype)
+    return {
+      ok: true,
+      value: {
+        session: id,
+        status: record.status,
+        prototype: record.prototype,
+        slug,
+        approved_at: record.approved_at,
+        server: server === null || slug === null ? null : { url: server.url, entry: `${server.url}/#/p/${slug}` },
+        chat,
+        queued: undeliveredMessages(chat, record.delivered).length,
+      },
+    }
+  }
+
+  /** A message from the tab or the page (§22.5). It waits in the conversation until a turn carries it. */
+  prototypeMessage(id: string, request: PrototypeMessageRequest): HostResult<ChatEntry> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (FINAL_STATUSES.has(record.status) || record.approved_at !== null) return { ok: false, code: 'session_closed' }
+    if (record.skill !== 'build-prototype' || record.prototype === null) return { ok: false, code: 'not_prototype' }
+    const parsed = PrototypeMessageRequestSchema.parse(request)
+    const now = this.#now
+    const entry: ChatEntry = {
+      id: newEntryId(now),
+      from: 'person',
+      text: parsed.text,
+      references: parsed.references,
+      problems: parsed.problems,
+      at: now.toISOString(),
+    }
+    appendChat(this.#options.storeRoot, id, entry)
+    this.#log.info('authoring.prototype_message', { session: id, references: entry.references.length })
+    // A stalled or interrupted session waits for Retry, whose turn picks the
+    // message up when it ends in `AWAITING_FEEDBACK`.
+    if (record.status === 'awaiting_feedback' || LIVE_STATUSES.has(record.status)) this.#enqueue(id, { kind: 'prototype' })
+    return { ok: true, value: entry }
+  }
+
+  /** **Approve prototype** (§22.5): the closing turn. */
+  approvePrototype(id: string): HostResult<AuthoringRecord> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (FINAL_STATUSES.has(record.status) || record.approved_at !== null) return { ok: false, code: 'session_closed' }
+    if (record.skill !== 'build-prototype' || record.prototype === null) return { ok: false, code: 'not_prototype' }
+    const approved = this.#save({ ...record, approved_at: this.#now.toISOString() })
+    this.#log.info('authoring.prototype_approved', { session: id })
+    const text = prototypeApprovedBrief(record.prototype)
+    this.#enqueue(id, { kind: 'message', text, shown: text, role: MAESTRO_ROLE })
+    return { ok: true, value: approved }
+  }
+
+  /** **Start prototype server** (§22.3), for a session in feedback whose server is not running. */
+  async startPrototypeServer(id: string): Promise<HostResult<{ readonly url: string }>> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (FINAL_STATUSES.has(record.status)) return { ok: false, code: 'session_closed' }
+    if (record.skill !== 'build-prototype' || record.prototype === null) return { ok: false, code: 'not_prototype' }
+    const running = this.#servers.get(id)
+    if (running !== null) return { ok: true, value: { url: running.url } }
+    const started = await this.#startServer(id)
+    return started === null ? { ok: false, code: 'server_failed' } : { ok: true, value: started }
+  }
+
+  /** The session a scoped prototype token belongs to, or null (§22.4). */
+  prototypeTokenSession(presented: string | null): string | null {
+    return this.#servers.sessionOfToken(presented)
+  }
+
+  /** The origin of the session's prototype server, which alone gets CORS (§22.4). */
+  prototypeOrigin(id: string): string | null {
+    return this.#servers.get(id)?.origin ?? null
+  }
+
+  async #startServer(id: string): Promise<{ readonly url: string } | null> {
+    if (this.#daemonUrl === null) return null
+    return await this.#servers.start(id, {
+      repoDir: this.#options.repoDir,
+      daemonUrl: this.#daemonUrl,
+      logFile: join(sessionDir(this.#options.storeRoot, id), 'prototype-lab.log'),
+    })
+  }
+
+  #slugOf(folder: string): string {
+    const root = this.prototypesDir()
+    return folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder
+  }
+
+  /** The agent's reply, from a turn's final text, as its entry in the conversation. */
+  #reply(id: string, lastText: string): void {
+    const text = replyOf(lastText)
+    if (text === '') return
+    appendChat(this.#options.storeRoot, id, {
+      id: newEntryId(this.#now),
+      from: 'agent',
+      text,
+      references: [],
+      problems: [],
+      at: this.#now.toISOString(),
+    })
+  }
+
+  /** §22.2: the prototype still builds. A failure by location only. */
+  async #builds(record: AuthoringRecord): Promise<string | null> {
+    const dir = sessionDir(this.#options.storeRoot, record.id)
+    const built = await (this.#options.buildPrototype ?? runBuild)(this.#options.repoDir, join(dir, 'build'), join(dir, BUILD_LOG))
+    if (built.ok) return null
+    return built.location === null ? 'prototype-lab build: failed' : `prototype-lab build: ${built.location}: error`
+  }
 
   #enqueue(id: string, turn: Turn): void {
     const epoch = this.#epochs.get(id) ?? 0
@@ -429,6 +628,18 @@ export class AuthoringHost {
       const text = reviewTurnBrief(handed)
       turn = { kind: 'message', text, shown: text, role: MAESTRO_ROLE }
     }
+    if (turn.kind === 'prototype') {
+      if (record.prototype === null) return
+      const pending = undeliveredMessages(readChat(storeRoot, id), record.delivered)
+      if (pending.length === 0) return
+      const text = prototypeTurnBrief(
+        record.prototype,
+        this.prototypesDir(),
+        pending.map(({ id: message, text: said, references, problems, at }) => ({ id: message, text: said, references, problems, at })),
+      )
+      record = this.#save({ ...record, delivered: record.delivered + pending.length })
+      turn = { kind: 'message', text, shown: text, role: MAESTRO_ROLE }
+    }
     if (turn.kind === 'message') {
       appendTranscript(storeRoot, id, { type: 'user_message', text: turn.shown, by: { role: turn.role } })
     } else if (turn.kind === 'resume') {
@@ -437,9 +648,11 @@ export class AuthoringHost {
     record = this.#save({ ...record, status: 'working', reason: null, round: null })
 
     const plansDir = this.plansDir()
-    const scopes = [plansDir, record.interview_dir]
+    const prototyping = record.skill === 'build-prototype'
+    // §22.2: a prototype session writes in the prototypes directory, never the plans one.
+    const scopes = [prototyping ? this.prototypesDir() : plansDir, record.interview_dir]
     const before = await this.#snapshot()
-    const ran = await this.#spawnTurn(record, turn, plansDir)
+    const ran = await this.#spawnTurn(record, turn, scopes, this.#briefContext(record))
     record = this.get(id) ?? record
     if (FINAL_STATUSES.has(record.status)) return
 
@@ -472,6 +685,22 @@ export class AuthoringHost {
       case 'BLOCKED':
         this.#save({ ...record, status: 'stalled', reason: block.reason, claim_failures: 0 })
         return
+      case 'AWAITING_FEEDBACK': {
+        if (record.prototype === null) {
+          this.#failClaim(record, 'feedback_unsupported', claimBrief(['AWAITING_FEEDBACK: this session takes no feedback yet']))
+          return
+        }
+        const failure = await this.#builds(record)
+        if (failure !== null) {
+          this.#failClaim(record, failure, claimBrief([failure]))
+          return
+        }
+        this.#reply(id, ran.lastText)
+        const waiting = this.#save({ ...record, status: 'awaiting_feedback', claim_failures: 0 })
+        if (this.#servers.get(id) === null) await this.#startServer(id)
+        if (undeliveredMessages(readChat(storeRoot, id), waiting.delivered).length > 0) this.#enqueue(id, { kind: 'prototype' })
+        return
+      }
       case 'AWAITING_REVIEW': {
         if (record.review === null) {
           this.#failClaim(record, 'review_unsupported', claimBrief(['AWAITING_REVIEW: this session has no plan under review']))
@@ -500,6 +729,10 @@ export class AuthoringHost {
       case 'DONE': {
         if (record.review !== null) {
           this.#reviewDone(record, record.review)
+          return
+        }
+        if (prototyping) {
+          await this.#prototypeDone(record, block.artifacts, ran.lastText)
           return
         }
         if (block.artifacts.length === 0) {
@@ -549,19 +782,71 @@ export class AuthoringHost {
     this.#enqueue(record.id, { kind: 'message', text: brief, shown: brief, role: MAESTRO_ROLE })
   }
 
+  /** What the briefs need to know about the project. */
+  #briefContext(record: AuthoringRecord): BriefContext {
+    if (record.skill !== 'build-prototype') return { plansDir: this.plansDir() }
+    const skill = prototypeSkillFile(this.#options.repoDir)
+    return {
+      plansDir: this.plansDir(),
+      prototypesDir: this.prototypesDir(),
+      ...(skill === null ? {} : { skillFile: skill }),
+    }
+  }
+
+  /**
+   * A prototype session's `DONE` (§22.2, §22.5). The first holds when the
+   * folder is a prototype and it builds, and opens the feedback stage; a later
+   * one holds only after the person approved, and ends the session.
+   */
+  async #prototypeDone(record: AuthoringRecord, artifacts: readonly string[], lastText: string): Promise<void> {
+    const { repoDir } = this.#options
+    if (record.prototype !== null) {
+      if (record.approved_at === null) {
+        const failure = 'DONE: the prototype is not approved yet; end the turn with status: AWAITING_FEEDBACK'
+        this.#failClaim(record, failure, claimBrief([failure]))
+        return
+      }
+      this.#reply(record.id, lastText)
+      this.#save({ ...record, status: 'done', claim_failures: 0 })
+      await this.#servers.stop(record.id)
+      this.#log.info('authoring.done', { session: record.id, artifacts: record.artifacts.length })
+      return
+    }
+    const folder = checkPrototypeFolder(repoDir, this.prototypesDir(), artifacts)
+    if (!folder.ok) {
+      this.#failClaim(record, folder.failures.join('; '), claimBrief(folder.failures))
+      return
+    }
+    const failure = await this.#builds(record)
+    if (failure !== null) {
+      this.#failClaim(record, failure, claimBrief([failure]))
+      return
+    }
+    this.#reply(record.id, lastText)
+    this.#save({
+      ...record,
+      status: 'awaiting_feedback',
+      prototype: folder.folder,
+      artifacts: [`${folder.folder}/prototype.md`],
+      claim_failures: 0,
+    })
+    this.#log.info('authoring.prototype_built', { session: record.id })
+    await this.#startServer(record.id)
+  }
+
   async #spawnTurn(
     record: AuthoringRecord,
     turn: Turn,
-    plansDir: string,
+    scopes: readonly string[],
+    context: BriefContext,
   ): Promise<{ readonly refused: string | null; readonly lastText: string; readonly askedThroughTool: boolean }> {
     const { repoDir, storeRoot } = this.#options
     const adapter = (this.#options.adapterFor ?? defaultAdapterFor)({
       harness: record.harness,
       permission: record.permission,
       settingsDir: sessionDir(storeRoot, record.id),
-      writeScope: [join(repoDir, ...plansDir.split('/')), this.interviewDir(record)],
+      writeScope: scopes.map((scope) => join(repoDir, ...scope.split('/'))),
     })
-    const context = { plansDir }
     const textOf = (cold: boolean): string => {
       if (cold) {
         const brief = firstBrief(record, context, turn.kind !== 'first')

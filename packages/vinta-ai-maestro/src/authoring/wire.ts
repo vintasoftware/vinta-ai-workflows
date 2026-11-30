@@ -11,7 +11,7 @@ import { EFFORT_LEVELS, HARNESS_IDS } from '../types.ts'
 /** The variable the skills read as "maestro hosts you" (`interview-ui`'s Hosted section). */
 export const AUTHORING_SESSION_ENV = 'VINTA_AI_MAESTRO_AUTHORING_SESSION'
 
-export const AUTHORING_SKILLS = ['create-spec', 'plan-feature'] as const
+export const AUTHORING_SKILLS = ['create-spec', 'plan-feature', 'build-prototype'] as const
 export type AuthoringSkill = (typeof AUTHORING_SKILLS)[number]
 
 export const AUTHORING_STATUSES = [
@@ -19,6 +19,7 @@ export const AUTHORING_STATUSES = [
   'working',
   'awaiting_answers',
   'awaiting_review',
+  'awaiting_feedback',
   'interrupted',
   'stalled',
   'done',
@@ -37,7 +38,7 @@ export const FINAL_STATUSES: ReadonlySet<AuthoringStatus> = new Set(['done', 'fa
  * `<skill short name>-<yyyymmdd>-<6 hex>`. One path segment by construction,
  * so it is safe as a directory name on every platform and in a URL.
  */
-export const SESSION_ID = /^(spec|plan)-\d{8}-[0-9a-f]{6}$/
+export const SESSION_ID = /^(spec|plan|proto)-\d{8}-[0-9a-f]{6}$/
 
 export const AuthoringRecordSchema = z.strictObject({
   version: z.literal(1),
@@ -65,6 +66,15 @@ export const AuthoringRecordSchema = z.strictObject({
    * **Host an agent here**.
    */
   review: z.string().nullable().default(null),
+  /**
+   * A prototype session's folder (§22.2), repo-relative: set by its first
+   * checked `DONE`, after which the session takes feedback.
+   */
+  prototype: z.string().nullable().default(null),
+  /** When the person approved the prototype (§22.5). */
+  approved_at: z.string().nullable().default(null),
+  /** How many of the person's prototype messages a turn has carried (§22.5). */
+  delivered: z.number().int().nonnegative().default(0),
   /** The round an `AWAITING_ANSWERS` claim named, while it is open. */
   round: z.number().int().positive().nullable(),
   /**
@@ -114,6 +124,9 @@ export const CreateSessionRequestSchema = z
     if (request.skill === 'plan-feature' && request.spec === undefined) {
       context.addIssue({ code: 'custom', path: ['spec'], message: 'A plan session needs the spec it plans' })
     }
+    if (request.skill === 'build-prototype' && request.spec === undefined) {
+      context.addIssue({ code: 'custom', path: ['spec'], message: 'A prototype session needs the spec it shows' })
+    }
   })
 export type CreateSessionRequest = z.input<typeof CreateSessionRequestSchema>
 
@@ -133,8 +146,8 @@ export const AuthoringIndexSchema = z.strictObject({
   sessions: z.array(AuthoringRecordSchema),
   /** Repo-relative. */
   plansDir: z.string(),
-  /** Which skills the project has under `ai-tools/skills/`. */
-  skills: z.strictObject({ 'create-spec': z.boolean(), 'plan-feature': z.boolean() }),
+  /** Which skills the project has: under `ai-tools/skills/`, or for `build-prototype` where §22.2 looks. */
+  skills: z.strictObject({ 'create-spec': z.boolean(), 'plan-feature': z.boolean(), 'build-prototype': z.boolean() }),
   /** The command a project without them runs. */
   bootstrap: z.string(),
   /** The `ui`'s `--permission`, which every session runs under. */
