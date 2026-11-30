@@ -15,7 +15,9 @@ import { CheckCheckIcon, CopyIcon, MessageSquareTextIcon, SendIcon, SparklesIcon
 import { useLayoutEffect, useState } from 'react'
 import { Button } from 'vinta-design-system/ui/button'
 import { cn } from 'vinta-design-system/lib/utils'
+import type { AuthoringStatus } from '../../src/authoring/wire.ts'
 import type { PresenceResponse } from '../../src/daemon/schemas.ts'
+import { AgentChoiceFields, type Choice, choiceReady, remember, rememberedChoice } from './agent-choice.tsx'
 import type { Anchor, Message, PlanReview } from '../../src/review/document.ts'
 import { Chip } from './Chip.tsx'
 import { useFollowing } from './follow.ts'
@@ -29,6 +31,7 @@ export function ReviewChat({
   workflowPath,
   onSend,
   onReveal,
+  onHost,
   error,
 }: {
   readonly review: PlanReview | null
@@ -37,6 +40,12 @@ export function ReviewChat({
   readonly workflowPath: string
   readonly onSend: (body: string) => Promise<boolean>
   readonly onReveal: (anchor: Anchor) => void
+  /**
+   * **Host an agent here** (§21.4): start a maestro session that answers this
+   * review. Resolves to a refusal to show, or null. Absent where the page has
+   * no authoring client.
+   */
+  readonly onHost?: (choice: Choice) => Promise<string | null>
   readonly error: string | null
 }) {
   const [text, setText] = useState('')
@@ -59,7 +68,7 @@ export function ReviewChat({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-review-chat>
-      <PresenceNote presence={presence} workflowPath={workflowPath} />
+      <PresenceNote presence={presence} workflowPath={workflowPath} {...(onHost === undefined ? {} : { onHost })} />
 
       <ol
         ref={listRef}
@@ -198,14 +207,41 @@ function ChatRow({
   )
 }
 
+/** What a hosted reviewer's session status means beside the chat. */
+const HOSTED_STATE: Readonly<Partial<Record<AuthoringStatus, string>>> = {
+  starting: 'is starting.',
+  working: 'is working on your last message.',
+  awaiting_review: 'is waiting — messages start its next turn.',
+  stalled: 'stopped and needs you on its session page.',
+  interrupted: 'was interrupted. Retry it on its session page.',
+}
+
 function PresenceNote({
   presence,
   workflowPath,
+  onHost,
 }: {
   readonly presence: PresenceResponse | null
   readonly workflowPath: string
+  readonly onHost?: (choice: Choice) => Promise<string | null>
 }) {
   if (presence === null) return null
+  if (presence.state === 'hosted') {
+    return (
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" data-presence="hosted" data-hosted-status={presence.status}>
+        <span
+          className={`inline-flex size-2 rounded-full ${presence.status === 'working' || presence.status === 'starting' ? 'bg-tone-active' : 'bg-tone-ok'}`}
+        />
+        <span>
+          A{' '}
+          <a className="underline" href={`#/authoring/${encodeURIComponent(presence.session)}`}>
+            maestro-hosted agent
+          </a>{' '}
+          answers this review and {HOSTED_STATE[presence.status] ?? 'is attached.'}
+        </span>
+      </p>
+    )
+  }
   if (presence.state === 'listening') {
     return (
       <p className="flex items-center gap-2 text-xs" data-presence="listening">
@@ -253,6 +289,54 @@ function PresenceNote({
           <CopyIcon />
         </Button>
       </span>
+      {onHost !== undefined && <HostAgent onHost={onHost} />}
     </div>
+  )
+}
+
+function HostAgent({ onHost }: { readonly onHost: (choice: Choice) => Promise<string | null> }) {
+  const [open, setOpen] = useState(false)
+  const [choice, setChoice] = useState<Choice>(rememberedChoice)
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  if (!open) {
+    return (
+      <span className="flex items-center gap-2 text-muted-foreground">
+        or
+        <Button type="button" size="xs" variant="outline" data-action="host-agent" onClick={() => setOpen(true)}>
+          Host an agent here
+        </Button>
+      </span>
+    )
+  }
+  return (
+    <form
+      className="flex flex-col gap-2 border-t pt-2"
+      data-host-agent
+      onSubmit={async (event) => {
+        event.preventDefault()
+        if (!choiceReady(choice) || busy) return
+        setBusy(true)
+        remember(choice)
+        const failure = await onHost(choice)
+        setRefused(failure)
+        setBusy(false)
+        if (failure === null) setOpen(false)
+      }}
+    >
+      <span className="text-muted-foreground">
+        Maestro starts an agent in this checkout that answers the review here, with nobody keeping a terminal open.
+      </span>
+      <AgentChoiceFields choice={choice} onChange={setChoice} idPrefix="host-agent" className="grid gap-2" />
+      {refused !== null && <span className="text-destructive">{refused}</span>}
+      <span className="flex gap-2">
+        <Button type="submit" size="xs" data-action="start-host" disabled={!choiceReady(choice) || busy}>
+          {busy ? 'Starting…' : 'Start'}
+        </Button>
+        <Button type="button" size="xs" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </span>
+    </form>
   )
 }

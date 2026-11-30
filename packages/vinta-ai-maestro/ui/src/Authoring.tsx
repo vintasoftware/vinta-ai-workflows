@@ -1,18 +1,20 @@
 /**
  * §21's New feature page: start a hosted `create-spec` session, answer its
- * interview here, and read the spec it writes.
+ * interview here, read the spec it writes, and generate the plan from it.
  *
  * `#/authoring` holds the feature prompt, the harness, model and effort the
  * session runs on, and every session so far. `#/authoring/<id>` holds one
  * session: its rounds inline (§20's own form, pointed at the session's mount),
  * its transcript with a box to talk to the agent, Stop / Retry / Discard, the
- * files a turn wrote outside its scope, and the spec once it is done.
+ * files a turn wrote outside its scope, and the spec once it is done — with
+ * **Generate plan**, which starts a `plan-feature` session on it. A plan
+ * session hands over to its plan's review page when the plan is written.
  *
  * Nothing here writes a spec, a plan or a round. The page carries the person's
  * words to the session and shows what the agent left; maestro checks it
  * (`src/authoring/claims.ts`).
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   PageHeader,
   PageHeaderActions,
@@ -23,8 +25,6 @@ import {
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
 import { Button } from 'vinta-design-system/ui/button'
 import { Field, FieldDescription, FieldLabel } from 'vinta-design-system/ui/field'
-import { Input } from 'vinta-design-system/ui/input'
-import { NativeSelect, NativeSelectOption } from 'vinta-design-system/ui/native-select'
 import { Textarea } from 'vinta-design-system/ui/textarea'
 import type {
   AuthoringDetail,
@@ -32,7 +32,7 @@ import type {
   AuthoringRecord,
   AuthoringStatus,
 } from '../../src/authoring/wire.ts'
-import { EFFORT_LEVELS, HARNESS_IDS, type Effort } from '../../src/types.ts'
+import { AgentChoiceFields, type Choice, choiceReady, remember, rememberedChoice } from './agent-choice.tsx'
 import { AuthoringRefused, type AuthoringClient } from './authoring-client.ts'
 import { Chip } from './Chip.tsx'
 import { HostedInterview } from './Interview.tsx'
@@ -40,17 +40,6 @@ import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote, Panel } from './Panel.tsx'
 import type { Tone } from './status.ts'
 import { Transcript } from './Transcript.tsx'
-
-type Harness = (typeof HARNESS_IDS)[number]
-
-/** The last harness, model and effort, per browser (§21.1). A convenience, never state. */
-const CHOICE_KEY = 'vinta-ai-maestro.authoring.choice'
-
-const MODEL_PLACEHOLDER: Readonly<Record<Harness, string>> = {
-  'claude-code': 'claude-opus-5-5',
-  codex: 'gpt-6.1-terra',
-  opencode: 'provider/model',
-}
 
 const STATUS: Readonly<Record<AuthoringStatus, { readonly tone: Tone; readonly label: string }>> = {
   starting: { tone: 'active', label: 'Starting' },
@@ -72,6 +61,7 @@ const REASONS: Readonly<Record<string, string>> = {
   no_status_block: 'The agent ended two turns in a row without a status block.',
   question_tool: 'The agent asked a question in its terminal, which nobody reads, instead of in a round.',
   review_unsupported: 'The agent claimed a review this session does not have.',
+  review_taken_over: 'A terminal took the plan’s review over (review wait --take-over), which ended this session.',
   ui_restarted: 'The ui stopped while a turn was running.',
   stopped: 'You stopped the running turn.',
   host_error: 'Maestro hit an error running the turn. The daemon log has the details.',
@@ -85,7 +75,11 @@ const REASONS: Readonly<Record<string, string>> = {
 }
 
 const REFUSALS: Readonly<Record<string, string>> = {
-  skill_missing: 'This project has no create-spec skill under ai-tools/skills/.',
+  skill_missing: 'This project is missing the skill under ai-tools/skills/.',
+  spec_missing: 'The spec is no longer in the plans directory.',
+  plan_missing: 'The plan is no longer in the plans directory.',
+  review_hosted: 'Another maestro session already answers this plan’s review.',
+  review_attended: 'An agent is listening on this review from a terminal already.',
   session_closed: 'This session is closed.',
   not_waiting: 'There is nothing to retry: the session is not stalled or interrupted.',
   invalid_request: 'The daemon refused the request as malformed.',
@@ -94,36 +88,6 @@ const REFUSALS: Readonly<Record<string, string>> = {
 
 const refusalText = (error: unknown): string =>
   error instanceof AuthoringRefused ? (REFUSALS[error.code] ?? `The daemon refused it (${error.code}).`) : 'The daemon could not be reached.'
-
-interface Choice {
-  readonly harness: Harness
-  readonly model: string
-  readonly effort: Effort | null
-}
-
-function rememberedChoice(): Choice {
-  const fallback: Choice = { harness: 'claude-code', model: '', effort: null }
-  try {
-    const raw = localStorage.getItem(CHOICE_KEY)
-    if (raw === null) return fallback
-    const parsed = JSON.parse(raw) as Partial<Choice>
-    return {
-      harness: (HARNESS_IDS as readonly string[]).includes(parsed.harness ?? '') ? (parsed.harness as Harness) : 'claude-code',
-      model: typeof parsed.model === 'string' ? parsed.model : '',
-      effort: (EFFORT_LEVELS as readonly string[]).includes(parsed.effort ?? '') ? (parsed.effort as Effort) : null,
-    }
-  } catch {
-    return fallback
-  }
-}
-
-function remember(choice: Choice): void {
-  try {
-    localStorage.setItem(CHOICE_KEY, JSON.stringify(choice))
-  } catch {
-    // Private windows and blocked storage: the form simply starts blank next time.
-  }
-}
 
 function StatusChip({ status }: { readonly status: AuthoringStatus }) {
   const { tone, label } = STATUS[status]
@@ -134,9 +98,20 @@ function StatusChip({ status }: { readonly status: AuthoringStatus }) {
   )
 }
 
+const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+
+/** The workflow id a plan session reviews, for the `#/plans/<id>` link. */
+const planIdOf = (session: AuthoringRecord): string | null =>
+  session.review === null ? null : fileName(session.review).replace(/\.workflow\.json$/, '')
+
 const titleOf = (session: AuthoringRecord): string => {
   const line = session.prompt.split('\n').find((text) => text.trim() !== '')?.trim()
-  if (line === undefined) return session.skill === 'create-spec' ? 'Spec session' : 'Plan session'
+  if (line === undefined) {
+    if (session.inputs.spec !== undefined) return `Plan for ${fileName(session.inputs.spec)}`
+    const plan = planIdOf(session)
+    if (plan !== null) return `Review of ${plan}`
+    return session.skill === 'create-spec' ? 'Spec session' : 'Plan session'
+  }
   return line.length > 90 ? `${line.slice(0, 87)}…` : line
 }
 
@@ -192,7 +167,7 @@ export function AuthoringList({ authoring }: { readonly authoring: AuthoringClie
   }
 
   const missing = index !== null && !index.skills['create-spec']
-  const ready = prompt.trim() !== '' && choice.model.trim() !== '' && !starting && !missing
+  const ready = prompt.trim() !== '' && choiceReady(choice) && !starting && !missing
 
   return (
     <section className="authoring-view flex flex-col gap-5" data-view="authoring">
@@ -246,51 +221,7 @@ export function AuthoringList({ authoring }: { readonly authoring: AuthoringClie
               else.
             </FieldDescription>
           </Field>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field>
-              <FieldLabel htmlFor="authoring-harness">Harness</FieldLabel>
-              <NativeSelect
-                id="authoring-harness"
-                data-field="harness"
-                value={choice.harness}
-                onChange={(event) => setChoice({ ...choice, harness: event.target.value as Harness })}
-              >
-                {HARNESS_IDS.map((id) => (
-                  <NativeSelectOption key={id} value={id}>
-                    {id}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="authoring-model">Model</FieldLabel>
-              <Input
-                id="authoring-model"
-                data-field="model"
-                placeholder={MODEL_PLACEHOLDER[choice.harness]}
-                value={choice.model}
-                onChange={(event) => setChoice({ ...choice, model: event.target.value })}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="authoring-effort">Effort</FieldLabel>
-              <NativeSelect
-                id="authoring-effort"
-                data-field="effort"
-                value={choice.effort ?? ''}
-                onChange={(event) =>
-                  setChoice({ ...choice, effort: event.target.value === '' ? null : (event.target.value as Effort) })
-                }
-              >
-                <NativeSelectOption value="">Harness default</NativeSelectOption>
-                {EFFORT_LEVELS.map((level) => (
-                  <NativeSelectOption key={level} value={level}>
-                    {level}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-          </div>
+          <AgentChoiceFields choice={choice} onChange={setChoice} idPrefix="authoring" />
           {index !== null && (
             <p className="text-sm text-muted-foreground" data-authoring-permission>
               Runs in this checkout under the ui’s <code className="font-mono">--permission {index.permission}</code>
@@ -359,6 +290,18 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
     return () => clearInterval(timer)
   }, [load, status])
 
+  // §21.3: the page hands over to the plan's review when the plan is written —
+  // on the change this page saw, not on every later visit to a session in review.
+  const seen = useRef<AuthoringStatus | undefined>(undefined)
+  const reviewing = detail === null ? null : planIdOf(detail.session)
+  useEffect(() => {
+    const before = seen.current
+    seen.current = status
+    if (before !== undefined && before !== 'awaiting_review' && status === 'awaiting_review' && reviewing !== null) {
+      location.hash = `#/plans/${encodeURIComponent(reviewing)}`
+    }
+  }, [status, reviewing])
+
   const act = async (work: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
     setNotice(null)
@@ -389,7 +332,10 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
   const { session, transcript } = detail
   const live = LIVE.has(session.status)
   const closed = FINAL.has(session.status)
-  const spec = session.status === 'done' ? session.artifacts.find((path) => path.endsWith('.md')) : undefined
+  const spec =
+    session.skill === 'create-spec' && session.status === 'done' ? session.artifacts.find((path) => path.endsWith('.md')) : undefined
+  // A reviewer started on a written plan has no interview to show.
+  const interviewed = !(session.review !== null && session.inputs.spec === undefined)
 
   return (
     <section className="authoring-session flex flex-col gap-5" data-view="authoring-session" data-session={session.id}>
@@ -452,6 +398,28 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
           </Alert>
         )}
 
+      {reviewing !== null && !closed && (
+        <Alert data-authoring="reviewing">
+          <AlertTitle>This session answers the plan’s review</AlertTitle>
+          <AlertDescription>
+            Comment on the plan and send it to the agent on the{' '}
+            <a className="underline" href={`#/plans/${encodeURIComponent(reviewing)}`} data-action="open-review">
+              review page
+            </a>
+            . Approving it there ends this session.
+          </AlertDescription>
+        </Alert>
+      )}
+      {reviewing !== null && session.status === 'done' && (
+        <p className="text-sm text-muted-foreground" data-authoring="reviewed">
+          The review of{' '}
+          <a className="underline" href={`#/plans/${encodeURIComponent(reviewing)}`}>
+            {reviewing}
+          </a>{' '}
+          {session.reason === 'review_taken_over' ? 'was taken over by a terminal.' : 'is approved.'}
+        </p>
+      )}
+
       {session.out_of_scope.length > 0 && (
         <Alert data-authoring="out-of-scope">
           <AlertTitle>The last turn changed files outside its scope</AlertTitle>
@@ -468,9 +436,12 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
         <div className="flex min-w-0 flex-col gap-5">
           {spec !== undefined && <SpecPanel authoring={authoring} sessionId={session.id} path={spec} />}
-          <Panel title="Interview" data-authoring-interview>
-            <HostedInterview client={interview} />
-          </Panel>
+          {spec !== undefined && <GeneratePlan authoring={authoring} session={session} spec={spec} />}
+          {interviewed && (
+            <Panel title="Interview" data-authoring-interview>
+              <HostedInterview client={interview} />
+            </Panel>
+          )}
         </div>
         <Transcript
           entries={transcript}
@@ -564,6 +535,90 @@ function SpecPanel({
   return (
     <Panel title="Spec" description={<code className="font-mono text-xs">{path}</code>} expandable data-authoring-spec>
       {body}
+    </Panel>
+  )
+}
+
+/** §21.3: a `plan-feature` session on the finished spec, its harness and model the spec session's to start with. */
+function GeneratePlan({
+  authoring,
+  session,
+  spec,
+}: {
+  readonly authoring: AuthoringClient
+  readonly session: AuthoringRecord
+  readonly spec: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [choice, setChoice] = useState<Choice>({ harness: session.harness, model: session.model, effort: session.effort })
+  const [notes, setNotes] = useState('')
+  const [starting, setStarting] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+
+  const start = async (): Promise<void> => {
+    setStarting(true)
+    setRefused(null)
+    try {
+      const plan = await authoring.create({
+        skill: 'plan-feature',
+        harness: choice.harness,
+        model: choice.model.trim(),
+        effort: choice.effort,
+        prompt: notes,
+        spec,
+        origin: session.id,
+      })
+      location.hash = `#/authoring/${encodeURIComponent(plan.id)}`
+    } catch (error) {
+      setRefused(refusalText(error))
+      setStarting(false)
+    }
+  }
+
+  if (!open) {
+    return (
+      <div>
+        <Button data-action="generate-plan" onClick={() => setOpen(true)}>
+          Generate plan
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <Panel title="Generate plan" data-authoring-generate>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (choiceReady(choice) && !starting) void start()
+        }}
+      >
+        <p className="text-sm text-muted-foreground">
+          An agent runs <code className="font-mono">plan-feature</code> on this spec, interviews you on the decisions a
+          plan adds, and then answers the plan’s review.
+        </p>
+        <AgentChoiceFields choice={choice} onChange={setChoice} idPrefix="generate-plan" />
+        <Field>
+          <FieldLabel htmlFor="generate-plan-notes">Notes for the planner (optional)</FieldLabel>
+          <Textarea
+            id="generate-plan-notes"
+            data-field="notes"
+            className="min-h-20"
+            placeholder="Ship behind a flag; keep the migration separate."
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+          />
+        </Field>
+        {refused !== null && <ErrorNote>{refused}</ErrorNote>}
+        <div className="flex gap-2">
+          <Button type="submit" data-action="start-plan" disabled={!choiceReady(choice) || starting}>
+            {starting ? 'Starting…' : 'Start plan interview'}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
     </Panel>
   )
 }

@@ -6,13 +6,18 @@
  * asserts is the page — that starting a session sends the person's words and
  * choices, that a project without the skill is told how to install it instead
  * of being offered a session, and that a session's stall, its out-of-scope
- * writes, its spec and its controls each show as what they are.
+ * writes, its spec and its controls each show as what they are — and that a
+ * finished spec offers Generate plan, a plan session hands over to its review,
+ * and the review page's chat shows a hosted reviewer and can start one.
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest } from '../../src/authoring/wire.ts'
 import type { InterviewState } from '../../src/interview/wire.ts'
+import type { PresenceResponse } from '../../src/daemon/schemas.ts'
+import type { HostReviewRequest } from '../../src/authoring/wire.ts'
 import { AuthoringList, AuthoringView } from '../src/Authoring.tsx'
+import { ReviewChat } from '../src/ReviewChat.tsx'
 import { AuthoringRefused, type AuthoringClient } from '../src/authoring-client.ts'
 import type { InterviewClient } from '../src/interview-client.ts'
 
@@ -37,6 +42,7 @@ const record = (overrides: Partial<AuthoringRecord> = {}): AuthoringRecord => ({
   inputs: {},
   artifacts: [],
   origin: null,
+  review: null,
   round: 1,
   reason: null,
   claim_failures: 0,
@@ -65,17 +71,23 @@ function interviewDouble(): InterviewClient {
 
 interface Double extends AuthoringClient {
   readonly created: CreateSessionRequest[]
+  readonly hosted: HostReviewRequest[]
   readonly sent: string[]
   readonly calls: string[]
 }
 
-function double(options: { index?: Partial<AuthoringIndex>; session?: AuthoringRecord; artifact?: string } = {}): Double {
+function double(
+  options: { index?: Partial<AuthoringIndex>; session?: AuthoringRecord | (() => AuthoringRecord); artifact?: string } = {},
+): Double {
+  const current = (): AuthoringRecord | undefined =>
+    typeof options.session === 'function' ? options.session() : options.session
   const self: Double = {
     created: [],
+    hosted: [],
     sent: [],
     calls: [],
     index: async () => ({
-      sessions: options.session === undefined ? [] : [options.session],
+      sessions: current() === undefined ? [] : [current() as AuthoringRecord],
       plansDir: 'ai-plans',
       skills: { 'create-spec': true, 'plan-feature': true },
       bootstrap: 'npx vinta-ai-workflows install',
@@ -84,9 +96,13 @@ function double(options: { index?: Partial<AuthoringIndex>; session?: AuthoringR
     }),
     create: async (request) => {
       self.created.push(request)
-      return record({ status: 'starting' })
+      return record({ status: 'starting', ...(request.skill === 'plan-feature' ? { id: 'plan-20261129-abcdef' } : {}) })
     },
-    detail: async () => ({ session: options.session ?? record(), transcript: [] }),
+    hostReview: async (request) => {
+      self.hosted.push(request)
+      return record({ id: 'plan-20261129-abcdef', skill: 'plan-feature', status: 'starting' })
+    },
+    detail: async () => ({ session: current() ?? record(), transcript: [] }),
     artifact: async () => options.artifact ?? '',
     message: async (_id, text) => {
       self.sent.push(text)
@@ -203,4 +219,102 @@ test('an unknown session says so', async () => {
   }
   const page = render(<AuthoringView authoring={missing} sessionId="spec-20261129-000000" />)
   await waitFor(() => expect(page.container.querySelector('[data-authoring="unknown"]')).not.toBeNull())
+})
+
+test('a done spec offers Generate plan, started from the spec session’s harness and model', async () => {
+  const client = double({
+    session: record({ status: 'done', round: null, effort: 'high', artifacts: ['ai-plans/tags-spec.md'] }),
+    artifact: '# Order tags',
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate]') as HTMLElement
+  expect((form.querySelector('[data-field="model"]') as HTMLInputElement).value).toBe('claude-opus-5-5')
+  fireEvent.change(form.querySelector('[data-field="notes"]') as Element, { target: { value: 'Behind a flag.' } })
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(location.hash).toBe('#/authoring/plan-20261129-abcdef'))
+  expect(client.created).toEqual([
+    {
+      skill: 'plan-feature',
+      harness: 'claude-code',
+      model: 'claude-opus-5-5',
+      effort: 'high',
+      prompt: 'Behind a flag.',
+      spec: 'ai-plans/tags-spec.md',
+      origin: 'spec-20261129-abcdef',
+    },
+  ])
+})
+
+test('a plan session hands over to its review page when the plan is written, and only then', async () => {
+  let status: AuthoringRecord['status'] = 'working'
+  const plan = (): AuthoringRecord =>
+    record({
+      id: 'plan-20261129-abcdef',
+      skill: 'plan-feature',
+      prompt: '',
+      inputs: { spec: 'ai-plans/tags-spec.md' },
+      status,
+      round: null,
+      review: status === 'awaiting_review' ? 'ai-plans/2026-11-29-tags.workflow.json' : null,
+    })
+  const client = double({ session: plan })
+  const page = render(<AuthoringView authoring={client} sessionId="plan-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="stop"]')).not.toBeNull())
+  expect(page.container.textContent).toContain('Plan for tags-spec.md')
+
+  status = 'awaiting_review'
+  fireEvent.click(page.container.querySelector('[data-action="stop"]') as Element)
+  await waitFor(() => expect(location.hash).toBe('#/plans/2026-11-29-tags'))
+  cleanup()
+
+  // Coming back to a session already in review shows the link and stays put.
+  location.hash = '#/authoring/plan-20261129-abcdef'
+  const again = render(<AuthoringView authoring={client} sessionId="plan-20261129-abcdef" />)
+  await waitFor(() => expect(again.container.querySelector('[data-action="open-review"]')).not.toBeNull())
+  expect(location.hash).toBe('#/authoring/plan-20261129-abcdef')
+})
+
+function chat(presence: PresenceResponse, onHost?: (choice: unknown) => Promise<string | null>) {
+  return render(
+    <ReviewChat
+      review={null}
+      presence={presence}
+      workflowPath="ai-plans/2026-11-29-tags.workflow.json"
+      onSend={async () => true}
+      onReveal={() => {}}
+      {...(onHost === undefined ? {} : { onHost })}
+      error={null}
+    />,
+  )
+}
+
+test('the review chat names a hosted reviewer and links its session', () => {
+  const page = chat({ state: 'hosted', session: 'plan-20261129-abcdef', status: 'working' })
+  const note = page.container.querySelector('[data-presence="hosted"]') as HTMLElement
+  expect(note.querySelector('a')?.getAttribute('href')).toBe('#/authoring/plan-20261129-abcdef')
+  expect(note.textContent).toContain('is working on your last message')
+})
+
+test('an unattended review offers Host an agent here beside the command', async () => {
+  const hosted: unknown[] = []
+  const page = chat({ state: 'away', lastSeenAt: null }, async (choice) => {
+    hosted.push(choice)
+    return hosted.length === 1 ? 'A maestro session already answers this review.' : null
+  })
+  expect(page.container.textContent).toContain('vinta-ai-maestro review wait ai-plans/2026-11-29-tags.workflow.json')
+  fireEvent.click(page.container.querySelector('[data-action="host-agent"]') as Element)
+  const form = page.container.querySelector('[data-host-agent]') as HTMLElement
+  const start = form.querySelector('[data-action="start-host"]') as HTMLButtonElement
+  expect(start.disabled).toBe(true)
+  fireEvent.change(form.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(start)
+  await waitFor(() => expect(form.textContent).toContain('already answers this review'))
+  fireEvent.click(start)
+  await waitFor(() => expect(page.container.querySelector('[data-host-agent]')).toBeNull())
+  expect(hosted).toEqual([
+    { harness: 'claude-code', model: 'opus', effort: null },
+    { harness: 'claude-code', model: 'opus', effort: null },
+  ])
 })
