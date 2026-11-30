@@ -59,6 +59,12 @@ export const AuthoringRecordSchema = z.strictObject({
   artifacts: z.array(z.string()),
   /** The session this one was started from (a plan session's spec session). */
   origin: z.string().nullable(),
+  /**
+   * The `.workflow.json` this session is the hosted reviewer of (§21.4),
+   * repo-relative. Set by a plan session's first checked `DONE`, or at start by
+   * **Host an agent here**.
+   */
+  review: z.string().nullable().default(null),
   /** The round an `AWAITING_ANSWERS` claim named, while it is open. */
   round: z.number().int().positive().nullable(),
   /**
@@ -83,16 +89,41 @@ export const MAX_PROMPT_CHARS = 20_000
 /** Longest operator message. */
 export const MAX_MESSAGE_CHARS = 8_000
 
-export const CreateSessionRequestSchema = z.strictObject({
-  skill: z.enum(AUTHORING_SKILLS),
+const AgentChoice = {
   harness: z.enum(HARNESS_IDS),
   model: z.string().trim().min(1).max(200),
   effort: z.enum(EFFORT_LEVELS).nullable().default(null),
-  prompt: z.string().max(MAX_PROMPT_CHARS),
-  spec: z.string().min(1).max(1000).optional(),
-  origin: z.string().regex(SESSION_ID).optional(),
-})
+}
+
+/**
+ * A spec session needs the person's words; a plan session needs the spec, and
+ * its prompt is optional notes on top of it.
+ */
+export const CreateSessionRequestSchema = z
+  .strictObject({
+    skill: z.enum(AUTHORING_SKILLS),
+    ...AgentChoice,
+    prompt: z.string().max(MAX_PROMPT_CHARS),
+    spec: z.string().min(1).max(1000).optional(),
+    origin: z.string().regex(SESSION_ID).optional(),
+  })
+  .superRefine((request, context) => {
+    if (request.skill === 'create-spec' && request.prompt.trim() === '') {
+      context.addIssue({ code: 'custom', path: ['prompt'], message: 'A spec session needs the feature prompt' })
+    }
+    if (request.skill === 'plan-feature' && request.spec === undefined) {
+      context.addIssue({ code: 'custom', path: ['spec'], message: 'A plan session needs the spec it plans' })
+    }
+  })
 export type CreateSessionRequest = z.input<typeof CreateSessionRequestSchema>
+
+/** **Host an agent here** (§21.4): a reviewer for a plan written elsewhere. */
+export const HostReviewRequestSchema = z.strictObject({
+  /** The workflow id: kebab-case, so it names no path. */
+  workflow: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(200),
+  ...AgentChoice,
+})
+export type HostReviewRequest = z.input<typeof HostReviewRequestSchema>
 
 export const MessageRequestSchema = z.strictObject({
   text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),

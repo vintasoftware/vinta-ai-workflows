@@ -2031,7 +2031,12 @@ export function createApi(options: ApiOptions): Hono {
   })
 
   // §19: plans under review, read from the same `ai-plans/` the editor opens.
-  registerPlanRoutes(app, { repoDir, stateRoot: journal.root, workflows: store })
+  registerPlanRoutes(app, {
+    repoDir,
+    stateRoot: journal.root,
+    workflows: store,
+    onSent: (workflowId) => options.authoring?.reviewSent(workflowId),
+  })
 
   // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
   registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })

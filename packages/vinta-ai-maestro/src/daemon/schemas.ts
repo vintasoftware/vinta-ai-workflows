@@ -25,6 +25,7 @@
  * become a second copy of it.
  */
 import { z } from 'zod'
+import { AUTHORING_STATUSES } from '../authoring/wire.ts'
 import type { HarnessCapabilities } from '../harness/adapter.ts'
 import type { NodeStatus, OperatorDelivery, RunStatus } from '../journal/events.ts'
 import { AgentAnswersSchema, AgentAskSchema } from '../questions/shape.ts'
@@ -1182,6 +1183,8 @@ export const PresenceSchema = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('listening'), since: z.string() }),
   z.strictObject({ state: z.literal('working'), lastSeenAt: z.string() }),
   z.strictObject({ state: z.literal('away'), lastSeenAt: z.string().nullable() }),
+  /** A maestro authoring session is the plan's reviewer (§21.4). */
+  z.strictObject({ state: z.literal('hosted'), session: z.string(), status: z.enum(AUTHORING_STATUSES) }),
 ])
 
 /**

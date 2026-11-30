@@ -22,6 +22,7 @@ import {
   type AuthoringDetail,
   type AuthoringIndex,
   CreateSessionRequestSchema,
+  HostReviewRequestSchema,
   MessageRequestSchema,
 } from '../authoring/wire.ts'
 import { createInterviewApp } from '../interview/server.ts'
@@ -49,6 +50,9 @@ const REFUSAL_STATUS: Record<HostRefusal, 404 | 409> = {
   session_closed: 409,
   not_waiting: 409,
   not_stoppable: 409,
+  plan_missing: 404,
+  review_hosted: 409,
+  review_attended: 409,
 }
 
 export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptions): void {
@@ -79,6 +83,15 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
       ...(spec === undefined ? {} : { spec }),
       ...(origin === undefined ? {} : { origin }),
     })
+    if (!made.ok) return fail(c, REFUSAL_STATUS[made.code], made.code)
+    return c.json({ session: made.value }, 201)
+  })
+
+  /** **Host an agent here** on a plan's review page (§21.4). */
+  app.post('/api/authoring/reviews', async (c) => {
+    const parsed = HostReviewRequestSchema.safeParse(await readJson(c))
+    if (!parsed.success) return fail(c, 400, 'invalid_request')
+    const made = host.hostReview(parsed.data)
     if (!made.ok) return fail(c, REFUSAL_STATUS[made.code], made.code)
     return c.json({ session: made.value }, 201)
   })

@@ -19,7 +19,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { describeAnchor, reviewCommand } from '../src/cli/review.ts'
+import { reviewCommand } from '../src/cli/review.ts'
+import { describeAnchor } from '../src/review/index.ts'
 import { validateCommand } from '../src/cli/validate.ts'
 import type { Io } from '../src/cli/io.ts'
 import {

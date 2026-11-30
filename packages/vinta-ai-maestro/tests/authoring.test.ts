@@ -1,13 +1,14 @@
 /**
  * Hosted authoring (§21): the status block and its checks, the write scope,
- * the session host turn by turn, its routes, and the two CLI refusals.
+ * the session host turn by turn, its routes, the two CLI refusals, and a plan
+ * session's second life as its plan's reviewer.
  *
  * The host is driven by a fake adapter whose turns are functions: each one may
  * write files the way an agent would, then end with the text the host parses.
  * That is the whole contract under test — maestro reads what the agent left
  * on disk and what it claimed, and never writes either itself.
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
@@ -20,10 +21,14 @@ import { outOfScope } from '../src/authoring/scope.ts'
 import { interviewCommand } from '../src/cli/interview.ts'
 import { FAILED, OK, type Io } from '../src/cli/io.ts'
 import { purgeCommand } from '../src/cli/purge.ts'
+import { reviewCommand } from '../src/cli/review.ts'
 import { registerAuthoringRoutes } from '../src/daemon/authoring.ts'
+import { registerPlanRoutes } from '../src/daemon/plans.ts'
+import { createWorkflowStore } from '../src/daemon/workflows.ts'
 import type { AgentEvent, AgentSession, AgentTask, HarnessAdapter, SpawnOutcome } from '../src/harness/adapter.ts'
 import { scopeDenyRules } from '../src/harness/read-access.ts'
 import { InterviewRoundSchema, roundPath } from '../src/interview/index.ts'
+import { approve, createReviewStore, postMessage, undelivered } from '../src/review/index.ts'
 
 const temps: string[] = []
 const makeTemp = (): string => {
@@ -180,8 +185,9 @@ describe('parseStatusBlock', () => {
     expect(parseStatusBlock('no block here')).toBeNull()
     expect(parseStatusBlock('status: AWAITING_ANSWERS')).toBeNull()
     expect(parseStatusBlock('status: AWAITING_ANSWERS\nround: zero')).toBeNull()
-    expect(parseStatusBlock('status: DONE')).toBeNull()
-    expect(parseStatusBlock('status: DONE\nartifacts:')).toBeNull()
+    // A reviewer's DONE after an approval lists nothing; the host decides whether a list was owed.
+    expect(parseStatusBlock('status: DONE')).toEqual({ status: 'DONE', artifacts: [] })
+    expect(parseStatusBlock('status: DONE\nartifacts:')).toEqual({ status: 'DONE', artifacts: [] })
     expect(parseStatusBlock('status: BLOCKED')).toBeNull()
     expect(parseStatusBlock('status: FINISHED')).toBeNull()
   })
@@ -470,6 +476,7 @@ function readyRecord() {
     inputs: {},
     artifacts: [],
     origin: null,
+    review: null,
     round: 1,
     reason: null,
     claim_failures: 0,
@@ -507,6 +514,12 @@ describe('routes', () => {
     expect(index).toMatchObject({ sessions: [], plansDir: 'ai-plans', skills: { 'create-spec': true }, permission: 'auto' })
 
     expect((await call('POST', '/api/authoring', { skill: 'create-spec' })).status).toBe(400)
+    expect(
+      (await call('POST', '/api/authoring', { skill: 'create-spec', harness: 'claude-code', model: 'opus', prompt: ' ' })).status,
+    ).toBe(400)
+    expect(
+      (await call('POST', '/api/authoring', { skill: 'plan-feature', harness: 'claude-code', model: 'opus', prompt: '' })).status,
+    ).toBe(400)
     const created = await call('POST', '/api/authoring', {
       skill: 'create-spec',
       harness: 'claude-code',
@@ -545,7 +558,7 @@ describe('routes', () => {
     expect((await coordinator.call('GET', '/api/authoring')).status).toBe(403)
 
     const { h, call } = app()
-    const created = await call('POST', '/api/authoring', { skill: 'create-spec', harness: 'codex', model: 'gpt', prompt: '' })
+    const created = await call('POST', '/api/authoring', { skill: 'create-spec', harness: 'codex', model: 'gpt', prompt: 'x' })
     const { session } = (await created.json()) as { session: { id: string } }
     await h.idle()
     const api = new Hono()
@@ -598,3 +611,243 @@ describe('CLI', () => {
     expect(await purgeCommand(['--authoring', 'plan-20261129-123456', '--repo', repo], recorder().io)).toBe(FAILED)
   })
 })
+
+describe('hosted reviewer (§21.3–21.4)', () => {
+  const FIXTURES = join(import.meta.dirname, 'fixtures')
+  const PLAN_ID = '2026-03-04-bookmark-folders'
+  const WORKFLOW = `ai-plans/${PLAN_ID}.workflow.json`
+  const PLAN_MD = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'
+  const DONE_PLAN = `status: DONE\nartifacts:\n  - ${PLAN_MD}\n  - ${WORKFLOW}`
+  const HUMAN = { kind: 'human' } as const
+
+  const writePlan = (repo: string): void => {
+    cpSync(join(FIXTURES, 'plan-feature-example.workflow.json'), join(repo, WORKFLOW))
+    cpSync(join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'), join(repo, PLAN_MD))
+  }
+  const reviewOf = (repo: string, store: string) =>
+    createReviewStore({ plansDir: join(repo, 'ai-plans'), stateRoot: store, workflowId: PLAN_ID })
+  const agentReplies = (repo: string, store: string) => () =>
+    reviewOf(repo, store).update((review) =>
+      postMessage(review, { body: 'Plan is up for review.', author: { kind: 'agent' } }, new Date().toISOString()),
+    )
+  const fromSpec = (h: AuthoringHost, repo: string) => {
+    writeFileSync(join(repo, 'ai-plans', 'tags-spec.md'), '# Tags')
+    const made = h.create({
+      skill: 'plan-feature',
+      harness: 'claude-code',
+      model: 'opus',
+      effort: null,
+      prompt: '',
+      spec: 'ai-plans/tags-spec.md',
+      origin: 'spec-20261129-abcdef',
+    })
+    if (!made.ok) throw new Error(made.code)
+    return made.value
+  }
+
+  it('turns a plan session into its plan’s reviewer, carries review messages to it, and ends on approval', async () => {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([
+      { act: () => writePlan(repo), text: DONE_PLAN },
+      { act: agentReplies(repo, store), text: 'Posted.\nstatus: AWAITING_REVIEW' },
+      { text: 'Split phase 2.\nstatus: AWAITING_REVIEW' },
+      { text: 'Thanks.\nstatus: DONE' },
+    ])
+    const h = host(repo, store, adapter)
+    const session = fromSpec(h, repo)
+    await h.idle()
+
+    expect(tasks[0]?.prompt).toContain('The spec this plan is built from: `ai-plans/tags-spec.md`')
+    let record = readRecord(store, session.id)
+    expect(record).toMatchObject({ status: 'awaiting_review', review: WORKFLOW })
+    expect(tasks[1]?.prompt).toContain('Maestro checked the plan and opened its review')
+    expect(tasks[1]?.prompt).toContain(`vinta-ai-maestro review reply ${WORKFLOW} --as claude-code`)
+    expect(reviewOf(repo, store).presence()).toEqual({ state: 'hosted', session: session.id, status: 'awaiting_review' })
+
+    // A person's message: the next turn carries what `review wait` would print.
+    reviewOf(repo, store).update((review) => postMessage(review, { body: 'Phase 2 is too big.', author: HUMAN }, new Date().toISOString()))
+    h.reviewSent(PLAN_ID)
+    await h.idle()
+    expect(tasks[2]?.prompt).toContain('"kind": "messages"')
+    expect(tasks[2]?.prompt).toContain('Phase 2 is too big.')
+    const read = reviewOf(repo, store).read()
+    expect(read.ok && undelivered(read.review)).toEqual([])
+    expect(readRecord(store, session.id)?.status).toBe('awaiting_review')
+
+    reviewOf(repo, store).update((review) => approve(review, HUMAN, new Date().toISOString()))
+    h.reviewSent(PLAN_ID)
+    await h.idle()
+    expect(tasks[3]?.prompt).toContain('"kind": "approved"')
+    record = readRecord(store, session.id)
+    expect(record?.status).toBe('done')
+    expect(reviewOf(repo, store).hosted()).toBeNull()
+    expect(tasks).toHaveLength(4)
+  })
+
+  it('refuses a reviewer’s DONE before the plan is approved', async () => {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([
+      { act: () => writePlan(repo), text: DONE_PLAN },
+      { text: 'status: DONE' },
+      { text: 'status: AWAITING_REVIEW' },
+    ])
+    const h = host(repo, store, adapter)
+    const session = fromSpec(h, repo)
+    await h.idle()
+    expect(tasks[2]?.prompt).toContain('the plan is not approved yet')
+    expect(readRecord(store, session.id)).toMatchObject({ status: 'awaiting_review', claim_failures: 0 })
+  })
+
+  it('wants a plan’s workflow among a plan session’s artifacts, and a list from any authoring DONE', async () => {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([
+      { act: () => writePlan(repo), text: `status: DONE\nartifacts:\n  - ${PLAN_MD}` },
+      { text: 'status: DONE' },
+    ])
+    const h = host(repo, store, adapter)
+    const session = fromSpec(h, repo)
+    await h.idle()
+    expect(tasks[1]?.prompt).toContain('a plan lists its .workflow.json too')
+    expect(readRecord(store, session.id)).toMatchObject({ status: 'stalled', reason: 'artifacts: none listed', review: null })
+  })
+
+  it('a review message waits for Retry on a stalled reviewer, and nothing runs for a plan nobody hosts', async () => {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([
+      { act: () => writePlan(repo), text: DONE_PLAN },
+      { text: 'status: BLOCKED\nreason: the plan file is locked' },
+      { text: 'status: AWAITING_REVIEW' },
+      { text: 'Answered.\nstatus: AWAITING_REVIEW' },
+    ])
+    const h = host(repo, store, adapter)
+    const session = fromSpec(h, repo)
+    await h.idle()
+    expect(readRecord(store, session.id)?.status).toBe('stalled')
+
+    reviewOf(repo, store).update((review) => postMessage(review, { body: 'Hello?', author: HUMAN }, new Date().toISOString()))
+    h.reviewSent(PLAN_ID)
+    h.reviewSent('some-other-plan')
+    await h.idle()
+    expect(tasks).toHaveLength(2)
+
+    expect(h.retry(session.id).ok).toBe(true)
+    await h.idle()
+    expect(tasks[3]?.prompt).toContain('Hello?')
+    expect(readRecord(store, session.id)?.status).toBe('awaiting_review')
+  })
+
+  it('hosts a reviewer for a plan written elsewhere, and refuses a plan that is missing or already attended', async () => {
+    const { repo, store } = project()
+    writePlan(repo)
+    const { adapter, tasks } = scripted([{ act: agentReplies(repo, store), text: 'status: AWAITING_REVIEW' }])
+    const h = host(repo, store, adapter)
+    const choice = { harness: 'codex' as const, model: 'gpt', effort: null }
+
+    expect(h.hostReview({ workflow: 'no-such-plan', ...choice })).toEqual({ ok: false, code: 'plan_missing' })
+    reviewOf(repo, store).heartbeat(new Date().toISOString())
+    expect(h.hostReview({ workflow: PLAN_ID, ...choice })).toEqual({ ok: false, code: 'review_attended' })
+    reviewOf(repo, store).leave()
+
+    const made = h.hostReview({ workflow: PLAN_ID, ...choice })
+    if (!made.ok) throw new Error(made.code)
+    expect(made.value).toMatchObject({ skill: 'plan-feature', review: WORKFLOW, prompt: '' })
+    expect(h.hostReview({ workflow: PLAN_ID, ...choice })).toEqual({ ok: false, code: 'review_hosted' })
+    await h.idle()
+    expect(tasks[0]?.prompt).toContain('Skip the interview')
+    expect(tasks[0]?.prompt).toContain('Begin at item 1')
+    expect(readRecord(store, made.value.id)?.status).toBe('awaiting_review')
+
+    // Discarding ends the claim: a terminal may listen again.
+    await h.discard(made.value.id)
+    expect(reviewOf(repo, store).hosted()).toBeNull()
+  })
+
+  it('serves Host an agent here over the API', async () => {
+    const { repo, store } = project()
+    writePlan(repo)
+    const { adapter } = scripted([{ text: 'status: AWAITING_REVIEW' }])
+    const h = host(repo, store, adapter)
+    const api = new Hono()
+    registerAuthoringRoutes(api, { repoDir: repo, host: h, token: 'tok', isOperator: () => true })
+    const post = async (body: unknown) =>
+      await api.request('/api/authoring/reviews', {
+        method: 'POST',
+        headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    expect((await post({ workflow: '../etc', harness: 'codex', model: 'gpt' })).status).toBe(400)
+    expect((await post({ workflow: 'nope', harness: 'codex', model: 'gpt' })).status).toBe(404)
+    expect((await post({ workflow: PLAN_ID, harness: 'codex', model: 'gpt' })).status).toBe(201)
+    expect((await post({ workflow: PLAN_ID, harness: 'codex', model: 'gpt' })).status).toBe(409)
+    await h.idle()
+  })
+
+  it('the review page tells the host what a person sent, and shows the hosted reviewer', async () => {
+    const { repo, store } = project()
+    writePlan(repo)
+    const { adapter, tasks } = scripted([
+      { text: 'status: AWAITING_REVIEW' },
+      { text: 'Answered.\nstatus: AWAITING_REVIEW' },
+    ])
+    const h = host(repo, store, adapter)
+    const made = h.hostReview({ workflow: PLAN_ID, harness: 'codex', model: 'gpt', effort: null })
+    if (!made.ok) throw new Error(made.code)
+    await h.idle()
+
+    const sent: string[] = []
+    const api = new Hono()
+    registerPlanRoutes(api, {
+      repoDir: repo,
+      stateRoot: store,
+      workflows: createWorkflowStore(join(repo, 'ai-plans')),
+      onSent: (id) => {
+        sent.push(id)
+        h.reviewSent(id)
+      },
+    })
+    const call = async (method: string, path: string, body?: unknown) =>
+      await api.request(path, {
+        method,
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      })
+    const review = (await (await call('GET', `/api/plans/${PLAN_ID}/review`)).json()) as { presence: unknown }
+    expect(review.presence).toEqual({ state: 'hosted', session: made.value.id, status: 'awaiting_review' })
+
+    expect((await call('POST', `/api/plans/${PLAN_ID}/messages`, { body: '' })).status).toBe(409)
+    expect(sent).toEqual([])
+    expect((await call('POST', `/api/plans/${PLAN_ID}/messages`, { body: 'Why two migrations?' })).status).toBe(200)
+    expect(sent).toEqual([PLAN_ID])
+    await h.idle()
+    expect(tasks[1]?.prompt).toContain('Why two migrations?')
+  })
+
+  it('refuses `review wait` while a session hosts the review, and --take-over ends that session', async () => {
+    const { repo, store } = project()
+    writePlan(repo)
+    const { adapter } = scripted([{ text: 'status: AWAITING_REVIEW' }])
+    const h = host(repo, store, adapter)
+    const made = h.hostReview({ workflow: PLAN_ID, harness: 'codex', model: 'gpt', effort: null })
+    if (!made.ok) throw new Error(made.code)
+    await h.idle()
+
+    const io = recording()
+    const path = join(repo, WORKFLOW)
+    expect(await reviewCommand(['wait', path, '--repo', repo, '--timeout', '0'], io)).toBe(FAILED)
+    expect(io.errs.join('\n')).toContain(`hosted_listener — maestro session ${made.value.id}`)
+
+    const taking = recording()
+    expect(await reviewCommand(['wait', path, '--repo', repo, '--timeout', '0', '--take-over'], taking)).toBe(OK)
+    expect(JSON.parse(taking.outs[0] ?? '{}')).toMatchObject({ kind: 'timeout' })
+    expect(readRecord(store, made.value.id)).toMatchObject({ status: 'done', reason: 'review_taken_over' })
+    expect(reviewOf(repo, store).hosted()).toBeNull()
+    // Nothing for the hosted session to pick up any more.
+    h.reviewSent(PLAN_ID)
+    await h.idle()
+  })
+})
+
+function recording(): Io & { readonly outs: string[]; readonly errs: string[] } {
+  const outs: string[] = []
+  const errs: string[] = []
+  return { outs, errs, out: (line) => outs.push(line), err: (line) => errs.push(line), confirm: async () => false }
+}

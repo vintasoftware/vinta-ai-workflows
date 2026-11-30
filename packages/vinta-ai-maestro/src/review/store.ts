@@ -15,6 +15,11 @@
  *   — a pid and a heartbeat, which is per-machine state and must not be
  *   committed. So is the lock.
  *
+ * **A hosted reviewer** (§21.4) is a claim in the same presence file: `host`
+ * names the authoring session that answers this plan's review. A claim stands
+ * while that session's record exists and is not `done`, `failed` or
+ * `cancelled`; a claim that does not stand is ignored, never an error.
+ *
  * Nothing here logs and nothing here throws a message carrying file contents:
  * a review holds a person's prose about a repository (§11).
  */
@@ -29,6 +34,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { readRecord } from '../authoring/record.ts'
+import type { AuthoringStatus } from '../authoring/wire.ts'
 import {
   REVIEW_SUFFIX,
   ReviewRefusal,
@@ -71,9 +78,11 @@ export type ReviewRead =
  *
  * - `listening`: blocked in `review wait` right now — a message is read at once.
  * - `working`: it picked up a message and has not answered yet.
+ * - `hosted`: a maestro authoring session is this plan's reviewer (§21.4).
  * - `away`: neither. A message waits until an agent runs `review wait`.
  */
 export type Presence =
+  | { readonly state: 'hosted'; readonly session: string; readonly status: AuthoringStatus }
   | { readonly state: 'listening'; readonly since: string }
   | { readonly state: 'working'; readonly lastSeenAt: string }
   | { readonly state: 'away'; readonly lastSeenAt: string | null }
@@ -82,7 +91,16 @@ interface ListenerRecord {
   readonly pid: number | null
   readonly since: string | null
   readonly heartbeat_at: string
+  readonly host: { readonly kind: 'authoring'; readonly session: string } | null
 }
+
+/** A hosted reviewer whose claim stands. */
+export interface HostedListener {
+  readonly session: string
+  readonly status: AuthoringStatus
+}
+
+const CLAIM_ENDS: ReadonlySet<AuthoringStatus> = new Set(['done', 'failed', 'cancelled'])
 
 export interface ReviewStore {
   /** The committed document's path. */
@@ -96,6 +114,12 @@ export interface ReviewStore {
   heartbeat(since: string, now?: string): void
   /** Called when `review wait` returns: keeps the last-seen time, drops the pid. */
   leave(now?: string): void
+  /** The hosted reviewer, if its claim stands (§21.4). */
+  hosted(): HostedListener | null
+  /** Make an authoring session this plan's listener. */
+  claim(session: string, now?: string): void
+  /** Drop the claim, if `session` holds it. */
+  release(session: string, now?: string): void
 }
 
 export interface ReviewStoreOptions {
@@ -106,6 +130,8 @@ export interface ReviewStoreOptions {
   readonly workflowId: string
   /** Liveness of a pid. Injected so a test can say a process died. */
   readonly alive?: (pid: number) => boolean
+  /** An authoring session's status, or null when it has no record. Injected for tests. */
+  readonly sessionStatus?: (session: string) => AuthoringStatus | null
 }
 
 /**
@@ -129,6 +155,8 @@ export function createReviewStore(options: ReviewStoreOptions): ReviewStore {
   const lockPath = join(stateDir, `${workflowId}.lock`)
   const listenerPath = join(stateDir, `${workflowId}.listener.json`)
   const alive = options.alive ?? processAlive
+  const sessionStatus =
+    options.sessionStatus ?? ((session: string) => readRecord(options.stateRoot, session)?.status ?? null)
 
   function read(): ReviewRead {
     let text: string
@@ -169,6 +197,8 @@ export function createReviewStore(options: ReviewStoreOptions): ReviewStore {
     },
 
     presence(now = Date.now()) {
+      const host = hosted()
+      if (host !== null) return { state: 'hosted', session: host.session, status: host.status }
       const listener = readListener()
       if (listener === null) return { state: 'away', lastSeenAt: null }
       const beat = Date.parse(listener.heartbeat_at)
@@ -188,22 +218,45 @@ export function createReviewStore(options: ReviewStoreOptions): ReviewStore {
     },
 
     heartbeat(since, now = new Date().toISOString()) {
-      writeListener({ pid: process.pid, since, heartbeat_at: now })
+      writeListener({ pid: process.pid, since, heartbeat_at: now, host: null })
     },
 
     leave(now = new Date().toISOString()) {
-      writeListener({ pid: null, since: null, heartbeat_at: now })
+      writeListener({ pid: null, since: null, heartbeat_at: now, host: null })
     },
+
+    hosted,
+
+    claim(session, now = new Date().toISOString()) {
+      writeListener({ pid: null, since: now, heartbeat_at: now, host: { kind: 'authoring', session } })
+    },
+
+    release(session, now = new Date().toISOString()) {
+      if (readListener()?.host?.session !== session) return
+      writeListener({ pid: null, since: null, heartbeat_at: now, host: null })
+    },
+  }
+
+  function hosted(): HostedListener | null {
+    const session = readListener()?.host?.session
+    if (session === undefined) return null
+    const status = sessionStatus(session)
+    return status === null || CLAIM_ENDS.has(status) ? null : { session, status }
   }
 
   function readListener(): ListenerRecord | null {
     try {
       const raw = JSON.parse(readFileSync(listenerPath, 'utf8')) as Partial<ListenerRecord>
       if (typeof raw.heartbeat_at !== 'string') return null
+      const host =
+        raw.host?.kind === 'authoring' && typeof raw.host.session === 'string'
+          ? { kind: 'authoring' as const, session: raw.host.session }
+          : null
       return {
         pid: typeof raw.pid === 'number' ? raw.pid : null,
         since: typeof raw.since === 'string' ? raw.since : null,
         heartbeat_at: raw.heartbeat_at,
+        host,
       }
     } catch {
       return null
