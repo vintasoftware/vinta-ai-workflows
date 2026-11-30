@@ -36,6 +36,24 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `vinta-update-project-skills`. A running plan still reads the file from its
   plan branch, so a save reaches it only once committed there. The page never
   commits, and in a project without the file it asks you to run the bootstrap.
+- **Start a spec from maestro's UI.** A new **New feature** section
+  (`#/authoring`) takes the feature in your words and the harness, model and
+  effort to run it on. It starts a hosted `create-spec` session in your
+  checkout under the `ui`'s `--permission`. The interview rounds appear on
+  the session's page (`#/authoring/<id>`), and each submission starts the
+  agent's next turn, so no terminal stays attached and nothing runs while
+  you read. Maestro checks each turn's status block against the files: a
+  round must validate and be unanswered, and the spec must exist under the
+  plans directory. A claim that does not hold is sent back once; a second
+  stops the session, with the reason on the page. The page shows the
+  transcript and a box to message the agent, with **Stop**, **Retry** and
+  **Discard**. It lists any file a turn changed outside the plans and
+  interview directories, and renders the spec once it is written. On
+  claude-code, the editing tools are held to those two directories. A
+  project without `ai-tools/skills/create-spec/` is told to install it
+  rather than offered a session. Records live in `.vinta-ai-maestro/authoring/`
+  and `purge --authoring` removes them. Inside a hosted session,
+  `interview start` is refused (`hosted_session`).
 
 ## [0.10.0] — 2026-11-26
 
