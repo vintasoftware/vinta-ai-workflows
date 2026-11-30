@@ -14,6 +14,10 @@ import type { AuthoringRecord } from './record.ts'
 export interface BriefContext {
   /** Repo-relative, forward slashes. */
   readonly plansDir: string
+  /** A prototype session's: the prototypes directory, repo-relative (§22.2). */
+  readonly prototypesDir?: string
+  /** A prototype session's: where its skill was found, repo-relative. */
+  readonly skillFile?: string
 }
 
 const skillPath = (skill: string): string => `ai-tools/skills/${skill}/SKILL.md`
@@ -70,6 +74,7 @@ function inputsOf(record: AuthoringRecord): string[] {
 /** The first turn's prompt, and a cold one's after the vendor forgot the session. */
 export function firstBrief(record: AuthoringRecord, context: BriefContext, cold = false): string {
   if (record.review !== null) return reviewerBrief(record, record.review, context, cold)
+  if (record.skill === 'build-prototype') return prototypeBrief(record, context, cold)
   return [
     `Run the \`${record.skill}\` skill. Read \`${skillPath(record.skill)}\` now and follow it from`,
     'the start: it decides what to ask and what to write.',
@@ -193,5 +198,125 @@ export function reviewTurnBrief(handed: Handover): string {
     handed.kind === 'approved'
       ? 'The person approved the plan. Do what the skill says for an approval, then end the turn with `status: DONE`.'
       : 'Handle it as the skill says, answering every thread through `review reply`, then end the turn with `status: AWAITING_REVIEW`.',
+  ].join('\n')
+}
+
+// ---------------------------------------------------------------------------
+// §22: a prototype session. prototype-lab's `build-prototype` knows nothing of
+// maestro, so the brief carries what the skill would otherwise get wrong.
+
+const PROTOTYPE_LINKS = [
+  'Link to the prototype with `prototype:` links, which the tab turns into chips that move the',
+  'viewer: `[the confirm button](prototype:?screen=review&variant=default&component=confirm-booking&viewport=mobile)`',
+  'shows a screen state, picks a component by its anchor id or selector and switches the viewport;',
+  '`[the timezone question](prototype:?note=choose-time-timezone)` opens a comment. Leave out what you',
+  'do not need: `prototype:?screen=review` is enough to show a screen.',
+]
+
+function feedbackContract(folder: string, prototypesDir: string): string[] {
+  return [
+    `Change the prototype in place: the screens, \`prototype.md\` and \`annotations.json\` in \`${folder}/\`.`,
+    'The person’s viewer reloads each edit as it lands. When something is the person’s call rather',
+    'than yours, pin a `question` comment on the element it is about instead of guessing.',
+    `Write only under \`${prototypesDir}/\`; a change a screen needs in a shared component is a line in`,
+    '`prototype.md` for the plan, not an edit. Ask nothing in chat or through a question tool.',
+    '',
+    'End the turn with your reply to the person as plain markdown, then the status block',
+    '`status: AWAITING_FEEDBACK` as the last thing in your final message. The reply is what the',
+    'person reads in the prototype’s Maestro tab, so say what you changed and where.',
+    ...PROTOTYPE_LINKS,
+    'Use `status: BLOCKED` with a one-line `reason:` only when you cannot go on.',
+  ]
+}
+
+/** What a reference-carrying message looks like to the agent, said once per brief. */
+const REFERENCES_NOTE = [
+  'Each message carries `references` to what the person was looking at: a `screen` (id, variant,',
+  'source file, version), a `component` (the selector, its anchor id, its source `file:line`), a',
+  '`comment` (its id in `annotations.json`) and a `frame` (viewport, width × height, zoom). Read',
+  '"the button" as the referenced component. `problems` is the viewer’s Problems list, which you',
+  'cannot see otherwise: fix what it reports.',
+]
+
+/** The first turn of a prototype session, or a cold one after the vendor forgot it. */
+export function prototypeBrief(record: AuthoringRecord, context: BriefContext, cold = false): string {
+  const prototypesDir = context.prototypesDir ?? 'prototypes'
+  const skill = context.skillFile ?? `ai-tools/skills/build-prototype/SKILL.md`
+  if (record.prototype !== null) return feedbackColdBrief(record, record.prototype, prototypesDir)
+  return [
+    `Run vinta-prototype-lab's \`build-prototype\` skill. Read \`${skill}\` now and follow it, with the`,
+    'changes below: it was written for a person at a terminal, and here nobody is.',
+    '',
+    '**You are hosted by vinta-ai-maestro.** A person reads maestro’s page, which shows your interview',
+    'rounds and your final message. Read the "Hosted by maestro" section of',
+    '`ai-tools/skills/interview-ui/SKILL.md` and follow it for the rounds and the status blocks.',
+    '',
+    ...(record.inputs.spec === undefined ? [] : [`- The spec this prototype shows is \`${record.inputs.spec}\`. Read it first.`]),
+    `- Step 1, "Ask before building", is a round, not a message. Write \`rounds/round-NN.json\` in`,
+    `  \`${record.interview_dir}\` with only what the spec leaves open, and end the turn with`,
+    '  `status: AWAITING_ANSWERS` and `round: NN`. When the spec answers all of it, skip the round.',
+    '  Do not run `vinta-ai-maestro interview start`, `wait` or `stop`: the page is already open.',
+    '- Step 0: if `vinta-prototype-lab` is not installed, install nothing. End the turn with',
+    '  `status: BLOCKED` and a one-line `reason:`.',
+    '- Do not run `prototype-lab dev`: maestro runs the viewer once the prototype is built. Step 9’s',
+    '  viewer checks are the person’s; run the project’s type check and linter over the new files.',
+    `- Write only under \`${prototypesDir}/\` and the interview directory. Screens import the project’s`,
+    '  components and do not edit them: a change a screen needs in a shared component is a line in',
+    '  `prototype.md` for the plan.',
+    '- Ask nothing in chat or through a question tool (`AskUserQuestion` or its equivalents).',
+    `- Once the prototype is built, end the turn with \`status: DONE\` and an \`artifacts:\` list naming`,
+    `  its \`prototype.md\` (\`${prototypesDir}/<slug>/prototype.md\`). Before the block, write a short`,
+    '  note to the person: what you built and which screen to open first. Maestro checks the claim by',
+    '  building the prototype with `prototype-lab build`, then opens it for the person.',
+    '- After that the person reviews the prototype in its viewer and messages you from its Maestro',
+    '  tab. Each of those turns ends with your reply, then `status: AWAITING_FEEDBACK`.',
+    ...(cold
+      ? [
+          '',
+          '**This session started earlier and its conversation was lost.** The interview directory holds',
+          'every round already asked and every answer already given, and the prototypes directory holds',
+          'what you built. Read them before anything else, and carry on from where they stop.',
+        ]
+      : []),
+    ...(record.prompt.trim() === '' ? [] : ['', 'Notes from the person:', '', quoted(record.prompt)]),
+  ].join('\n')
+}
+
+function feedbackColdBrief(record: AuthoringRecord, folder: string, prototypesDir: string): string {
+  return [
+    `You are hosted by vinta-ai-maestro, taking feedback on the prototype in \`${folder}/\`, which you built`,
+    `with vinta-prototype-lab's \`build-prototype\` skill. **This session's conversation was lost.** The`,
+    `conversation with the person so far is \`.vinta-ai-maestro/authoring/${record.id}/prototype-chat.jsonl\`,`,
+    'one entry per line. Read it and the prototype before anything else, and do not repeat what you',
+    'already answered.',
+    '',
+    ...REFERENCES_NOTE,
+    '',
+    ...feedbackContract(folder, prototypesDir),
+  ].join('\n')
+}
+
+/** Messages from the tab, carried as one turn (§22.5). */
+export function prototypeTurnBrief(folder: string, prototypesDir: string, messages: readonly unknown[]): string {
+  const json = JSON.stringify({ kind: 'prototype_messages', prototype: folder, messages }, null, 2)
+  const mark = fence(json)
+  return [
+    'From the designer, on the prototype:',
+    '',
+    `${mark}json\n${json}\n${mark}`,
+    '',
+    ...REFERENCES_NOTE,
+    '',
+    ...feedbackContract(folder, prototypesDir),
+  ].join('\n')
+}
+
+/** **Approve prototype** (§22.5): the closing turn. */
+export function prototypeApprovedBrief(folder: string): string {
+  return [
+    'The person approved the prototype.',
+    '',
+    `Set \`status: Agreed\` in the front matter of \`${folder}/prototype.md\` and change nothing else.`,
+    'Then end the turn with a bare `status: DONE`.',
   ].join('\n')
 }

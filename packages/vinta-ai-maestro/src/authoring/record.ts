@@ -50,9 +50,15 @@ export const transcriptFile = (storeRoot: string, id: string): string =>
 /** The interview directory a session is given, repo-relative with forward slashes. */
 export const interviewDirFor = (id: string): string => `${INTERVIEWS_ROOT.replace(/\\/g, '/')}/${id}`
 
+const SESSION_PREFIX: Readonly<Record<AuthoringSkill, string>> = {
+  'create-spec': 'spec',
+  'plan-feature': 'plan',
+  'build-prototype': 'proto',
+}
+
 export function newSessionId(skill: AuthoringSkill, now: Date): string {
   const day = now.toISOString().slice(0, 10).replace(/-/g, '')
-  return `${skill === 'create-spec' ? 'spec' : 'plan'}-${day}-${randomBytes(3).toString('hex')}`
+  return `${SESSION_PREFIX[skill]}-${day}-${randomBytes(3).toString('hex')}`
 }
 
 /** The record, or null when it is missing or does not parse. */
