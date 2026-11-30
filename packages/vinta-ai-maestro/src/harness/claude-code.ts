@@ -52,7 +52,7 @@ import {
   CLAUDE_CODE_COMPACTION_SETTINGS,
 } from './compaction.ts'
 import { type AgentPermission, claudeCodeArgs, DEFAULT_PERMISSION } from './permissions.ts'
-import { addDirArgs, writeDenyRules, type ReadGrant } from './read-access.ts'
+import { addDirArgs, scopeDenyRules, writeDenyRules, type ReadGrant } from './read-access.ts'
 import { openPty } from './pty.ts'
 import {
   EventQueue,
@@ -873,6 +873,7 @@ function readAccessArgs(
   settingsDir: string,
   judgeHook: JudgeHook | undefined,
   guardHook?: GuardHook,
+  writeScope?: readonly string[],
 ): readonly string[] | null {
   const grant: ReadGrant = { roots, lane }
   const dirs = roots.length === 0 ? [] : addDirArgs(grant)
@@ -882,20 +883,25 @@ function readAccessArgs(
   const allow = permission === 'auto' ? ['Bash'] : []
   // `judged` keeps the sibling-lane deny list `full` drops: the hook judges
   // shell calls, and these rules are what still holds for the editing tools.
+  const list = (dir: string): readonly string[] => {
+    try {
+      return readdirSync(dir)
+    } catch {
+      // A directory that cannot be listed contributes no rules, which is
+      // the safe direction only because the corridor is what it would
+      // have named: an unlistable level leaves its siblings writable,
+      // never the lane unwritable.
+      return []
+    }
+  }
   const deny =
-    permission === 'full' || roots.length === 0
+    permission === 'full'
       ? []
-      : writeDenyRules(grant, (dir) => {
-          try {
-            return readdirSync(dir)
-          } catch {
-            // A directory that cannot be listed contributes no rules, which is
-            // the safe direction only because the corridor is what it would
-            // have named: an unlistable level leaves its siblings writable,
-            // never the lane unwritable.
-            return []
-          }
-        })
+      : roots.length > 0
+        ? writeDenyRules(grant, list)
+        : writeScope === undefined
+          ? []
+          : scopeDenyRules(lane, writeScope, list)
   // Written to a file rather than passed as JSON, and this is forced rather
   // than tidy. On Windows every spawn goes through `cmd.exe`, where a `"`
   // cannot survive a quoted region: `platform.ts` refuses an argument
@@ -1093,6 +1099,15 @@ export interface ClaudeCodeAdapterOptions {
    * guard, which is what a host with no daemon to answer it supplies.
    */
   readonly guardHook?: GuardHook
+  /**
+   * Directories the agent's editing tools may write in, as absolute paths
+   * under its working directory; every other place under it is denied
+   * (`scopeDenyRules`). For a hosted authoring session (§21.1), which works in
+   * the main checkout and writes only a spec or a plan and its interview.
+   * Ignored under `full`, which drops deny rules for lanes too, and when
+   * `readRoots` is set. The shell is not held by it on any mode.
+   */
+  readonly writeScope?: readonly string[]
   /** How long a spawn may go without an init frame before it is a `transient` refusal. */
   readonly startTimeoutMs?: number
   /**
@@ -1176,6 +1191,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       this.options.settingsDir ?? tmpdir(),
       this.options.judgeHook,
       this.options.guardHook,
+      this.options.writeScope,
     )
     // Only `judged` returns null, and only when its hook could not be put in
     // place. `fatal`, because waiting changes nothing about either cause.

@@ -1,0 +1,179 @@
+/**
+ * The status block a hosted turn ends with, and the check that it is true
+ * (§21.2).
+ *
+ * The block is the agent's claim about what it left on disk. Maestro does not
+ * take it on trust, because everything after it — showing a round, resuming on
+ * answers, handing over to the plan's review — depends on the files being what
+ * the block says. A failed check is reported by location (a file name, a JSON
+ * path, an issue count), never with the file's text: that text is the
+ * person's and the agent's, and it goes back to the agent that wrote it, not
+ * into a log.
+ */
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+
+import { hasAnswers, readRound } from '../interview/store.ts'
+import { parseWorkflow } from '../validate.ts'
+
+export type StatusBlock =
+  | { readonly status: 'AWAITING_ANSWERS'; readonly round: number }
+  | { readonly status: 'AWAITING_REVIEW' }
+  | { readonly status: 'DONE'; readonly artifacts: readonly string[] }
+  | { readonly status: 'BLOCKED'; readonly reason: string }
+
+/** Longest `BLOCKED` reason carried to the page. One line, for a person. */
+const REASON_LIMIT = 300
+
+/**
+ * The last status block in a turn's final message, or null when there is none
+ * or it is malformed.
+ *
+ * The last one, because an agent may quote the contract before following it.
+ * Fences are ignored: the skills show the block fenced and agents copy that.
+ */
+export function parseStatusBlock(text: string): StatusBlock | null {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+$/, ''))
+    .filter((line) => !/^\s*```/.test(line))
+  let start = -1
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (/^\s*status:\s*[A-Z_]+\s*$/.test(lines[i] as string)) {
+      start = i
+      break
+    }
+  }
+  if (start === -1) return null
+  const status = (lines[start] as string).replace(/^\s*status:\s*/, '').trim()
+  const rest = lines.slice(start + 1)
+  const field = (name: string): string | null => {
+    for (const line of rest) {
+      const match = new RegExp(`^\\s*${name}:\\s*(.*)$`).exec(line)
+      if (match !== null) return (match[1] as string).trim()
+    }
+    return null
+  }
+
+  switch (status) {
+    case 'AWAITING_ANSWERS': {
+      const round = field('round')
+      if (round === null || !/^\d{1,4}$/.test(round) || Number(round) < 1) return null
+      return { status, round: Number(round) }
+    }
+    case 'AWAITING_REVIEW':
+      return { status }
+    case 'DONE': {
+      const at = rest.findIndex((line) => /^\s*artifacts:\s*$/.test(line))
+      if (at === -1) return null
+      const artifacts: string[] = []
+      for (const line of rest.slice(at + 1)) {
+        const item = /^\s*-\s+(.+)$/.exec(line)
+        if (item === null) break
+        artifacts.push((item[1] as string).trim().replace(/^`|`$/g, ''))
+      }
+      return artifacts.length === 0 ? null : { status, artifacts }
+    }
+    case 'BLOCKED': {
+      const reason = field('reason')
+      if (reason === null || reason === '') return null
+      return { status, reason: reason.slice(0, REASON_LIMIT) }
+    }
+    default:
+      return null
+  }
+}
+
+export type ClaimCheck =
+  | { readonly ok: true; readonly artifacts: readonly string[] }
+  | { readonly ok: false; readonly failures: readonly string[] }
+
+export interface ClaimContext {
+  readonly repoDir: string
+  /** Absolute. */
+  readonly interviewDir: string
+  /** Absolute. */
+  readonly plansDir: string
+}
+
+const pad = (n: number): string => String(n).padStart(2, '0')
+
+/** `AWAITING_ANSWERS`: the round parses under interview-round.v1 and is unanswered. */
+export function checkRound(context: ClaimContext, round: number): ClaimCheck {
+  const name = `round-${pad(round)}.json`
+  const read = readRound(context.interviewDir, round)
+  if (!read.ok) {
+    if (read.reason === 'missing') return { ok: false, failures: [`${name}: missing`] }
+    if (read.reason === 'invalid_json') return { ok: false, failures: [`${name}: not valid JSON`] }
+    return {
+      ok: false,
+      failures: read.issues.slice(0, 10).map((issue) => `${name}: /${issue.path.replace(/\./g, '/')}: ${issue.message}`),
+    }
+  }
+  if (hasAnswers(context.interviewDir, round)) return { ok: false, failures: [`${name}: already answered`] }
+  return { ok: true, artifacts: [] }
+}
+
+/**
+ * `DONE`: every artifact is a file inside the plans directory after symlinks
+ * are followed, and every workflow document passes `validate`. Returns the
+ * artifacts repo-relative with forward slashes, the form the record keeps.
+ */
+export function checkArtifacts(context: ClaimContext, artifacts: readonly string[]): ClaimCheck {
+  const failures: string[] = []
+  const kept: string[] = []
+  let plansReal: string
+  try {
+    plansReal = realpathSync(context.plansDir)
+  } catch {
+    return { ok: false, failures: [`${relativeName(context, context.plansDir)}: the plans directory does not exist`] }
+  }
+  for (const artifact of artifacts) {
+    const absolute = isAbsolute(artifact) ? artifact : resolve(context.repoDir, artifact)
+    const shown = relativeName(context, absolute)
+    if (!existsSync(absolute)) {
+      failures.push(`${shown}: missing`)
+      continue
+    }
+    let real: string
+    try {
+      real = realpathSync(absolute)
+    } catch {
+      failures.push(`${shown}: unreadable`)
+      continue
+    }
+    if (real !== plansReal && !real.startsWith(plansReal + sep)) {
+      failures.push(`${shown}: outside the plans directory`)
+      continue
+    }
+    if (real.endsWith('.workflow.json')) {
+      const issues = workflowIssues(real)
+      if (issues !== null) failures.push(`${shown}: validate: ${issues}`)
+    }
+    kept.push(shown)
+  }
+  return failures.length === 0 ? { ok: true, artifacts: kept } : { ok: false, failures }
+}
+
+/** A count and the first issue's path, or null when the document is valid. */
+function workflowIssues(path: string): string | null {
+  let raw: unknown
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return 'not valid JSON'
+  }
+  const parsed = parseWorkflow(raw)
+  if (parsed.ok) return null
+  const first = parsed.issues[0]
+  const where = first === undefined ? '' : ` (first at /${first.path.join('/')})`
+  return `${parsed.issues.length} issue${parsed.issues.length === 1 ? '' : 's'}${where}`
+}
+
+function relativeName(context: ClaimContext, absolute: string): string {
+  const rel = relative(context.repoDir, absolute)
+  return (rel.startsWith('..') || isAbsolute(rel) ? absolute : rel).split(sep).join('/')
+}
+
+/** The interview directory as an absolute path, for a record's repo-relative one. */
+export const absoluteIn = (repoDir: string, rel: string): string => join(repoDir, ...rel.split('/'))

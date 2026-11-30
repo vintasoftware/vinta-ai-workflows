@@ -66,7 +66,9 @@ import { Monitor, monitorModel } from '../monitor/monitor.ts'
 import type { Workflow } from '../types.ts'
 import { loadProjectConfig } from '../config/project-config.ts'
 import { resolveWorkflow } from '../config/resolve.ts'
+import { AuthoringHost } from '../authoring/host.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
+import { storeFor } from './paths.ts'
 import { jobArgs, resumeRefusal, toRunPolicy, type JobTarget, type RunPolicy } from './policy.ts'
 
 export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <host>] [--port <n>]
@@ -353,6 +355,15 @@ export async function serveCommand(
   const log = logging.logger
 
   const journal = openJournal(bind.repoPath)
+  // §21: sessions this process hosts. One the last `ui` left mid-turn has no
+  // turn any more, so it is marked interrupted before anything can read it.
+  const authoring = new AuthoringHost({
+    repoDir: bind.repoPath,
+    storeRoot: storeFor(bind.repoPath),
+    permission: policy.permission,
+    logger: log,
+  })
+  authoring.recover()
   let daemon: Daemon
   try {
     daemon = await startDaemon({
@@ -362,6 +373,7 @@ export async function serveCommand(
       // host and, by contract, never the token.
       warn: (message) => io.err(message),
       monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
+      authoring,
       // A live run's traffic goes to its job. Read per request, so a run
       // started — or ended — after this process came up is routed correctly
       // without anyone telling it.

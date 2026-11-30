@@ -130,6 +130,8 @@ import {
   type WorkflowResponse,
 } from './schemas.ts'
 import { registerPlanRoutes } from './plans.ts'
+import type { AuthoringHost } from '../authoring/host.ts'
+import { registerAuthoringRoutes } from './authoring.ts'
 import { registerSettingsRoutes } from './settings.ts'
 import { createWorkflowStore, isWorkflowId, plansDirFor } from './workflows.ts'
 
@@ -331,6 +333,11 @@ export interface ApiOptions {
    * workflow it writes.
    */
   readonly upstream?: UpstreamFor
+  /**
+   * §21's hosted authoring sessions. Only the `ui` hosts them; a run's own job
+   * passes none, and the routes are then absent.
+   */
+  readonly authoring?: AuthoringHost
 }
 
 export function createApi(options: ApiOptions): Hono {
@@ -2028,6 +2035,17 @@ export function createApi(options: ApiOptions): Hono {
 
   // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
   registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })
+
+  // §21: hosted create-spec and plan-feature sessions, the operator's alone.
+  if (options.authoring !== undefined) {
+    registerAuthoringRoutes(app, {
+      repoDir,
+      host: options.authoring,
+      token: options.token,
+      isOperator: (c) => actorOf(c) === 'operator',
+      logger: log,
+    })
+  }
 
   return app
 
