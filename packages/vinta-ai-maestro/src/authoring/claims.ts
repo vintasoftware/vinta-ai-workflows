@@ -64,15 +64,17 @@ export function parseStatusBlock(text: string): StatusBlock | null {
     case 'AWAITING_REVIEW':
       return { status }
     case 'DONE': {
+      // A reviewer's `DONE` after an approval lists nothing (§21.4); whether a
+      // list was owed is the host's call, not the parser's.
       const at = rest.findIndex((line) => /^\s*artifacts:\s*$/.test(line))
-      if (at === -1) return null
+      if (at === -1) return { status, artifacts: [] }
       const artifacts: string[] = []
       for (const line of rest.slice(at + 1)) {
         const item = /^\s*-\s+(.+)$/.exec(line)
         if (item === null) break
         artifacts.push((item[1] as string).trim().replace(/^`|`$/g, ''))
       }
-      return artifacts.length === 0 ? null : { status, artifacts }
+      return { status, artifacts }
     }
     case 'BLOCKED': {
       const reason = field('reason')

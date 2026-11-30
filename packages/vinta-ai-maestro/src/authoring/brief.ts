@@ -8,6 +8,7 @@
  * interview directory it made, the plans directory, the person's own words —
  * is what the brief carries.
  */
+import type { Handover } from '../review/handover.ts'
 import type { AuthoringRecord } from './record.ts'
 
 export interface BriefContext {
@@ -36,6 +37,8 @@ const STATUS_BLOCKS = [
   '`status: AWAITING_ANSWERS` with `round: NN` after writing a round;',
   '`status: DONE` with an `artifacts:` list once the artefact is written;',
   '`status: BLOCKED` with a one-line `reason:` when you cannot go on.',
+  'While a plan you wrote is under review: `status: AWAITING_REVIEW`, and a bare',
+  '`status: DONE` after the person approves it.',
 ]
 
 function hostedContract(record: AuthoringRecord, context: BriefContext): string[] {
@@ -66,6 +69,7 @@ function inputsOf(record: AuthoringRecord): string[] {
 
 /** The first turn's prompt, and a cold one's after the vendor forgot the session. */
 export function firstBrief(record: AuthoringRecord, context: BriefContext, cold = false): string {
+  if (record.review !== null) return reviewerBrief(record, record.review, context, cold)
   return [
     `Run the \`${record.skill}\` skill. Read \`${skillPath(record.skill)}\` now and follow it from`,
     'the start: it decides what to ask and what to write.',
@@ -128,5 +132,66 @@ export function contractBrief(askedThroughTool: boolean): string {
     ...STATUS_BLOCKS,
     '',
     'A second turn like this stops the session until a person looks.',
+  ].join('\n')
+}
+
+/** Where the review steps live in the skill, so every brief points at the same place. */
+const REVIEW_SECTION =
+  '"Review the plan with the human" in `ai-tools/skills/plan-feature/SKILL.md`, and its **Hosted by maestro** steps'
+
+function reviewContract(record: AuthoringRecord, workflow: string, context: BriefContext): string[] {
+  return [
+    `The plan under review is \`${workflow}\` (its markdown is the workflow's \`plan_ref\`). Maestro has`,
+    'opened its review page, and **this session is its listener**: never run',
+    '`vinta-ai-maestro review open` or `review wait`. Answer the person only through',
+    `\`vinta-ai-maestro review reply ${workflow} --as ${record.harness} …\`, and edit the plan as the skill says.`,
+    `Write only under \`${context.plansDir}/\`. Nobody reads this terminal, so ask nothing here.`,
+    '',
+    'End every turn with a status block as the last thing in your final message:',
+    '`status: AWAITING_REVIEW` while the review goes on; a bare `status: DONE` once the',
+    'person has approved the plan; `status: BLOCKED` with a one-line `reason:` when you cannot',
+    'go on.',
+  ]
+}
+
+/**
+ * A plan session that reviews (§21.4): started by **Host an agent here**, or a
+ * generated plan's session after its conversation was lost.
+ */
+export function reviewerBrief(record: AuthoringRecord, workflow: string, context: BriefContext, cold = false): string {
+  return [
+    `You are hosted by vinta-ai-maestro to answer the review of a plan. Read ${REVIEW_SECTION}, and`,
+    'follow them. Skip the interview: the plan is written.',
+    '',
+    ...reviewContract(record, workflow, context),
+    '',
+    cold
+      ? `**This session's conversation was lost.** The review file beside the plan (\`${workflow.replace(/\.workflow\.json$/, '.review.json')}\`) holds every comment, reply and message so far. Read it first, carry on from where it stands, and do not post the opening message again.`
+      : 'Begin at item 1 of those steps: post the opening message, then end the turn.',
+  ].join('\n')
+}
+
+/** After a plan session's `DONE` held: the same session now answers the review. */
+export function reviewOpenBrief(record: AuthoringRecord, workflow: string, context: BriefContext): string {
+  return [
+    `Maestro checked the plan and opened its review. Continue with ${REVIEW_SECTION}, from item 1:`,
+    'post the opening message, then end the turn.',
+    '',
+    ...reviewContract(record, workflow, context),
+  ].join('\n')
+}
+
+/** The person sent something on the review page: what `review wait` would have printed. */
+export function reviewTurnBrief(handed: Handover): string {
+  const json = JSON.stringify(handed, null, 2)
+  const mark = fence(json)
+  return [
+    'The person sent this on the review page. It is the object `review wait` would print:',
+    '',
+    `${mark}json\n${json}\n${mark}`,
+    '',
+    handed.kind === 'approved'
+      ? 'The person approved the plan. Do what the skill says for an approval, then end the turn with `status: DONE`.'
+      : 'Handle it as the skill says, answering every thread through `review reply`, then end the turn with `status: AWAITING_REVIEW`.',
   ].join('\n')
 }

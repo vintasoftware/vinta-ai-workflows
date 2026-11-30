@@ -44,6 +44,7 @@ export {
   createReviewStore,
   repoRelative,
   reviewPathFor,
+  type HostedListener,
   type Presence,
   type ReviewRead,
   type ReviewStore,
@@ -72,3 +73,4 @@ export {
   refAnchor,
   refPath,
 } from './references.ts'
+export { deliver, describeAnchor, handover, type Handover, type HandoverTarget } from './handover.ts'

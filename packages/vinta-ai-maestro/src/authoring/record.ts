@@ -126,3 +126,15 @@ export function removeSession(storeRoot: string, id: string): void {
 export function sessionExists(storeRoot: string, id: string): boolean {
   return SESSION_ID.test(id) && existsSync(sessionFile(storeRoot, id))
 }
+
+/**
+ * `review wait --take-over` (§21.4): the hosted reviewer ends `done`, and the
+ * terminal listens instead. Run by the CLI, not the daemon, so it writes the
+ * record directly; a turn the daemon still has running sees the final status
+ * when it ends and records nothing over it.
+ */
+export function takeOverReview(storeRoot: string, id: string, now: string): void {
+  const record = readRecord(storeRoot, id)
+  if (record === null || record.status === 'done' || record.status === 'failed' || record.status === 'cancelled') return
+  writeRecord(storeRoot, { ...record, status: 'done', reason: 'review_taken_over', updated_at: now })
+}

@@ -65,6 +65,11 @@ export interface PlanRoutesOptions {
   readonly stateRoot: string
   /** The editor's store: the same `ai-plans/` listing, so the two never disagree. */
   readonly workflows: WorkflowStore
+  /**
+   * A person's message or approval was saved. A hosted reviewer (§21.4) takes
+   * it as its next turn; a terminal listener finds it on its next poll.
+   */
+  readonly onSent?: (workflowId: string) => void
 }
 
 const HUMAN = { kind: 'human' } as const
@@ -240,8 +245,11 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
     if (id === null) return fail(c, 404, 'unknown_plan')
     const body = await readJson(c, ChatRequestSchema)
     if ('issues' in body) return fail(c, 400, 'invalid_request', body.issues)
-    return change(c, id, (review, now) =>
-      postMessage(review, { body: body.value.body, author: HUMAN, send: body.value.send }, now),
+    return sent(
+      id,
+      change(c, id, (review, now) =>
+        postMessage(review, { body: body.value.body, author: HUMAN, send: body.value.send }, now),
+      ),
     )
   })
 
@@ -250,8 +258,16 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
     if (id === null) return fail(c, 404, 'unknown_plan')
     const body = await readJson(c, NoArgsRequestSchema)
     if ('issues' in body) return fail(c, 400, 'invalid_request', body.issues)
-    return change(c, id, (review, now) => approve(review, HUMAN, now))
+    return sent(
+      id,
+      change(c, id, (review, now) => approve(review, HUMAN, now)),
+    )
   })
+
+  function sent(id: string, response: Response): Response {
+    if (response.ok) options.onSent?.(id)
+    return response
+  }
 
   /** One locked read-modify-write, answered with the review as it now is. */
   function change(

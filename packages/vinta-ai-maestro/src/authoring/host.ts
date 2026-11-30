@@ -14,13 +14,19 @@
  * model is out of quota, a stale session absorbed with a cold brief, and one
  * turn at a time per session.
  *
+ * **A plan session becomes its plan's reviewer** (§21.3–21.4). Its checked
+ * `DONE` claims the review's listener file for the session, and from then on a
+ * message sent on the review page is delivered under the review lock and
+ * carried to the session as a turn — the object `review wait` would print.
+ * An approval ends it `done`, and the claim with it.
+ *
  * **What it logs is identifiers.** Session ids, statuses, refusal kinds and
  * counts. The feature prompt, the transcript and every round are the person's
  * and the agent's text about the codebase (§11), and live only in the
  * session's directory.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { parseProjectConfig, PROJECT_CONFIG_FILE, type ProjectConfig } from '../config/project-config.ts'
 import type { AgentSession, HarnessAdapter } from '../harness/adapter.ts'
@@ -33,6 +39,7 @@ import { ensureLayout } from '../interview/store.ts'
 import { OPERATOR_ROLE } from '../journal/transcript.ts'
 import { nullLogger, type Logger } from '../log/index.ts'
 import { QUESTION_TOOLS } from '../questions/agent-questions.ts'
+import { createReviewStore, deliver, undelivered, WORKFLOW_FILE_SUFFIX, type ReviewStore } from '../review/index.ts'
 import type { Effort } from '../types.ts'
 import {
   answeredBrief,
@@ -41,6 +48,8 @@ import {
   firstBrief,
   operatorBrief,
   resumeBrief,
+  reviewOpenBrief,
+  reviewTurnBrief,
   skillFile,
 } from './brief.ts'
 import { absoluteIn, checkArtifacts, checkRound, parseStatusBlock, type ClaimContext } from './claims.ts'
@@ -103,6 +112,15 @@ export interface CreateInput {
   readonly origin?: string
 }
 
+/** **Host an agent here** (§21.4). */
+export interface HostReviewInput {
+  /** The workflow id. */
+  readonly workflow: string
+  readonly harness: AuthoringRecord['harness']
+  readonly model: string
+  readonly effort: Effort | null
+}
+
 export type HostRefusal =
   | 'skill_missing'
   | 'spec_missing'
@@ -110,6 +128,9 @@ export type HostRefusal =
   | 'session_closed'
   | 'not_waiting'
   | 'not_stoppable'
+  | 'plan_missing'
+  | 'review_hosted'
+  | 'review_attended'
 
 export type HostResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: HostRefusal }
 
@@ -117,6 +138,8 @@ type Turn =
   | { readonly kind: 'first' }
   | { readonly kind: 'resume' }
   | { readonly kind: 'message'; readonly text: string; readonly shown: string; readonly role: string }
+  /** Hand the review's undelivered messages over, if there still are any when the turn runs. */
+  | { readonly kind: 'review' }
 
 /** The project's plans directory, repo-relative with forward slashes. */
 export function plansDirOf(repoDir: string): string {
@@ -227,10 +250,49 @@ export class AuthoringHost {
   }
 
   create(input: CreateInput): HostResult<AuthoringRecord> {
-    const { repoDir, storeRoot } = this.#options
+    const { repoDir } = this.#options
     if (!existsSync(join(repoDir, ...skillFile(input.skill).split('/')))) return { ok: false, code: 'skill_missing' }
     if (input.spec !== undefined && !this.#insidePlans(input.spec)) return { ok: false, code: 'spec_missing' }
 
+    return { ok: true, value: this.#start(input, null) }
+  }
+
+  /**
+   * **Host an agent here** (§21.4): a plan session that skips the interview and
+   * answers the review of a plan written elsewhere.
+   */
+  hostReview(input: HostReviewInput): HostResult<AuthoringRecord> {
+    const { repoDir } = this.#options
+    if (!existsSync(join(repoDir, ...skillFile('plan-feature').split('/')))) return { ok: false, code: 'skill_missing' }
+    const workflow = `${this.plansDir()}/${input.workflow}${WORKFLOW_FILE_SUFFIX}`
+    if (!this.#insidePlans(workflow)) return { ok: false, code: 'plan_missing' }
+    const store = this.#reviewStore(workflow)
+    if (store.hosted() !== null) return { ok: false, code: 'review_hosted' }
+    if (store.presence().state === 'listening') return { ok: false, code: 'review_attended' }
+    const record = this.#start({ ...input, skill: 'plan-feature', prompt: '' }, workflow)
+    return { ok: true, value: record }
+  }
+
+  /**
+   * The review page saved a message or an approval for plan `workflowId`. If a
+   * hosted session holds the plan's claim, its next turn carries it.
+   */
+  reviewSent(workflowId: string): void {
+    for (const record of this.list()) {
+      if (record.review === null || FINAL_STATUSES.has(record.status)) continue
+      if (basename(record.review) !== `${workflowId}${WORKFLOW_FILE_SUFFIX}`) continue
+      if (this.#reviewStore(record.review).hosted()?.session !== record.id) continue
+      // A stalled or interrupted session waits for Retry, whose turn picks
+      // the messages up when it ends in `AWAITING_REVIEW`.
+      if (record.status === 'awaiting_review' || LIVE_STATUSES.has(record.status)) {
+        this.#enqueue(record.id, { kind: 'review' })
+      }
+      return
+    }
+  }
+
+  #start(input: CreateInput, review: string | null): AuthoringRecord {
+    const { storeRoot } = this.#options
     const now = this.#now
     const id = newSessionId(input.skill, now)
     const record: AuthoringRecord = {
@@ -248,6 +310,7 @@ export class AuthoringHost {
       inputs: input.spec === undefined ? {} : { spec: input.spec },
       artifacts: [],
       origin: input.origin ?? null,
+      review,
       round: null,
       reason: null,
       claim_failures: 0,
@@ -261,9 +324,10 @@ export class AuthoringHost {
     if (input.prompt.trim() !== '') {
       appendTranscript(storeRoot, id, { type: 'user_message', text: input.prompt, by: { role: OPERATOR_ROLE } })
     }
-    this.#log.info('authoring.created', { session: id, skill: input.skill, harness: input.harness })
+    if (review !== null) this.#reviewStore(review).claim(id, now.toISOString())
+    this.#log.info('authoring.created', { session: id, skill: input.skill, harness: input.harness, review: review !== null })
     this.#enqueue(id, { kind: 'first' })
-    return { ok: true, value: record }
+    return record
   }
 
   /** §21.2: a round was submitted on the page. */
@@ -312,6 +376,7 @@ export class AuthoringHost {
     if (record === null) return { ok: false, code: 'unknown_session' }
     if (record.status === 'cancelled') return { ok: true, value: record }
     this.#log.info('authoring.discarded', { session: id })
+    if (record.review !== null) this.#reviewStore(record.review).release(id)
     return { ok: true, value: this.#save({ ...record, status: 'cancelled' }) }
   }
 
@@ -352,11 +417,18 @@ export class AuthoringHost {
     })
   }
 
-  async #turn(id: string, turn: Turn): Promise<void> {
+  async #turn(id: string, queued: Turn): Promise<void> {
+    let turn = queued
     const { repoDir, storeRoot } = this.#options
     let record = this.get(id)
     if (record === null || FINAL_STATUSES.has(record.status)) return
 
+    if (turn.kind === 'review') {
+      const handed = record.review === null ? null : this.#deliver(record.review)
+      if (handed === null) return
+      const text = reviewTurnBrief(handed)
+      turn = { kind: 'message', text, shown: text, role: MAESTRO_ROLE }
+    }
     if (turn.kind === 'message') {
       appendTranscript(storeRoot, id, { type: 'user_message', text: turn.shown, by: { role: turn.role } })
     } else if (turn.kind === 'resume') {
@@ -400,9 +472,22 @@ export class AuthoringHost {
       case 'BLOCKED':
         this.#save({ ...record, status: 'stalled', reason: block.reason, claim_failures: 0 })
         return
-      case 'AWAITING_REVIEW':
-        this.#failClaim(record, 'review_unsupported', claimBrief(['AWAITING_REVIEW: this session has no plan under review']))
+      case 'AWAITING_REVIEW': {
+        if (record.review === null) {
+          this.#failClaim(record, 'review_unsupported', claimBrief(['AWAITING_REVIEW: this session has no plan under review']))
+          return
+        }
+        const check = checkArtifacts(context, [record.review])
+        if (!check.ok) {
+          this.#failClaim(record, check.failures.join('; '), claimBrief(check.failures))
+          return
+        }
+        this.#save({ ...record, status: 'awaiting_review', claim_failures: 0 })
+        // Sent while the turn ran: its `reviewSent` turn is queued already,
+        // unless Retry brought the session back, which queues nothing.
+        if (this.#undelivered(record.review)) this.#enqueue(id, { kind: 'review' })
         return
+      }
       case 'AWAITING_ANSWERS': {
         const check = checkRound(context, block.round)
         if (!check.ok) {
@@ -413,12 +498,36 @@ export class AuthoringHost {
         return
       }
       case 'DONE': {
+        if (record.review !== null) {
+          this.#reviewDone(record, record.review)
+          return
+        }
+        if (block.artifacts.length === 0) {
+          this.#failClaim(record, 'artifacts: none listed', claimBrief(['artifacts: none listed']))
+          return
+        }
         const check = checkArtifacts(context, block.artifacts)
         const missingWorkflow =
           check.ok && record.skill === 'plan-feature' && !check.artifacts.some((path) => path.endsWith('.workflow.json'))
         if (!check.ok || missingWorkflow) {
           const failures = check.ok ? ['artifacts: a plan lists its .workflow.json too'] : check.failures
           this.#failClaim(record, failures.join('; '), claimBrief(failures))
+          return
+        }
+        const workflow = record.skill === 'plan-feature' ? check.artifacts.find((path) => path.endsWith(WORKFLOW_FILE_SUFFIX)) : undefined
+        if (workflow !== undefined) {
+          // §21.3: the plan session does not end; it becomes the plan's reviewer.
+          const reviewing = this.#save({
+            ...record,
+            status: 'awaiting_review',
+            artifacts: [...check.artifacts],
+            review: workflow,
+            claim_failures: 0,
+          })
+          this.#reviewStore(workflow).claim(id, this.#now.toISOString())
+          this.#log.info('authoring.reviewing', { session: id })
+          const text = reviewOpenBrief(reviewing, workflow, { plansDir })
+          this.#enqueue(id, { kind: 'message', text, shown: text, role: MAESTRO_ROLE })
           return
         }
         this.#save({ ...record, status: 'done', artifacts: [...check.artifacts], claim_failures: 0 })
@@ -520,6 +629,42 @@ export class AuthoringHost {
       this.#live.delete(id)
     }
     return { refused: null, lastText, askedThroughTool: lastAct === 'question' }
+  }
+
+  /** A reviewer's `DONE` holds only after the person approved the plan. */
+  #reviewDone(record: AuthoringRecord, workflow: string): void {
+    const read = this.#reviewStore(workflow).read()
+    if (!read.ok || read.review.status !== 'approved') {
+      const failure = 'DONE: the plan is not approved yet; end the turn with status: AWAITING_REVIEW'
+      this.#failClaim(record, failure, claimBrief([failure]))
+      return
+    }
+    this.#save({ ...record, status: 'done', claim_failures: 0 })
+    this.#reviewStore(workflow).release(record.id, this.#now.toISOString())
+    this.#log.info('authoring.done', { session: record.id, artifacts: record.artifacts.length })
+  }
+
+  #reviewStore(workflow: string): ReviewStore {
+    const absolute = join(this.#options.repoDir, ...workflow.split('/'))
+    return createReviewStore({
+      plansDir: dirname(absolute),
+      stateRoot: this.#options.storeRoot,
+      workflowId: basename(absolute).slice(0, -WORKFLOW_FILE_SUFFIX.length),
+    })
+  }
+
+  #deliver(workflow: string) {
+    const id = basename(workflow).slice(0, -WORKFLOW_FILE_SUFFIX.length)
+    return deliver(
+      this.#reviewStore(workflow),
+      { workflowId: id, reviewPath: workflow.replace(/\.workflow\.json$/, '.review.json') },
+      this.#now.toISOString(),
+    )
+  }
+
+  #undelivered(workflow: string): boolean {
+    const read = this.#reviewStore(workflow).read()
+    return read.ok && undelivered(read.review).length > 0
   }
 
   async #snapshot(): Promise<Snapshot | null> {
