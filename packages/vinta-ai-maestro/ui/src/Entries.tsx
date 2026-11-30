@@ -649,6 +649,7 @@ const ROLE_NAMES: Readonly<Record<string, string>> = {
   'conflict-fixer': 'Conflict fixer',
   gate: 'Gate',
   monitor: 'Coordinator',
+  maestro: 'Maestro',
 }
 
 export type { ReactNode }

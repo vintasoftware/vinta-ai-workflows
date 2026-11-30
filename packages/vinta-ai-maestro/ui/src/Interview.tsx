@@ -177,15 +177,68 @@ export function InterviewApp({
   )
 }
 
-function Body({ client, interview }: { readonly client: InterviewClient; readonly interview: Interview }) {
+/**
+ * §21.2: the same rounds inside the `ui`'s New feature page, for a session
+ * maestro hosts. No shell and no theme provider (the page has both); the
+ * round picker sits above the form instead of in a top bar.
+ */
+export function HostedInterview({
+  client,
+  pollMs = DEFAULT_POLL_MS,
+}: {
+  readonly client: InterviewClient
+  readonly pollMs?: number
+}) {
+  const interview = useInterview(client, pollMs)
+  const rounds = interview.state?.rounds ?? []
+  return (
+    <div className="flex flex-col gap-2" data-hosted-interview>
+      {rounds.length > 1 && interview.target !== null && (
+        <div className="flex justify-end">
+          <NativeSelect
+            size="sm"
+            aria-label="Round"
+            data-round-select
+            value={String(interview.target)}
+            onChange={(event) => interview.open(Number(event.target.value))}
+          >
+            {rounds.map((summary) => (
+              <NativeSelectOption key={summary.round} value={String(summary.round)}>
+                Round {summary.round}
+                {summary.answered ? ' · submitted' : summary.error !== null ? ' · invalid' : ''}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+      )}
+      <Body client={client} interview={interview} hosted />
+    </div>
+  )
+}
+
+function Body({
+  client,
+  interview,
+  hosted = false,
+}: {
+  readonly client: InterviewClient
+  readonly interview: Interview
+  readonly hosted?: boolean
+}) {
   const { state, unreachable, target, loaded } = interview
   if (state === null) {
     return unreachable ? (
       <Centered>
         <EmptyTitle>Cannot reach the interview server</EmptyTitle>
         <EmptyDescription>
-          It may have been stopped. Ask the agent to run <code className="font-mono">interview start</code>{' '}
-          again, then reload this page.
+          {hosted ? (
+            'The ui may have been stopped. Start it again; the session and its rounds are kept.'
+          ) : (
+            <>
+              It may have been stopped. Ask the agent to run <code className="font-mono">interview start</code>{' '}
+              again, then reload this page.
+            </>
+          )}
         </EmptyDescription>
       </Centered>
     ) : (

@@ -508,7 +508,10 @@ export function present(raw: unknown): EntryView {
     role: by.role,
     slot: by.slot,
     chore: by.chore,
-    label: ATTRIBUTED[view.kind] ?? view.label,
+    // A message filed under someone other than the operator — what maestro
+    // tells a hosted authoring session between turns (§21) — is the band's:
+    // "Operator (you)" under a MAESTRO band named the wrong author.
+    label: view.kind === 'user_message' && by.role !== 'operator' ? '' : (ATTRIBUTED[view.kind] ?? view.label),
   }
 }
 

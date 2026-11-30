@@ -25,6 +25,8 @@ import {
   AppTopbar,
   AppTopbarActions,
 } from 'vinta-design-system/layout'
+import { AuthoringList, AuthoringView } from './Authoring.tsx'
+import { pageAuthoringClient, type AuthoringClient } from './authoring-client.ts'
 import { BrandMark } from './Brand.tsx'
 import type { Client } from './client.ts'
 import { DiffView } from './DiffView.tsx'
@@ -61,6 +63,7 @@ const EDITOR_ROUTE = /^#\/editor(?:\/([^/]+))?$/
 const LOGS_ROUTE = /^#\/logs$/
 const PLANS_ROUTE = /^#\/plans(?:\/([^/]+))?$/
 const SETTINGS_ROUTE = /^#\/settings$/
+const AUTHORING_ROUTE = /^#\/authoring(?:\/([^/]+))?$/
 
 type Route =
   | { readonly kind: 'run'; readonly runId: string; readonly nodeId: string | null }
@@ -92,6 +95,8 @@ type Route =
   | { readonly kind: 'logs' }
   // §18.6: the project's `.vinta-ai-workflows.yaml`, not anything a run owns.
   | { readonly kind: 'settings' }
+  // §21: a hosted spec or plan session, or the page that starts one.
+  | { readonly kind: 'authoring'; readonly sessionId: string | null }
 
 /**
  * The editor talks to workflow endpoints the run client does not carry, so it
@@ -106,6 +111,7 @@ export function App({
   logs,
   plans,
   settings,
+  authoring,
 }: {
   readonly client: Client
   readonly workflows?: WorkflowClient
@@ -117,6 +123,8 @@ export function App({
   readonly plans?: PlansClient
   /** §18.6's configuration editor, for the same reason again. */
   readonly settings?: SettingsClient
+  /** §21's hosted authoring, for the same reason again. */
+  readonly authoring?: AuthoringClient
 }) {
   const [route, setRoute] = useState<Route | null>(() => routeOf(location.hash))
   const workflowClient = useMemo(() => workflows ?? pageWorkflowClient(), [workflows])
@@ -124,6 +132,7 @@ export function App({
   const logsClient = useMemo(() => logs ?? pageLogsClient(), [logs])
   const plansClient = useMemo(() => plans ?? pagePlansClient(), [plans])
   const settingsClient = useMemo(() => settings ?? pageSettingsClient(), [settings])
+  const authoringClient = useMemo(() => authoring ?? pageAuthoringClient(), [authoring])
   // §9.1: a pause is announced whatever is on screen, not only on its run.
   useRunWatch(client)
 
@@ -142,7 +151,9 @@ export function App({
           ? 'plans'
           : route?.kind === 'settings'
             ? 'settings'
-            : 'runs'
+            : route?.kind === 'authoring'
+              ? 'authoring'
+              : 'runs'
 
   return (
     <ThemeProvider>
@@ -155,6 +166,9 @@ export function App({
             <span className="hidden sm:inline">AI Maestro</span>
           </AppBrand>
           <AppNav className="min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <AppNavLink href="#/authoring" current={section === 'authoring'}>
+              New feature
+            </AppNavLink>
             <AppNavLink href="#/" current={section === 'runs'}>
               Runs
             </AppNavLink>
@@ -187,6 +201,13 @@ export function App({
     if (route === null) return <Runs client={client} />
     if (route.kind === 'logs') return <Logs logs={logsClient} />
     if (route.kind === 'settings') return <SettingsView settings={settingsClient} />
+    if (route.kind === 'authoring') {
+      return route.sessionId === null ? (
+        <AuthoringList authoring={authoringClient} />
+      ) : (
+        <AuthoringView key={route.sessionId} authoring={authoringClient} sessionId={route.sessionId} />
+      )
+    }
     if (route.kind === 'plans') {
       return route.workflowId === null ? (
         <PlansList plans={plansClient} />
@@ -243,6 +264,11 @@ export function App({
 function routeOf(hash: string): Route | null {
   if (LOGS_ROUTE.test(hash)) return { kind: 'logs' }
   if (SETTINGS_ROUTE.test(hash)) return { kind: 'settings' }
+  const authoring = AUTHORING_ROUTE.exec(hash)
+  if (authoring !== null) {
+    const id = authoring[1]
+    return { kind: 'authoring', sessionId: id === undefined ? null : decodeURIComponent(id) }
+  }
   const plans = PLANS_ROUTE.exec(hash)
   if (plans !== null) {
     const id = plans[1]

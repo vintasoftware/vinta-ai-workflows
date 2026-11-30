@@ -24,7 +24,7 @@ import {
 
 /** Mirrors `daemon/auth.ts`'s `TOKEN_QUERY` and `interview/server.ts`'s prefix; both are Node-only. */
 const TOKEN_QUERY = 'token'
-const API = '/api/interview'
+const DEFAULT_API = '/api/interview'
 
 /** A refusal the server explained, by code. Never the text that was refused. */
 export class InterviewRefused extends Error {
@@ -61,7 +61,13 @@ const docSegments = (path: string): string =>
     .map(encodeURIComponent)
     .join('/')
 
-export function createInterviewClient(origin: string, token: string): InterviewClient {
+/**
+ * `api` is where the interview's routes are: `/api/interview` on the
+ * standalone server, `/api/authoring/<id>/interview` for a session the `ui`
+ * hosts (§21.2).
+ */
+export function createInterviewClient(origin: string, token: string, api: string = DEFAULT_API): InterviewClient {
+  const API = api
   const client: InterviewClient = {
     state: () => call('GET', `${API}/state`, InterviewStateSchema),
     round: (n) => call('GET', `${API}/rounds/${n}`, InterviewRoundSchema),

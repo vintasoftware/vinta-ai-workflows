@@ -526,3 +526,9 @@ test('proposals do not fold into each other', () => {
 
   expect(rows).toHaveLength(2)
 })
+
+test('a message maestro sent a hosted session is not labelled as the operator’s', () => {
+  const view = present({ type: 'user_message', text: 'Round 01 is answered: x', by: { role: 'maestro' } })
+  expect(view.role).toBe('maestro')
+  expect(view.label).toBe('')
+})
