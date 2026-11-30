@@ -235,12 +235,17 @@ describe('claims', () => {
 
 describe('write scope', () => {
   it('denies every sibling along each corridor and nothing inside a writable directory', () => {
+    // Built with `join`, as the host builds them, so the fixture carries the
+    // platform's separator (see tests/read-access.test.ts for why).
+    const root = join('/r')
+    const workflows = join(root, '.vinta-ai-workflows')
+    const interviews = join(workflows, 'interviews')
     const tree: Record<string, string[]> = {
-      '/r': ['src', 'ai-plans', '.vinta-ai-workflows', 'README.md'],
-      '/r/.vinta-ai-workflows': ['interviews', 'worktrees'],
-      '/r/.vinta-ai-workflows/interviews': ['spec-1', 'other'],
+      [root]: ['src', 'ai-plans', '.vinta-ai-workflows', 'README.md'],
+      [workflows]: ['interviews', 'worktrees'],
+      [interviews]: ['spec-1', 'other'],
     }
-    const rules = scopeDenyRules('/r', ['/r/ai-plans', '/r/.vinta-ai-workflows/interviews/spec-1'], (dir) => tree[dir] ?? [])
+    const rules = scopeDenyRules(root, [join(root, 'ai-plans'), join(interviews, 'spec-1')], (dir) => tree[dir] ?? [])
     expect(rules).toContain('Edit(//r/src/**)')
     expect(rules).toContain('Write(//r/README.md)')
     expect(rules).toContain('Write(//r/.vinta-ai-workflows/worktrees/**)')
