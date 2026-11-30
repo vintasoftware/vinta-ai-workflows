@@ -38,7 +38,7 @@ Today `implement-plan` *is* the orchestrator, written as a prompt. That prompt i
 
 **Non-goals, stated so they don't get built by accident:**
 
-- Authoring plans. `plan-feature` keeps that job; `vinta-ai-maestro` executes and reports back (§13.6). Hosting the session that runs `create-spec` or `plan-feature` (§21) is not authoring: the skill's agent writes every question and every artifact.
+- Authoring plans. `plan-feature` keeps that job; `vinta-ai-maestro` executes and reports back (§13.6). Hosting the session that runs `create-spec`, `plan-feature` (§21) or prototype-lab's `build-prototype` (§22) is not authoring: the skill's agent writes every question and every artifact.
 - Multi-user access control. Runs are operator-owned; anyone who can reach the daemon can drive it, which is why it binds loopback behind a token.
 - Speculative execution — starting a node on a dependency that is reviewed-green but not yet merged. It would cut latency on deep chains, and it makes every rollback path a partial-rebase problem. Revisit only with a measured critical path (§13.3) showing it would pay.
 
@@ -743,7 +743,7 @@ React + Vite, served by `vinta-ai-maestro ui` at `127.0.0.1` behind a random tok
 | Editor | `vinta-dag-editor` in edit mode (add node, draw dependency, set gates/harness/model/effort) plus `vinta-state-machine-editor` for pipelines |
 | Plans | §19's review page for a plan that has not run: the graph coloured by review state, each phase's brief, composed prompts and gates, its crew member and effort, the plan's markdown, a gate matrix, the projected schedule, comments anchored to any of them, and the conversation with the agent that wrote the plan |
 | Logs | The daemon's own log (§13.8) — level, run, node and substring filters, following the tail. Its own section rather than a run panel, because the records worth reading most are the ones with no run to file them under |
-| New feature | `#/authoring`, a **New feature** section: a feature prompt, a harness, model and effort, and the list of authoring sessions with their status. `#/authoring/<id>` is one session (§21): its interview inline (the Interview view's component, against the `ui`'s mounted interview routes), the agent's transcript, a message box, Stop and Discard, any out-of-scope writes, and, once the spec is written, the spec rendered with **Generate plan**. A plan session hands over to Plans when its plan validates |
+| New feature | `#/authoring`, a **New feature** section: a feature prompt, a harness, model and effort, and the list of authoring sessions with their status. `#/authoring/<id>` is one session (§21): its interview inline (the Interview view's component, against the `ui`'s mounted interview routes), the agent's transcript, a message box, Stop and Discard, any out-of-scope writes, and, once the spec is written, the spec rendered with **Generate plan** and, in a project set up for prototyping, **Build prototype** (§22). A prototype session shows **Open prototype**, its conversation with the agent, and **Approve prototype**. A plan session hands over to Plans when its plan validates |
 | Settings | `#/settings`: `.vinta-ai-workflows.yaml` as a form generated from its schema, with a YAML tab (§18.6). Bootstrap-owned fields are read-only with the skill that changes them named; a save is validated whole and refused on a stale read |
 | Interview | `interview.html`, served by `vinta-ai-maestro interview` (§20) rather than by `ui`: an agent's interview as a form, one decision per screen — the rail of groups and decisions, the decision with its context, explainer and option cards, the question panel for the agent — and a bar that moves between decisions and submits the round |
 
@@ -758,7 +758,7 @@ Transport: HTTP for commands and snapshots, one WebSocket for the event stream a
 ## 11. Security and data handling
 
 - Binds `127.0.0.1` by default. A random token is required on every request including the WebSocket upgrade. `--host` for remote access is explicit, printed with a warning, and never the default.
-- **Three tokens, one per kind of caller.** Each daemon mints the operator's token (the URL's, and the only one that opens the WebSocket or is forwarded by `ui` to a run's job), the run coordinator's, and the agents'. Lanes receive the agents' token as `VINTA_AI_MAESTRO_TOKEN`, and it reaches only what a lane calls: `POST`/`PUT`/`DELETE` on `/api/runs/:runId/leases…` (`with`), `POST /api/runs/:runId/gates` (`gate`), and the judge and guard hooks (`/permission`, `/guard`). Every other route answers it `403 agent_forbidden` — the §9 operations, `/amend`, `/exec`, `/pause`, `/stop`, the editor, and the reads. All three are registered with `redactValue`, so none reaches a log.
+- **Three tokens, one per kind of caller.** Each daemon mints the operator's token (the URL's, and the only one that opens the WebSocket or is forwarded by `ui` to a run's job), the run coordinator's, and the agents'. Lanes receive the agents' token as `VINTA_AI_MAESTRO_TOKEN`, and it reaches only what a lane calls: `POST`/`PUT`/`DELETE` on `/api/runs/:runId/leases…` (`with`), `POST /api/runs/:runId/gates` (`gate`), and the judge and guard hooks (`/permission`, `/guard`). Every other route answers it `403 agent_forbidden` — the §9 operations, `/amend`, `/exec`, `/pause`, `/stop`, the editor, and the reads. All three are registered with `redactValue`, so none reaches a log. A fourth kind is minted per prototype server (§22.4): it reaches one authoring session's `/prototype/*` routes and nothing else, it answers CORS only for that server's origin, and it is redacted the same way.
 - **No credentials, ever.** No API keys, no token storage, no login flows. Auth lives entirely in the harness CLIs the user already logged into.
 - Transcripts and gate logs contain repository contents verbatim. They stay inside the project under `.vinta-ai-maestro/` (gitignored), never in a global cache directory. `vinta-ai-maestro purge <run-id>` and a documented retention default.
 - Structured log fields carry opaque identifiers — run id, node id, session id — never file contents or record data.
@@ -1411,7 +1411,7 @@ An **authoring session** is one hosted agent conversation running one skill in t
 
 **One turn at a time, and none between turns.** Each session keeps a serial queue, as the coordinator does, so an answer and an operator message never share a turn. More than one session may exist per project, each with its own directory. While a session waits for a person, no process of it is alive, so a closed tab or a stopped `ui` loses nothing. A session recorded `working` whose turn is gone after a `ui` restart becomes `interrupted`. Resuming it sends "your last turn was cut off; read the interview directory and continue". A vendor that has forgotten the session (§15.4) gets a cold brief that also points at the interview directory. The rounds and answers there are the record of what was asked and decided, so a lost conversation costs a re-read and loses no decisions.
 
-Statuses: `starting`, `working`, `awaiting_answers`, `awaiting_review`, `interrupted`, `stalled`, `done`, `failed`, `cancelled`.
+Statuses: `starting`, `working`, `awaiting_answers`, `awaiting_review`, `awaiting_feedback` (§22), `interrupted`, `stalled`, `done`, `failed`, `cancelled`.
 
 ### 21.2 The turn-based interview
 
@@ -1449,3 +1449,146 @@ A reviewer's blocks are checked like any other (§21.2). `AWAITING_REVIEW` holds
 - **Write scoping on codex and opencode.** Their writes outside the scope are reported, not refused (§21.1).
 - **Concurrent authoring across projects.** One project per daemon (§1) holds here too.
 - **Editing a round from the page.** §20.4's reason stands.
+
+---
+
+## 22. Hosted prototyping
+
+A spec says what a feature does. It cannot show what a person clicks, sees next, or loses when a screen is empty, and a plan written from the spec alone is where those gaps first surface, usually in a phase's review. [vinta-prototype-lab](https://github.com/vintasoftware/vinta-prototype-lab) builds the missing piece: clickable screens made from the project's own components, the flow between them, the states each one can be in, and comments pinned to the elements they are about. Its `build-prototype` skill writes one.
+
+This section puts that step between §21.3's spec and its plan, and makes it a conversation. The person clicks through the prototype in prototype-lab's own viewer and talks to the agent from a **Maestro** tab in the viewer's side panel. Each message carries what the person was looking at: the screen and its state, the picked component, the comment, the viewport and frame size. The agent changes the prototype in place, and the viewer reloads it. Once the prototype is agreed, the plan session reads it as the UI the plan has to build.
+
+It is optional at every point. A project without prototype-lab sees nothing of it, and a spec can still go straight to **Generate plan**. The §1 line holds as it does in §21: maestro hosts the session and relays the conversation, and the skill's agent writes every screen, every comment and every reply.
+
+### 22.1 Where it sits
+
+A `create-spec` session that ends `done` in a project set up for prototyping (§22.6) shows **Build prototype** beside **Generate plan**. It starts a hosted session that runs prototype-lab's `build-prototype` skill. The session takes the spec as its input and the spec session as its origin, and its harness, model and effort default to the spec session's. It runs in four stages:
+
+1. **Interview.** The skill's "ask before building" becomes rounds on the page (§21.2). The spec answers most of it, so a round holds only what the spec leaves open: which states each screen has, and whether to use real feature components or the design system only.
+2. **Build.** The agent writes `prototypes/<slug>/` and ends `status: DONE` with the folder's `prototype.md` listed. Maestro checks the claim (§22.2) and starts the prototype server (§22.3).
+3. **Feedback.** The session is `awaiting_feedback`. The page shows **Open prototype**, and the conversation runs in the viewer's Maestro tab (§22.4), turn by turn (§22.5).
+4. **Approval.** **Approve prototype** gives the agent a closing turn. The session ends `done`, the server stops, and the page offers **Generate plan** with the prototype as an input (§22.7).
+
+The session statuses gain `awaiting_feedback`, which sits beside `awaiting_answers` and `awaiting_review` as a state where no process is alive and the session waits for a person.
+
+### 22.2 The session
+
+**The skill is prototype-lab's, not this repo's.** `npx prototype-lab install-skill` copies it into the project. The brief names it by path, as §21.1 does. Maestro looks in `ai-tools/skills/build-prototype/`, then `.claude/skills/` and `.agents/skills/`, where `install-skill` puts it by default. If none has it, the session is refused `skill_missing`, and the page prints `npx prototype-lab install-skill --target ai-tools/skills`.
+
+**The brief adapts a skill that knows nothing of maestro.** `create-spec` and `plan-feature` read the hosted signal themselves; `build-prototype` does not. So the brief carries what the skill would otherwise get wrong:
+
+- It points at `interview-ui`'s *Hosted by maestro* section for the status blocks and the rounds (§21.2).
+- It maps the skill's step 1, "ask in one message", onto a round. It gives the spec's path and says to read it first and ask only what it leaves open.
+- It replaces step 0's "suggest installing it" with `status: BLOCKED`. §22.6's checks make that rare.
+- It replaces step 9's viewer checks, which need a browser the agent does not have, with the project's type check and linter over the new files. The viewer's checks are the person's, from the tab, and every message the tab sends carries the viewer's Problems list (§22.4).
+- It says to end every feedback turn with the reply to the person as plain text, then the status block (§22.5).
+
+**Writes stay inside the prototypes folder.** The scope is the prototypes directory from the project's `prototype-lab.config.ts` (`prototypes/` by default) plus the session's interview directory. On claude-code these are the two corridors of the deny rules (§21.1). Screens import the project's components and do not edit them. A change a screen needs in a shared component becomes a line in `prototype.md` for the plan, not an edit. `ai_plans_dir` is outside this scope: a prototype session writes no spec and no plan.
+
+**`DONE` is checked against the folder and the build.** The claim holds when all of these hold:
+
+- the listed `prototype.md` exists inside the prototypes directory, after following symlinks;
+- its folder has at least one screen under `screens/`;
+- `prototype-lab build --out-dir .vinta-ai-maestro/authoring/<id>/build` succeeds.
+
+The build compiles every screen, so a syntax error, a bad import or a missing default export fails it. A failure is answered by location only, as §21.2 does: the file and line of the build's first error, never the code around it. The folder's slug is recorded on the session as `prototype`.
+
+### 22.3 The prototype server
+
+**Maestro runs `prototype-lab dev`, one server per session.** On a checked `DONE`, the `ui` starts `npx prototype-lab dev --host 127.0.0.1 --port <port>` in the project root as its own child. The port is the first free one from 6007. Maestro reads the address the server prints rather than assuming the port, because a project config may set its own. The child's environment carries three values for the tab (§22.4):
+
+- `VITE_VINTA_AI_MAESTRO_URL`: the daemon's origin.
+- `VITE_VINTA_AI_MAESTRO_SESSION`: the session id.
+- `VITE_VINTA_AI_MAESTRO_TOKEN`: the scoped token.
+
+The server's output goes to `prototype-lab.log` in the session directory, not to the daemon log, since a compile error quotes the screen.
+
+**It stays up across turns.** The agent edits screens while the person watches, and the viewer reloads each edit as it lands. It stops when the session ends `done`, on Discard, and when the `ui` stops. After a `ui` restart, an `awaiting_feedback` session has no server, and its page shows **Start prototype server** in place of **Open prototype**. A new server mints a new token, which makes the old tab's token stop working.
+
+**Open prototype** goes to `<server>/#/p/<slug>` with the side panel on the Maestro tab.
+
+### 22.4 The Maestro tab
+
+**The tab ships as its own package, `vinta-ai-maestro-prototype-lab`.** Its default export is a tab list for prototype-lab's `tabs` option. A project adds it to its tabs module:
+
+```tsx
+// prototype-lab.tabs.tsx — and `tabs: './prototype-lab.tabs.tsx'` in prototype-lab.config.ts
+import { definePanelTabs } from 'vinta-prototype-lab'
+import maestro from 'vinta-ai-maestro-prototype-lab'
+
+export default definePanelTabs([...maestro /*, the project's own tabs */])
+```
+
+It is a native React tab written against prototype-lab's `PrototypeLabApi`, with `react` ≥ 19 and `vinta-prototype-lab` ≥ 0.6.0 as peer dependencies and no runtime dependencies. A designer's install does not pull in the daemon's native modules (`node-pty`, `better-sqlite3`). That is why the tab is not `vinta-ai-maestro` itself, which the project runs with `npx` and never installs. The tab's styles ship compiled under their own class prefix and read prototype-lab's shadcn tokens, so the tab matches the viewer's chrome without the project's Tailwind having to scan `node_modules`. It is a workspace package here (`packages/vinta-ai-maestro-prototype-lab`), published beside maestro, and it declares the protocol version it speaks. The daemon refuses a mismatch with `protocol_mismatch`, naming the package to update.
+
+**Outside a maestro session the tab does nothing.** Without the three environment values, the server was started by hand. The tab then says so and explains how to start a session from maestro, and does not go looking for a daemon.
+
+**It holds a token scoped to one session, never the operator's.** A `VITE_` value is readable by anything that loads the dev server's modules, so the operator token, which drives runs, must not be one. The scoped token is minted when the server starts and is held in the `ui`'s memory only. It authorizes the session's `/api/authoring/<id>/prototype/*` routes and nothing else, and it stops working when the session leaves `working`, `awaiting_feedback`, `stalled` and `interrupted`. Those routes answer CORS for exactly the origin of the server maestro started.
+
+**A message carries references, built from the API's state.** The composer starts with one reference for what is on stage, and **Add** stacks another, so one message can compare two screens or point at three buttons. Typing `@` offers the prototype's screens, its anchor ids and its comment ids. Each reference is one of these:
+
+| Reference | Read from | Carries |
+|---|---|---|
+| `screen` | `screen`, `screenId`, `variant`, `version` | prototype slug, screen id, variant and its label, title, the screen's source file, the version picked |
+| `component` | `component`, `componentTree`, the picked element | the selector the URL uses, the anchor id when the selector starts with one, the component name, its source `file:line` from the dev server's stamp (`data-proto-src`), its accessible name |
+| `comment` | `notes`, `selectedNoteId` | id, kind, status, title, target, screen |
+| `frame` | `viewport`, `deviceFrame`, `zoom`, `toggles.canvas` | viewport, width × height, zoom, whether the canvas is open |
+
+Every message also carries the prototype's Problems list (`prototype.issues`) when it is not empty. The agent cannot see the viewer, so this is how it learns what the viewer reports.
+
+**A reply drives the viewer.** The agent's reply is markdown. A link whose target is `prototype:` becomes a chip that moves the viewer through the API:
+
+- `prototype:?screen=choose-time&variant=no-slots` shows that screen state.
+- `&component=book-follow-up` also picks a component.
+- `&viewport=mobile` also switches the viewport.
+- `prototype:?note=home-primary-action` shows that comment's screen and picks the comment.
+
+So "I moved the primary action, [here](prototype:?screen=review&component=confirm-booking&viewport=mobile)" is one click to check. A target that is not in the prototype is drawn struck through with "not in the prototype", and clicking it throws nothing.
+
+The tab shows the conversation, the session's state (working, waiting for you, stalled with a link to the maestro page's Retry), messages queued behind a running turn, and **Approve prototype**. It follows the session over server-sent events and polls as a fallback, as §20.2's page does.
+
+### 22.5 The conversation
+
+**The conversation lives beside the session.** It is stored in `prototype-chat.jsonl` in the session directory: one entry per message, with its id, who wrote it (the person or the agent), its text, its references and its time. Like the feature prompt, it is the person's text about their product. It stays in the project, gitignored, and is never logged. `purge --authoring` removes it with the record.
+
+**A message becomes a turn.** `POST /api/authoring/<id>/prototype/messages` appends the message and queues a turn headed "From the designer, on the prototype:". The turn carries a fenced JSON object: `kind: prototype_messages`, the prototype's slug, and the undelivered messages, each with its text, references and problems. Messages sent while a turn runs are carried together in the next one, so the agent reads them in order and answers once. The maestro page shows the same conversation beside the transcript, and its message box sends there too, as a message with no references.
+
+**The agent answers in place.** It edits the screens, the doc and `annotations.json` inside its scope. When something is the person's call rather than the agent's, it can pin a `question` comment, which then shows on the screen it is about. It ends the turn with the reply to the person as its last text, followed by `status: AWAITING_FEEDBACK`. Maestro takes that text, minus the block, from the transcript as the agent's entry in the conversation. `AWAITING_FEEDBACK` holds only for a prototype session, and only while the prototype still builds (§22.2). A claim that fails is answered once and then stalls the session, as in §21.2.
+
+**Approval closes it.** **Approve prototype**, in the tab or on the page, records the approval and queues a turn. That turn tells the agent the prototype is agreed and asks it to set `prototype.md`'s `status` to `Agreed` and end with `status: DONE`. That `DONE` lists no artifacts and holds only after an approval, as a reviewer's does (§21.4). The session ends `done`, the server stops, and the token stops working.
+
+### 22.6 Setup and refusals
+
+**A project opts in with `integrations.prototype-lab: true`** in `.vinta-ai-workflows.yaml`. It is an integration in AGENTS.md's sense: an external tool whose CLI installs its own skill. So it gets a bootstrap question (group D.2), its Step 0.5 emission, and a CHANGELOG entry, and no content of the tool's is bundled here. Bootstrap prints the setup and never runs it:
+
+```bash
+npm install --save-dev vinta-prototype-lab vinta-ai-maestro-prototype-lab
+npx prototype-lab install-skill --target ai-tools/skills
+```
+
+It also prints the tabs module above. With the flag off, **Build prototype** is not shown. With the flag on, starting a session checks the setup and refuses with what to fix:
+
+- `prototype_lab_missing`: `vinta-prototype-lab` does not resolve from the project root, or it is older than 0.6.0.
+- `skill_missing`: the `build-prototype` skill is in none of the three places (§22.2).
+- `prototype_tab_missing`: the config names no tabs module, or that module does not import `vinta-ai-maestro-prototype-lab`.
+
+### 22.7 Into the plan
+
+**Generate plan** on an approved prototype session starts a `plan-feature` session with two inputs, the spec and the prototype folder, and with the prototype session as its origin. A spec session with an approved prototype offers the same button, with the prototype ticked by default. The create request's `prototype` field takes the folder's path, which must be inside the prototypes directory.
+
+The plan brief names the folder as the agreed UI:
+
+- Read `prototype.md` and the screens before the interview.
+- Phases that build UI name the screen ids and anchor ids they build, so a phase's review can open the prototype on the thing it checks.
+- The open questions and the shared-component notes in `prototype.md` become plan decisions, not assumptions.
+
+`plan-feature`'s skill gains a short *When a prototype is given* section that says the same for the terminal path.
+
+### 22.8 Not done here
+
+- **Screenshots in a message.** A message carries references and the agent reads the files. A PNG of the frame would need prototype-lab to return one as a `Blob`, where today `downloadPng` only saves it. That is a prototype-lab change to make once references prove not enough.
+- **A generic agent tab in prototype-lab.** The tab is maestro's. If a second host wants one, the transport is the seam to extract.
+- **Changing a prototype after its plan exists.** A new **Build prototype** starts a new session. An agreed prototype is changed in a terminal, and the plan is amended as before.
+- **Editing the project's components from a prototype session.** §22.2's scope keeps the session in the prototypes folder.
+- **Hosting `build-guided-tour`.** The tour is written for a finished prototype, from a terminal.
+- **Write scoping on codex and opencode.** As §21.5 says.
