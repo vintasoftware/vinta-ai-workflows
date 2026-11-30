@@ -126,6 +126,16 @@ export interface InterviewAppOptions {
   /** Wakes the event streams. The server passes its own; a test may pass none. */
   readonly wake?: Wake
   readonly now?: () => Date
+  /**
+   * Where the API is mounted. `/api/interview` for the standalone server; the
+   * `ui` mounts one per hosted session under `/api/authoring/<id>/interview`
+   * (§21.2), behind its own operator token.
+   */
+  readonly prefix?: string
+  /** False when mounted in the `ui`, which serves the page itself. */
+  readonly serveUi?: boolean
+  /** Called once an answers file is written, with its round and path. */
+  readonly onAnswered?: (round: number, path: string) => void
 }
 
 export function createInterviewApp(options: InterviewAppOptions): Hono {
@@ -135,22 +145,25 @@ export function createInterviewApp(options: InterviewAppOptions): Hono {
   const wake = options.wake ?? new Wake()
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS
   const now = options.now ?? (() => new Date())
+  const prefix = options.prefix ?? API_PREFIX
   const app = new Hono()
 
-  // The page. The query is kept because the token rides in it.
-  app.get('/', (c) => c.redirect(`${INTERVIEW_PAGE}${new URL(c.req.url).search}`, 302))
+  if (options.serveUi !== false) {
+    // The page. The query is kept because the token rides in it.
+    app.get('/', (c) => c.redirect(`${INTERVIEW_PAGE}${new URL(c.req.url).search}`, 302))
 
-  // The bundle, before the token check and only ever before it — the same
-  // boundary `daemon/api.ts` draws, for the reasons `daemon/static.ts` gives.
-  app.use('*', async (c, next) => {
-    const path = new URL(c.req.url).pathname
-    if (path === API_PREFIX || path.startsWith(`${API_PREFIX}/`)) return await next()
-    const method = c.req.method
-    if (method !== 'GET' && method !== 'HEAD') return await next()
-    return ui(path, method)
-  })
+    // The bundle, before the token check and only ever before it — the same
+    // boundary `daemon/api.ts` draws, for the reasons `daemon/static.ts` gives.
+    app.use('*', async (c, next) => {
+      const path = new URL(c.req.url).pathname
+      if (path === prefix || path.startsWith(`${prefix}/`)) return await next()
+      const method = c.req.method
+      if (method !== 'GET' && method !== 'HEAD') return await next()
+      return ui(path, method)
+    })
+  }
 
-  app.use(`${API_PREFIX}/*`, async (c, next) => {
+  app.use(`${prefix}/*`, async (c, next) => {
     const presented = presentedToken(c.req.header('authorization'), new URL(c.req.url))
     if (!tokenMatches(token, presented)) {
       log.warn('interview.unauthorized', { path: new URL(c.req.url).pathname })
@@ -159,9 +172,9 @@ export function createInterviewApp(options: InterviewAppOptions): Hono {
     await next()
   })
 
-  app.get(`${API_PREFIX}/state`, (c) => c.json(buildState(dir)))
+  app.get(`${prefix}/state`, (c) => c.json(buildState(dir)))
 
-  app.get(`${API_PREFIX}/rounds/:n`, (c) => {
+  app.get(`${prefix}/rounds/:n`, (c) => {
     const n = roundNumber(c.req.param('n'))
     if (n === null) return c.json({ error: 'bad_round', issues: null }, 400)
     const read = readRound(dir, n)
@@ -171,7 +184,7 @@ export function createInterviewApp(options: InterviewAppOptions): Hono {
     return c.json({ error: read.reason, issues: read.issues }, 422)
   })
 
-  app.get(`${API_PREFIX}/answers/:n`, (c) => {
+  app.get(`${prefix}/answers/:n`, (c) => {
     const n = roundNumber(c.req.param('n'))
     if (n === null) return c.json({ error: 'bad_round', issues: null }, 400)
     const read = readAnswers(dir, n)
@@ -181,7 +194,7 @@ export function createInterviewApp(options: InterviewAppOptions): Hono {
     return c.json({ error: read.reason, issues: read.issues }, 422)
   })
 
-  app.post(`${API_PREFIX}/answers/:n`, async (c) => {
+  app.post(`${prefix}/answers/:n`, async (c) => {
     const n = roundNumber(c.req.param('n'))
     if (n === null) return c.json({ error: 'bad_round', issues: null }, 400)
     const round = readRound(dir, n)
@@ -234,11 +247,12 @@ export function createInterviewApp(options: InterviewAppOptions): Hono {
     const path = writeAnswers(dir, n, answers)
     log.info('interview.answered', { round: n })
     wake.signal()
+    options.onAnswered?.(n, path)
     return c.json({ ok: true, path })
   })
 
-  app.get(`${API_PREFIX}/docs/*`, (c) => {
-    const rel = new URL(c.req.url).pathname.slice(`${API_PREFIX}/docs/`.length)
+  app.get(`${prefix}/docs/*`, (c) => {
+    const rel = new URL(c.req.url).pathname.slice(`${prefix}/docs/`.length)
     if (docPath(dir, rel) === null) {
       log.warn('interview.doc_refused', { reason: 'outside_docs' })
       return c.json({ error: 'forbidden', issues: null }, 403)
@@ -259,7 +273,7 @@ export function createInterviewApp(options: InterviewAppOptions): Hono {
     return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, { headers })
   })
 
-  app.get(`${API_PREFIX}/events`, (c) =>
+  app.get(`${prefix}/events`, (c) =>
     streamSSE(c, async (stream) => {
       let last = ''
       let lastWrite = Date.now()

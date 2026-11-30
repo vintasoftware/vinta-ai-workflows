@@ -93,6 +93,44 @@ export function writeDenyRules(grant: ReadGrant, list: ListDir): readonly string
 }
 
 /**
+ * Settings globs denying writes everywhere under `root` except inside each of
+ * `writable` — a hosted authoring session's plans and interview directories
+ * (§21.1).
+ *
+ * The same corridor shape as `writeDenyRules`, with more than one corridor:
+ * every directory on the way down to a writable one is kept open, and each of
+ * its children that is on no corridor is denied. A writable directory outside
+ * `root` adds nothing; one that does not exist yet still keeps its corridor
+ * open, so the agent can create it.
+ */
+export function scopeDenyRules(root: string, writable: readonly string[], list: ListDir): readonly string[] {
+  const corridors = new Set<string>()
+  const ends = new Set<string>()
+  for (const dir of writable) {
+    const descent = below(root, dir)
+    if (descent === null) continue
+    let here = root
+    corridors.add(here)
+    for (const next of descent) {
+      here = join(here, next)
+      corridors.add(here)
+    }
+    ends.add(here)
+  }
+  if (ends.size === 0) return deny(root)
+
+  const rules: string[] = []
+  for (const dir of corridors) {
+    if (ends.has(dir)) continue
+    for (const entry of list(dir)) {
+      const child = join(dir, entry)
+      if (!corridors.has(child)) rules.push(...deny(child))
+    }
+  }
+  return rules
+}
+
+/**
  * The segments leading from `root` down to `path`, or null when `path` is not
  * under it.
  *

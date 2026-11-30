@@ -43,6 +43,7 @@ import {
   writeServerRecord,
   type InterviewServer,
 } from '../interview/index.ts'
+import { AUTHORING_SESSION_ENV } from '../authoring/wire.ts'
 import { TOKEN_QUERY } from '../daemon/auth.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { untilSignalled } from './serve.ts'
@@ -101,6 +102,8 @@ export interface InterviewDeps {
   readonly now?: () => number
   /** Where the bundle is read from. Defaults to this package's `dist/ui`. */
   readonly uiDir?: string
+  /** The environment `start` reads the hosted-session variable from. Defaults to `process.env`. */
+  readonly env?: Readonly<Record<string, string | undefined>>
 }
 
 export async function interviewCommand(
@@ -232,6 +235,16 @@ async function serveCommand(argv: readonly string[], io: Io, deps: InterviewDeps
 async function startCommand(argv: readonly string[], io: Io, deps: InterviewDeps): Promise<number> {
   const parsed = parse(argv, io)
   if (parsed === null) return USAGE
+  // §21.2: a second server on a hosted session's directory would take answers
+  // the `ui` never relays to the agent.
+  const hosted = (deps.env ?? process.env)[AUTHORING_SESSION_ENV]
+  if (hosted !== undefined && hosted !== '') {
+    io.err(
+      `vinta-ai-maestro: hosted_session — maestro's ui hosts this session (${hosted}) and its page is ` +
+        'the interview. Write the round, then end the turn with a status block (interview-ui, "Hosted by maestro").',
+    )
+    return FAILED
+  }
   ensureLayout(parsed.dir)
   const open = deps.open ?? openBrowser
 

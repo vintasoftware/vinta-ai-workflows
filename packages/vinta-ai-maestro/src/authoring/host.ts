@@ -1,0 +1,545 @@
+/**
+ * Hosting `create-spec` and `plan-feature` sessions from the `ui` (§21).
+ *
+ * **Maestro hosts; the skill authors.** This module starts an agent session,
+ * carries the person's answers and messages to it one turn at a time, checks
+ * the status block each turn ends with against the files, and records where
+ * the session stands. It never writes a word of a spec, a plan or a round.
+ *
+ * **Turn-based, never blocking.** A hosted turn ends as soon as the agent has
+ * written a round, and the answers start the next one, so no process is alive
+ * while a person reads (§21.1). The session is the coordinator's pattern
+ * (`monitor/monitor.ts`): `spawn` with the brief, keep the vendor's session
+ * id, `resumeSessionId` on every later turn, down the model fallbacks when a
+ * model is out of quota, a stale session absorbed with a cold brief, and one
+ * turn at a time per session.
+ *
+ * **What it logs is identifiers.** Session ids, statuses, refusal kinds and
+ * counts. The feature prompt, the transcript and every round are the person's
+ * and the agent's text about the codebase (§11), and live only in the
+ * session's directory.
+ */
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+
+import { parseProjectConfig, PROJECT_CONFIG_FILE, type ProjectConfig } from '../config/project-config.ts'
+import type { AgentSession, HarnessAdapter } from '../harness/adapter.ts'
+import { ClaudeCodeAdapter } from '../harness/claude-code.ts'
+import { CodexAdapter } from '../harness/codex.ts'
+import { type ModelFallbacks, spawnWithFallbacks } from '../harness/fallback.ts'
+import { OpencodeAdapter } from '../harness/opencode.ts'
+import type { AgentPermission } from '../harness/permissions.ts'
+import { ensureLayout } from '../interview/store.ts'
+import { OPERATOR_ROLE } from '../journal/transcript.ts'
+import { nullLogger, type Logger } from '../log/index.ts'
+import { QUESTION_TOOLS } from '../questions/agent-questions.ts'
+import type { Effort } from '../types.ts'
+import {
+  answeredBrief,
+  claimBrief,
+  contractBrief,
+  firstBrief,
+  operatorBrief,
+  resumeBrief,
+  skillFile,
+} from './brief.ts'
+import { absoluteIn, checkArtifacts, checkRound, parseStatusBlock, type ClaimContext } from './claims.ts'
+import {
+  appendTranscript,
+  AUTHORING_SESSION_ENV,
+  type AuthoringRecord,
+  type AuthoringSkill,
+  FINAL_STATUSES,
+  interviewDirFor,
+  listRecords,
+  LIVE_STATUSES,
+  newSessionId,
+  readRecord,
+  readTranscript,
+  sessionDir,
+  writeRecord,
+} from './record.ts'
+import { outOfScope, snapshot as gitSnapshot, type Snapshot } from './scope.ts'
+
+/** The role maestro's own messages to the agent are filed under in the transcript. */
+export const MAESTRO_ROLE = 'maestro'
+
+/** Claims that may fail in a row before the session stops for a person (§21.2). */
+const CLAIM_RETRIES = 1
+
+const DEFAULT_PLANS_DIR = 'ai-plans'
+
+export interface AdapterSpec {
+  readonly harness: AuthoringRecord['harness']
+  readonly permission: AgentPermission
+  /** Where claude-code's per-session settings file goes. */
+  readonly settingsDir: string
+  /** Absolute directories the editing tools may write in. */
+  readonly writeScope: readonly string[]
+}
+
+export interface AuthoringHostOptions {
+  readonly repoDir: string
+  /** `<repo>/.vinta-ai-maestro`. */
+  readonly storeRoot: string
+  /** The `ui`'s `--permission`. `judged` runs at `auto`, as the coordinator's does. */
+  readonly permission: AgentPermission
+  /** Builds the adapter for one session. Tests pass a fake. */
+  readonly adapterFor?: (spec: AdapterSpec) => HarnessAdapter
+  /** Injected for tests; defaults to `git status`. */
+  readonly snapshot?: (repoDir: string) => Promise<Snapshot | null>
+  readonly logger?: Logger
+  readonly now?: () => Date
+}
+
+export interface CreateInput {
+  readonly skill: AuthoringSkill
+  readonly harness: AuthoringRecord['harness']
+  readonly model: string
+  readonly effort: Effort | null
+  readonly prompt: string
+  /** Repo-relative, for a plan session. */
+  readonly spec?: string
+  readonly origin?: string
+}
+
+export type HostRefusal =
+  | 'skill_missing'
+  | 'spec_missing'
+  | 'unknown_session'
+  | 'session_closed'
+  | 'not_waiting'
+  | 'not_stoppable'
+
+export type HostResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: HostRefusal }
+
+type Turn =
+  | { readonly kind: 'first' }
+  | { readonly kind: 'resume' }
+  | { readonly kind: 'message'; readonly text: string; readonly shown: string; readonly role: string }
+
+/** The project's plans directory, repo-relative with forward slashes. */
+export function plansDirOf(repoDir: string): string {
+  const config = readConfig(repoDir)
+  const declared = (config?.project as { ai_plans_dir?: unknown } | undefined)?.ai_plans_dir
+  if (typeof declared !== 'string' || declared.trim() === '' || isAbsolute(declared)) return DEFAULT_PLANS_DIR
+  const rel = relative(repoDir, resolve(repoDir, declared))
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return DEFAULT_PLANS_DIR
+  return rel.split(sep).join('/')
+}
+
+function fallbacksOf(repoDir: string): ModelFallbacks | undefined {
+  return readConfig(repoDir)?.maestro?.defaults?.model_fallbacks as ModelFallbacks | undefined
+}
+
+function readConfig(repoDir: string): ProjectConfig | null {
+  let text: string
+  try {
+    text = readFileSync(join(repoDir, PROJECT_CONFIG_FILE), 'utf8')
+  } catch {
+    return null
+  }
+  const parsed = parseProjectConfig(text)
+  return parsed.ok ? parsed.config : null
+}
+
+/** The adapter the `ui` gives a session: the one its record names, scoped as §21.1 says. */
+export function defaultAdapterFor(spec: AdapterSpec): HarnessAdapter {
+  const permission = spec.permission === 'judged' ? 'auto' : spec.permission
+  switch (spec.harness) {
+    case 'claude-code':
+      return new ClaudeCodeAdapter({ permission, settingsDir: spec.settingsDir, writeScope: spec.writeScope })
+    case 'codex':
+      return new CodexAdapter({ permission })
+    case 'opencode':
+      return new OpencodeAdapter()
+  }
+}
+
+export class AuthoringHost {
+  readonly #options: AuthoringHostOptions
+  readonly #log: Logger
+  /** One turn at a time per session. */
+  readonly #queues = new Map<string, Promise<unknown>>()
+  /** The live turn's session, so Stop can cut it. */
+  readonly #live = new Map<string, AgentSession>()
+  /** Bumped by Stop and Discard, so turns queued before them do not run. */
+  readonly #epochs = new Map<string, number>()
+  /** Sessions whose live turn Stop or Discard cut. */
+  readonly #cut = new Set<string>()
+
+  constructor(options: AuthoringHostOptions) {
+    this.#options = options
+    this.#log = options.logger ?? nullLogger()
+  }
+
+  /** The `ui`'s `--permission`, which every session runs under. */
+  get permission(): AgentPermission {
+    return this.#options.permission
+  }
+
+  get #now(): Date {
+    return this.#options.now?.() ?? new Date()
+  }
+
+  /**
+   * A session recorded mid-turn by a `ui` that is gone has no turn: it is
+   * `interrupted`, and Retry resumes it. Called once, at startup.
+   */
+  recover(): void {
+    for (const record of listRecords(this.#options.storeRoot)) {
+      if (!LIVE_STATUSES.has(record.status)) continue
+      this.#save({ ...record, status: 'interrupted', reason: 'ui_restarted' })
+      this.#log.info('authoring.recovered', { session: record.id })
+    }
+  }
+
+  list(): AuthoringRecord[] {
+    return listRecords(this.#options.storeRoot)
+  }
+
+  get(id: string): AuthoringRecord | null {
+    return readRecord(this.#options.storeRoot, id)
+  }
+
+  transcript(id: string, limit?: number): unknown[] {
+    return readTranscript(this.#options.storeRoot, id, limit)
+  }
+
+  /** The interview directory of a session, absolute. */
+  interviewDir(record: AuthoringRecord): string {
+    return absoluteIn(this.#options.repoDir, record.interview_dir)
+  }
+
+  /** The repo's plans directory, repo-relative. */
+  plansDir(): string {
+    return plansDirOf(this.#options.repoDir)
+  }
+
+  /** Waits for every queued turn. For tests and for a clean shutdown. */
+  async idle(): Promise<void> {
+    while (true) {
+      const pending = [...this.#queues.values()]
+      if (pending.length === 0) return
+      await Promise.allSettled(pending)
+      if ([...this.#queues.values()].every((queue) => pending.includes(queue))) return
+    }
+  }
+
+  create(input: CreateInput): HostResult<AuthoringRecord> {
+    const { repoDir, storeRoot } = this.#options
+    if (!existsSync(join(repoDir, ...skillFile(input.skill).split('/')))) return { ok: false, code: 'skill_missing' }
+    if (input.spec !== undefined && !this.#insidePlans(input.spec)) return { ok: false, code: 'spec_missing' }
+
+    const now = this.#now
+    const id = newSessionId(input.skill, now)
+    const record: AuthoringRecord = {
+      version: 1,
+      id,
+      skill: input.skill,
+      harness: input.harness,
+      model: input.model,
+      effort: input.effort,
+      permission: this.#options.permission,
+      status: 'starting',
+      vendor_session: null,
+      interview_dir: interviewDirFor(id),
+      prompt: input.prompt,
+      inputs: input.spec === undefined ? {} : { spec: input.spec },
+      artifacts: [],
+      origin: input.origin ?? null,
+      round: null,
+      reason: null,
+      claim_failures: 0,
+      out_of_scope: [],
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    }
+    ensureLayout(this.interviewDir(record))
+    mkdirSync(sessionDir(storeRoot, id), { recursive: true })
+    writeRecord(storeRoot, record)
+    if (input.prompt.trim() !== '') {
+      appendTranscript(storeRoot, id, { type: 'user_message', text: input.prompt, by: { role: OPERATOR_ROLE } })
+    }
+    this.#log.info('authoring.created', { session: id, skill: input.skill, harness: input.harness })
+    this.#enqueue(id, { kind: 'first' })
+    return { ok: true, value: record }
+  }
+
+  /** §21.2: a round was submitted on the page. */
+  answered(id: string, round: number, path: string): HostResult<null> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (FINAL_STATUSES.has(record.status)) return { ok: false, code: 'session_closed' }
+    const shown = answeredBrief(round, path)
+    this.#enqueue(id, { kind: 'message', text: shown, shown, role: MAESTRO_ROLE })
+    return { ok: true, value: null }
+  }
+
+  /** The person's free text, as the next turn (§21.2). */
+  message(id: string, text: string): HostResult<null> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (FINAL_STATUSES.has(record.status)) return { ok: false, code: 'session_closed' }
+    this.#enqueue(id, { kind: 'message', text: operatorBrief(text), shown: text, role: OPERATOR_ROLE })
+    return { ok: true, value: null }
+  }
+
+  /** Cut the running turn and drop any queued one. The session is `interrupted`. */
+  async stop(id: string): Promise<HostResult<AuthoringRecord>> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (FINAL_STATUSES.has(record.status)) return { ok: false, code: 'session_closed' }
+    this.#epochs.set(id, (this.#epochs.get(id) ?? 0) + 1)
+    const live = this.#live.get(id)
+    if (live !== undefined) {
+      this.#cut.add(id)
+      await live.kill()
+    }
+    await this.#queues.get(id)?.catch(() => undefined)
+    const now = this.get(id) ?? record
+    if (FINAL_STATUSES.has(now.status)) return { ok: true, value: now }
+    const stopped = LIVE_STATUSES.has(now.status) ? this.#save({ ...now, status: 'interrupted', reason: 'stopped' }) : now
+    this.#log.info('authoring.stopped', { session: id })
+    return { ok: true, value: stopped }
+  }
+
+  /** Stop, and close the session for good. The record stays until purged. */
+  async discard(id: string): Promise<HostResult<AuthoringRecord>> {
+    const stopped = await this.stop(id)
+    if (!stopped.ok && stopped.code !== 'session_closed') return stopped
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (record.status === 'cancelled') return { ok: true, value: record }
+    this.#log.info('authoring.discarded', { session: id })
+    return { ok: true, value: this.#save({ ...record, status: 'cancelled' }) }
+  }
+
+  /** Pick up a stalled or interrupted session where its files stand. */
+  retry(id: string): HostResult<null> {
+    const record = this.get(id)
+    if (record === null) return { ok: false, code: 'unknown_session' }
+    if (record.status !== 'stalled' && record.status !== 'interrupted') return { ok: false, code: 'not_waiting' }
+    this.#save({ ...record, claim_failures: 0 })
+    this.#enqueue(id, record.vendor_session === null && record.status === 'stalled' ? { kind: 'first' } : { kind: 'resume' })
+    return { ok: true, value: null }
+  }
+
+  // -------------------------------------------------------------------------
+
+  #enqueue(id: string, turn: Turn): void {
+    const epoch = this.#epochs.get(id) ?? 0
+    const work = async (): Promise<void> => {
+      if ((this.#epochs.get(id) ?? 0) !== epoch) return
+      try {
+        await this.#turn(id, turn)
+      } catch (error) {
+        this.#log.error('authoring.turn_threw', {
+          session: id,
+          error: error instanceof Error ? error.name : 'unknown',
+        })
+        const record = this.get(id)
+        if (record !== null && !FINAL_STATUSES.has(record.status)) {
+          this.#save({ ...record, status: 'failed', reason: 'host_error' })
+        }
+      }
+    }
+    const previous = this.#queues.get(id) ?? Promise.resolve()
+    const next = previous.then(work, work)
+    this.#queues.set(id, next)
+    void next.finally(() => {
+      if (this.#queues.get(id) === next) this.#queues.delete(id)
+    })
+  }
+
+  async #turn(id: string, turn: Turn): Promise<void> {
+    const { repoDir, storeRoot } = this.#options
+    let record = this.get(id)
+    if (record === null || FINAL_STATUSES.has(record.status)) return
+
+    if (turn.kind === 'message') {
+      appendTranscript(storeRoot, id, { type: 'user_message', text: turn.shown, by: { role: turn.role } })
+    } else if (turn.kind === 'resume') {
+      appendTranscript(storeRoot, id, { type: 'user_message', text: resumeBrief(record), by: { role: MAESTRO_ROLE } })
+    }
+    record = this.#save({ ...record, status: 'working', reason: null, round: null })
+
+    const plansDir = this.plansDir()
+    const scopes = [plansDir, record.interview_dir]
+    const before = await this.#snapshot()
+    const ran = await this.#spawnTurn(record, turn, plansDir)
+    record = this.get(id) ?? record
+    if (FINAL_STATUSES.has(record.status)) return
+
+    if (this.#cut.delete(id)) {
+      this.#save({ ...record, status: 'interrupted', reason: 'stopped' })
+      return
+    }
+    if (ran.refused !== null) {
+      this.#log.warn('authoring.spawn_refused', { session: id, kind: ran.refused })
+      this.#save({ ...record, status: 'stalled', reason: `spawn_${ran.refused}` })
+      return
+    }
+
+    const after = before === null ? null : await this.#snapshot()
+    const out = before === null || after === null ? [] : outOfScope(before, after, scopes)
+    if (out.length > 0) this.#log.warn('authoring.out_of_scope', { session: id, files: out.length })
+    record = this.#save({ ...record, out_of_scope: out })
+
+    const context: ClaimContext = {
+      repoDir,
+      interviewDir: this.interviewDir(record),
+      plansDir: join(repoDir, ...plansDir.split('/')),
+    }
+    const block = ran.askedThroughTool ? null : parseStatusBlock(ran.lastText)
+    if (block === null) {
+      this.#failClaim(record, ran.askedThroughTool ? 'question_tool' : 'no_status_block', contractBrief(ran.askedThroughTool))
+      return
+    }
+    switch (block.status) {
+      case 'BLOCKED':
+        this.#save({ ...record, status: 'stalled', reason: block.reason, claim_failures: 0 })
+        return
+      case 'AWAITING_REVIEW':
+        this.#failClaim(record, 'review_unsupported', claimBrief(['AWAITING_REVIEW: this session has no plan under review']))
+        return
+      case 'AWAITING_ANSWERS': {
+        const check = checkRound(context, block.round)
+        if (!check.ok) {
+          this.#failClaim(record, check.failures.join('; '), claimBrief(check.failures))
+          return
+        }
+        this.#save({ ...record, status: 'awaiting_answers', round: block.round, claim_failures: 0 })
+        return
+      }
+      case 'DONE': {
+        const check = checkArtifacts(context, block.artifacts)
+        const missingWorkflow =
+          check.ok && record.skill === 'plan-feature' && !check.artifacts.some((path) => path.endsWith('.workflow.json'))
+        if (!check.ok || missingWorkflow) {
+          const failures = check.ok ? ['artifacts: a plan lists its .workflow.json too'] : check.failures
+          this.#failClaim(record, failures.join('; '), claimBrief(failures))
+          return
+        }
+        this.#save({ ...record, status: 'done', artifacts: [...check.artifacts], claim_failures: 0 })
+        this.#log.info('authoring.done', { session: id, artifacts: check.artifacts.length })
+        return
+      }
+    }
+  }
+
+  /** Answered once in the same session; the second failure in a row stops it (§21.2). */
+  #failClaim(record: AuthoringRecord, reason: string, brief: string): void {
+    const failures = record.claim_failures + 1
+    this.#log.warn('authoring.claim_failed', { session: record.id, failures })
+    if (failures > CLAIM_RETRIES) {
+      this.#save({ ...record, status: 'stalled', reason, claim_failures: failures })
+      return
+    }
+    this.#save({ ...record, claim_failures: failures })
+    this.#enqueue(record.id, { kind: 'message', text: brief, shown: brief, role: MAESTRO_ROLE })
+  }
+
+  async #spawnTurn(
+    record: AuthoringRecord,
+    turn: Turn,
+    plansDir: string,
+  ): Promise<{ readonly refused: string | null; readonly lastText: string; readonly askedThroughTool: boolean }> {
+    const { repoDir, storeRoot } = this.#options
+    const adapter = (this.#options.adapterFor ?? defaultAdapterFor)({
+      harness: record.harness,
+      permission: record.permission,
+      settingsDir: sessionDir(storeRoot, record.id),
+      writeScope: [join(repoDir, ...plansDir.split('/')), this.interviewDir(record)],
+    })
+    const context = { plansDir }
+    const textOf = (cold: boolean): string => {
+      if (cold) {
+        const brief = firstBrief(record, context, turn.kind !== 'first')
+        return turn.kind === 'message' ? `${brief}\n\n---\n\n${turn.text}` : brief
+      }
+      return turn.kind === 'message' ? turn.text : turn.kind === 'resume' ? resumeBrief(record) : firstBrief(record, context)
+    }
+
+    let resume = record.vendor_session
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { outcome } = await spawnWithFallbacks(
+        adapter,
+        {
+          nodeId: `authoring:${record.id}`,
+          cwd: repoDir,
+          prompt: textOf(resume === null),
+          model: record.model,
+          ...(record.effort === null ? {} : { effort: record.effort }),
+          env: { [AUTHORING_SESSION_ENV]: record.id },
+          ...(resume === null ? {} : { resumeSessionId: resume }),
+        },
+        fallbacksOf(repoDir),
+      )
+      if (!outcome.ok) {
+        // §15.4: the vendor forgot the conversation. A cold brief that points
+        // at the interview directory loses no decisions.
+        if (outcome.kind === 'stale_session' && resume !== null) {
+          resume = null
+          this.#save({ ...record, vendor_session: null })
+          continue
+        }
+        return { refused: outcome.kind, lastText: '', askedThroughTool: false }
+      }
+      return await this.#drain(record.id, outcome.session)
+    }
+    return { refused: 'stale_session', lastText: '', askedThroughTool: false }
+  }
+
+  async #drain(
+    id: string,
+    session: AgentSession,
+  ): Promise<{ readonly refused: null; readonly lastText: string; readonly askedThroughTool: boolean }> {
+    const { storeRoot } = this.#options
+    this.#live.set(id, session)
+    let lastText = ''
+    let lastAct: 'text' | 'question' | 'other' = 'other'
+    try {
+      for await (const event of session.events) {
+        if (event.type === 'session_started') {
+          const record = this.get(id)
+          if (record !== null && record.vendor_session !== event.sessionId) {
+            this.#save({ ...record, vendor_session: event.sessionId })
+          }
+          continue
+        }
+        if (event.type === 'assistant_text' && event.text.trim() !== '') {
+          lastText = event.text
+          lastAct = 'text'
+        } else if (event.type === 'tool_use') {
+          lastAct = QUESTION_TOOLS.has(event.name) ? 'question' : 'other'
+        }
+        appendTranscript(storeRoot, id, event)
+      }
+    } finally {
+      this.#live.delete(id)
+    }
+    return { refused: null, lastText, askedThroughTool: lastAct === 'question' }
+  }
+
+  async #snapshot(): Promise<Snapshot | null> {
+    return await (this.#options.snapshot ?? gitSnapshot)(this.#options.repoDir)
+  }
+
+  #insidePlans(path: string): boolean {
+    const { repoDir } = this.#options
+    try {
+      const real = realpathSync(resolve(repoDir, path))
+      const plans = realpathSync(join(repoDir, ...this.plansDir().split('/')))
+      return real.startsWith(plans + sep)
+    } catch {
+      return false
+    }
+  }
+
+  #save(record: AuthoringRecord): AuthoringRecord {
+    const saved = { ...record, updated_at: this.#now.toISOString() }
+    writeRecord(this.#options.storeRoot, saved)
+    return saved
+  }
+}

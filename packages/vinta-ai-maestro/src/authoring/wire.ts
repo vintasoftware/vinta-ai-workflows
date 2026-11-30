@@ -1,0 +1,120 @@
+/**
+ * The authoring wire (§21): the session record and the `ui`'s request and
+ * response shapes. Zod only, so the browser bundle can import it — the
+ * filesystem half is `record.ts`.
+ */
+import { z } from 'zod'
+
+import { AGENT_PERMISSIONS } from '../harness/permissions.ts'
+import { EFFORT_LEVELS, HARNESS_IDS } from '../types.ts'
+
+/** The variable the skills read as "maestro hosts you" (`interview-ui`'s Hosted section). */
+export const AUTHORING_SESSION_ENV = 'VINTA_AI_MAESTRO_AUTHORING_SESSION'
+
+export const AUTHORING_SKILLS = ['create-spec', 'plan-feature'] as const
+export type AuthoringSkill = (typeof AUTHORING_SKILLS)[number]
+
+export const AUTHORING_STATUSES = [
+  'starting',
+  'working',
+  'awaiting_answers',
+  'awaiting_review',
+  'interrupted',
+  'stalled',
+  'done',
+  'failed',
+  'cancelled',
+] as const
+export type AuthoringStatus = (typeof AUTHORING_STATUSES)[number]
+
+/** Statuses a turn is running in. Anything else has no live process. */
+export const LIVE_STATUSES: ReadonlySet<AuthoringStatus> = new Set(['starting', 'working'])
+
+/** Statuses that take no more turns. */
+export const FINAL_STATUSES: ReadonlySet<AuthoringStatus> = new Set(['done', 'failed', 'cancelled'])
+
+/**
+ * `<skill short name>-<yyyymmdd>-<6 hex>`. One path segment by construction,
+ * so it is safe as a directory name on every platform and in a URL.
+ */
+export const SESSION_ID = /^(spec|plan)-\d{8}-[0-9a-f]{6}$/
+
+export const AuthoringRecordSchema = z.strictObject({
+  version: z.literal(1),
+  id: z.string().regex(SESSION_ID),
+  skill: z.enum(AUTHORING_SKILLS),
+  harness: z.enum(HARNESS_IDS),
+  model: z.string().min(1),
+  effort: z.enum(EFFORT_LEVELS).nullable(),
+  permission: z.enum(AGENT_PERMISSIONS),
+  status: z.enum(AUTHORING_STATUSES),
+  /** The vendor's session id, once the first turn reported one. */
+  vendor_session: z.string().nullable(),
+  /** Repo-relative, forward slashes. */
+  interview_dir: z.string().min(1),
+  /** The person's feature text. Never logged (§11). */
+  prompt: z.string(),
+  inputs: z.strictObject({ spec: z.string().optional() }),
+  /** Repo-relative paths the last checked `DONE` listed. */
+  artifacts: z.array(z.string()),
+  /** The session this one was started from (a plan session's spec session). */
+  origin: z.string().nullable(),
+  /** The round an `AWAITING_ANSWERS` claim named, while it is open. */
+  round: z.number().int().positive().nullable(),
+  /**
+   * Why the session is `stalled`, `failed` or `blocked`: a fixed token, or the
+   * agent's one-line `BLOCKED` reason, or a claim failure by location. Never a
+   * file's contents.
+   */
+  reason: z.string().nullable(),
+  /** Claims that failed in a row. The second stops the session (§21.2). */
+  claim_failures: z.number().int().nonnegative(),
+  /** Files the last turn changed outside the write scope, repo-relative. */
+  out_of_scope: z.array(z.string()),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export type AuthoringRecord = z.infer<typeof AuthoringRecordSchema>
+
+
+/** Longest feature prompt the page accepts. A spec's worth of context, not a codebase. */
+export const MAX_PROMPT_CHARS = 20_000
+
+/** Longest operator message. */
+export const MAX_MESSAGE_CHARS = 8_000
+
+export const CreateSessionRequestSchema = z.strictObject({
+  skill: z.enum(AUTHORING_SKILLS),
+  harness: z.enum(HARNESS_IDS),
+  model: z.string().trim().min(1).max(200),
+  effort: z.enum(EFFORT_LEVELS).nullable().default(null),
+  prompt: z.string().max(MAX_PROMPT_CHARS),
+  spec: z.string().min(1).max(1000).optional(),
+  origin: z.string().regex(SESSION_ID).optional(),
+})
+export type CreateSessionRequest = z.input<typeof CreateSessionRequestSchema>
+
+export const MessageRequestSchema = z.strictObject({
+  text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
+})
+
+export const AuthoringIndexSchema = z.strictObject({
+  sessions: z.array(AuthoringRecordSchema),
+  /** Repo-relative. */
+  plansDir: z.string(),
+  /** Which skills the project has under `ai-tools/skills/`. */
+  skills: z.strictObject({ 'create-spec': z.boolean(), 'plan-feature': z.boolean() }),
+  /** The command a project without them runs. */
+  bootstrap: z.string(),
+  /** The `ui`'s `--permission`, which every session runs under. */
+  permission: z.enum(AGENT_PERMISSIONS),
+})
+export type AuthoringIndex = z.infer<typeof AuthoringIndexSchema>
+
+export const AuthoringDetailSchema = z.strictObject({
+  session: AuthoringRecordSchema,
+  transcript: z.array(z.unknown()),
+})
+export type AuthoringDetail = z.infer<typeof AuthoringDetailSchema>
+
+export const SessionResponseSchema = z.strictObject({ session: AuthoringRecordSchema })

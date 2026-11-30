@@ -39,6 +39,14 @@ import { readdir, rm } from 'node:fs/promises'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
+import {
+  listRecords,
+  LIVE_STATUSES,
+  readRecord,
+  removeSession,
+  sessionDir,
+  sessionExists,
+} from '../authoring/record.ts'
 import { openJournal, type Journal } from '../journal/journal.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { laneRootFor, runsRootFor, storeFor } from './paths.ts'
@@ -48,6 +56,8 @@ import { dropWipRefs, landedWipRefs } from './wip-refs.ts'
 
 export const PURGE_USAGE = `usage: vinta-ai-maestro purge [run-id] [--repo <dir>] [--yes] [--dry-run]
                              [--lanes] [--branches] [--force]
+       vinta-ai-maestro purge --authoring [session-id] [--repo <dir>] [--yes]
+                             [--dry-run] [--force]
 
   Deletes run state under .vinta-ai-maestro/runs/ — transcripts, raw streams, gate
   logs and the frozen workflow snapshot. With no run id, every run is purged
@@ -81,7 +91,13 @@ export const PURGE_USAGE = `usage: vinta-ai-maestro purge [run-id] [--repo <dir>
                  either may be the only copy of what that phase produced.
   --force        Also purge runs that could still be resumed, and their lanes,
                  without naming them. Purging a run ends it: it cannot be
-                 resumed afterwards. A running job is kept regardless.`
+                 resumed afterwards. A running job is kept regardless.
+  --authoring    Delete hosted authoring sessions instead of run state: each
+                 session's record and transcript under
+                 .vinta-ai-maestro/authoring/ (the feature prompt is in there).
+                 With no id, every session. A session recorded mid-turn is kept
+                 unless --force: a running ui may be working it. The interview
+                 directory and the spec or plan it wrote are left alone.`
 
 /** Nothing found, for the case where lanes were never asked about. */
 const EMPTY_REAPABLE: Reapable = {
@@ -120,6 +136,7 @@ export async function purgeCommand(
         lanes: { type: 'boolean' },
         branches: { type: 'boolean' },
         force: { type: 'boolean' },
+        authoring: { type: 'boolean' },
       },
       allowPositionals: true,
     })
@@ -130,6 +147,13 @@ export async function purgeCommand(
   if (parsed.positionals.length > 1) {
     io.err(PURGE_USAGE)
     return USAGE
+  }
+  if (parsed.values.authoring === true) {
+    if (parsed.values.lanes === true || parsed.values.branches === true) {
+      io.err(PURGE_USAGE)
+      return USAGE
+    }
+    return await purgeAuthoring(resolve(parsed.values.repo ?? process.cwd()), parsed.positionals[0], parsed.values, io)
   }
 
   const repoPath = resolve(parsed.values.repo ?? process.cwd())
@@ -376,4 +400,49 @@ async function everyRun(runsRoot: string): Promise<string[]> {
     .filter((entry) => entry.isDirectory())
     .map((entry) => resolve(runsRoot, entry.name))
     .sort()
+}
+
+/**
+ * `purge --authoring`: hosted sessions' records (§21.1). Separate from run
+ * state because nothing about a session belongs to a run, and because its
+ * record holds the person's feature prompt — which is reason enough to be
+ * able to delete it on its own.
+ */
+async function purgeAuthoring(
+  repoPath: string,
+  id: string | undefined,
+  values: { readonly yes?: boolean; readonly 'dry-run'?: boolean; readonly force?: boolean },
+  io: Io,
+): Promise<number> {
+  const store = storeFor(repoPath)
+  if (id !== undefined && !sessionExists(store, id)) {
+    io.err(`vinta-ai-maestro: no authoring session "${id}".`)
+    return FAILED
+  }
+  const found = id === undefined ? listRecords(store) : [readRecord(store, id)].filter((r) => r !== null)
+  const targets = found.filter((record) => {
+    if (values.force === true || !LIVE_STATUSES.has(record.status)) return true
+    io.err(`vinta-ai-maestro: keeping ${record.id} — recorded ${record.status}; a running ui may be working it (--force)`)
+    return false
+  })
+  if (targets.length === 0) {
+    io.out('vinta-ai-maestro: no authoring sessions to purge.')
+    return OK
+  }
+  io.out('vinta-ai-maestro purge — the following will be permanently deleted:')
+  for (const record of targets) io.out(`  ${relative(repoPath, sessionDir(store, record.id))} (${record.skill}, ${record.status})`)
+  io.out('')
+  io.out('Each holds the feature prompt and the session transcript. Deletion cannot be undone.')
+  if (values['dry-run'] === true) {
+    io.out('')
+    io.out('--dry-run: nothing was deleted.')
+    return OK
+  }
+  if (values.yes !== true && !(await io.confirm(`Delete ${targets.length} sessions?`))) {
+    io.err('vinta-ai-maestro: cancelled. Nothing was deleted.')
+    return FAILED
+  }
+  for (const record of targets) removeSession(store, record.id)
+  io.out(`vinta-ai-maestro: deleted ${targets.length} authoring session${targets.length === 1 ? '' : 's'}.`)
+  return OK
 }

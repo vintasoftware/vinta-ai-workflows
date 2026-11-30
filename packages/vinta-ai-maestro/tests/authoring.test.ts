@@ -1,0 +1,595 @@
+/**
+ * Hosted authoring (§21): the status block and its checks, the write scope,
+ * the session host turn by turn, its routes, and the two CLI refusals.
+ *
+ * The host is driven by a fake adapter whose turns are functions: each one may
+ * write files the way an agent would, then end with the text the host parses.
+ * That is the whole contract under test — maestro reads what the agent left
+ * on disk and what it claimed, and never writes either itself.
+ */
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Hono } from 'hono'
+import { afterAll, describe, expect, it } from 'vitest'
+
+import { checkArtifacts, checkRound, parseStatusBlock } from '../src/authoring/claims.ts'
+import { AuthoringHost, MAESTRO_ROLE, plansDirOf } from '../src/authoring/host.ts'
+import { AUTHORING_SESSION_ENV, readRecord, readTranscript, writeRecord } from '../src/authoring/record.ts'
+import { outOfScope } from '../src/authoring/scope.ts'
+import { interviewCommand } from '../src/cli/interview.ts'
+import { FAILED, OK, type Io } from '../src/cli/io.ts'
+import { purgeCommand } from '../src/cli/purge.ts'
+import { registerAuthoringRoutes } from '../src/daemon/authoring.ts'
+import type { AgentEvent, AgentSession, AgentTask, HarnessAdapter, SpawnOutcome } from '../src/harness/adapter.ts'
+import { scopeDenyRules } from '../src/harness/read-access.ts'
+import { InterviewRoundSchema, roundPath } from '../src/interview/index.ts'
+
+const temps: string[] = []
+const makeTemp = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), 'vinta-ai-maestro-authoring-'))
+  temps.push(dir)
+  return dir
+}
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true })
+})
+
+function round(n: number): unknown {
+  return InterviewRoundSchema.parse({
+    schema_version: 1,
+    round: n,
+    interview: { slug: 'order-tags', title: 'Order tags', skill: 'create-spec' },
+    intro: 'Round.',
+    groups: [
+      {
+        id: 'A',
+        title: 'Problem',
+        decisions: [
+          {
+            id: 'A1',
+            title: 'Who is the primary user?',
+            input: { type: 'single', options: [{ value: 'ops', label: 'Ops', recommended: true }] },
+          },
+        ],
+      },
+    ],
+  })
+}
+
+const answers = (n: number): Record<string, unknown> => ({
+  schema_version: 1,
+  round: n,
+  answers: [{ decision_id: 'A1', status: 'answered', values: ['ops'] }],
+})
+
+/** A project with the skills installed and a plans directory. */
+function project(): { readonly repo: string; readonly store: string } {
+  const repo = makeTemp()
+  for (const skill of ['create-spec', 'plan-feature']) {
+    mkdirSync(join(repo, 'ai-tools', 'skills', skill), { recursive: true })
+    writeFileSync(join(repo, 'ai-tools', 'skills', skill, 'SKILL.md'), `---\nname: ${skill}\n---\n`)
+  }
+  mkdirSync(join(repo, 'ai-plans'))
+  return { repo, store: join(repo, '.vinta-ai-maestro') }
+}
+
+interface TurnPlan {
+  /** Runs while the turn is live: write files here, as the agent would. */
+  readonly act?: (task: AgentTask) => void
+  readonly text?: string
+  readonly events?: readonly AgentEvent[]
+  /** Blocks until the session is killed. */
+  readonly hang?: boolean
+  readonly refuse?: 'stale_session' | 'quota' | 'unauthenticated'
+}
+
+/** An adapter whose turns are scripted functions. Records every task it was given. */
+function scripted(turns: readonly TurnPlan[]): { readonly adapter: HarnessAdapter; readonly tasks: AgentTask[] } {
+  const tasks: AgentTask[] = []
+  let index = 0
+  const adapter: HarnessAdapter = {
+    id: 'claude-code',
+    capabilities: {
+      inject: false,
+      interrupt: true,
+      resume: true,
+      pty: false,
+      permissionControl: true,
+      autoCompact: true,
+      backgroundWork: false,
+    },
+    preflight: async () => ({ installed: true, authenticated: true }),
+    spawn: async (task): Promise<SpawnOutcome> => {
+      tasks.push(task)
+      const plan = turns[index] ?? { text: 'nothing scripted' }
+      index += 1
+      if (plan.refuse !== undefined) return { ok: false, kind: plan.refuse, message: 'refused' }
+      let killed: () => void = () => {}
+      const dead = new Promise<void>((resolve) => {
+        killed = resolve
+      })
+      async function* events(): AsyncGenerator<AgentEvent> {
+        yield { type: 'session_started', sessionId: 'vendor-1' }
+        if (plan.hang === true) {
+          await dead
+          yield { type: 'session_ended', result: 'interrupted' }
+          return
+        }
+        plan.act?.(task)
+        for (const event of plan.events ?? []) yield event
+        if (plan.text !== undefined) yield { type: 'assistant_text', text: plan.text }
+        yield { type: 'session_ended', result: 'ok' }
+      }
+      const session: AgentSession = {
+        id: 'vendor-1',
+        events: events(),
+        send: async () => {},
+        interrupt: async () => {},
+        kill: async () => killed(),
+      }
+      return { ok: true, session }
+    },
+  }
+  return { adapter, tasks }
+}
+
+function host(repo: string, store: string, adapter: HarnessAdapter, snapshot?: () => Promise<Map<string, string> | null>) {
+  return new AuthoringHost({
+    repoDir: repo,
+    storeRoot: store,
+    permission: 'auto',
+    adapterFor: () => adapter,
+    snapshot: snapshot ?? (async () => null),
+  })
+}
+
+const writeRound = (repo: string, id: string, n: number, body: unknown = round(n)): void => {
+  const dir = join(repo, '.vinta-ai-workflows', 'interviews', id)
+  mkdirSync(join(dir, 'rounds'), { recursive: true })
+  writeFileSync(roundPath(dir, n), JSON.stringify(body))
+}
+
+const create = (h: AuthoringHost, prompt = 'Tag orders so ops can filter them.') => {
+  const made = h.create({ skill: 'create-spec', harness: 'claude-code', model: 'opus', effort: 'high', prompt })
+  if (!made.ok) throw new Error(made.code)
+  return made.value
+}
+
+describe('parseStatusBlock', () => {
+  it('reads each status, fenced or not, and takes the last block', () => {
+    expect(parseStatusBlock('Wrote it.\n\nstatus: AWAITING_ANSWERS\nround: 03')).toEqual({
+      status: 'AWAITING_ANSWERS',
+      round: 3,
+    })
+    expect(
+      parseStatusBlock('The contract says `status: DONE`.\n```\nstatus: DONE\nartifacts:\n  - ai-plans/x.md\n  - `ai-plans/y.md`\n```'),
+    ).toEqual({ status: 'DONE', artifacts: ['ai-plans/x.md', 'ai-plans/y.md'] })
+    expect(parseStatusBlock('status: BLOCKED\nreason: the spec is gone')).toEqual({
+      status: 'BLOCKED',
+      reason: 'the spec is gone',
+    })
+    expect(parseStatusBlock('status: AWAITING_REVIEW')).toEqual({ status: 'AWAITING_REVIEW' })
+    expect(parseStatusBlock('status: AWAITING_ANSWERS\nround: 01\n\nlater\nstatus: DONE\nartifacts:\n - a.md')).toEqual({
+      status: 'DONE',
+      artifacts: ['a.md'],
+    })
+  })
+
+  it('refuses a block that is missing what its status needs', () => {
+    expect(parseStatusBlock('no block here')).toBeNull()
+    expect(parseStatusBlock('status: AWAITING_ANSWERS')).toBeNull()
+    expect(parseStatusBlock('status: AWAITING_ANSWERS\nround: zero')).toBeNull()
+    expect(parseStatusBlock('status: DONE')).toBeNull()
+    expect(parseStatusBlock('status: DONE\nartifacts:')).toBeNull()
+    expect(parseStatusBlock('status: BLOCKED')).toBeNull()
+    expect(parseStatusBlock('status: FINISHED')).toBeNull()
+  })
+})
+
+describe('claims', () => {
+  it('holds a round only when it parses and is unanswered, reporting by location', () => {
+    const { repo } = project()
+    const dir = join(repo, 'iv')
+    const context = { repoDir: repo, interviewDir: dir, plansDir: join(repo, 'ai-plans') }
+    expect(checkRound(context, 1)).toEqual({ ok: false, failures: ['round-01.json: missing'] })
+    mkdirSync(join(dir, 'rounds'), { recursive: true })
+    writeFileSync(roundPath(dir, 1), '{')
+    expect(checkRound(context, 1)).toEqual({ ok: false, failures: ['round-01.json: not valid JSON'] })
+    writeFileSync(roundPath(dir, 1), JSON.stringify({ schema_version: 1, round: 1 }))
+    const invalid = checkRound(context, 1)
+    expect(invalid.ok).toBe(false)
+    if (!invalid.ok) expect(invalid.failures.every((line) => line.startsWith('round-01.json: /'))).toBe(true)
+    writeFileSync(roundPath(dir, 1), JSON.stringify(round(1)))
+    expect(checkRound(context, 1).ok).toBe(true)
+    mkdirSync(join(dir, 'answers'))
+    writeFileSync(join(dir, 'answers', 'round-01.json'), JSON.stringify(answers(1)))
+    expect(checkRound(context, 1)).toEqual({ ok: false, failures: ['round-01.json: already answered'] })
+  })
+
+  it('holds artifacts only inside the plans directory, symlinks followed, workflows validated', () => {
+    const { repo } = project()
+    const context = { repoDir: repo, interviewDir: join(repo, 'iv'), plansDir: join(repo, 'ai-plans') }
+    writeFileSync(join(repo, 'ai-plans', 'spec.md'), '# spec')
+    writeFileSync(join(repo, 'README.md'), 'readme')
+    symlinkSync(join(repo, 'README.md'), join(repo, 'ai-plans', 'escape.md'))
+    writeFileSync(join(repo, 'ai-plans', 'bad.workflow.json'), JSON.stringify({ id: 'x' }))
+
+    expect(checkArtifacts(context, ['ai-plans/spec.md'])).toEqual({ ok: true, artifacts: ['ai-plans/spec.md'] })
+    expect(checkArtifacts(context, [join(repo, 'ai-plans', 'spec.md')])).toEqual({
+      ok: true,
+      artifacts: ['ai-plans/spec.md'],
+    })
+    const checked = checkArtifacts(context, ['ai-plans/missing.md', 'README.md', 'ai-plans/escape.md', 'ai-plans/bad.workflow.json'])
+    expect(checked.ok).toBe(false)
+    if (!checked.ok) {
+      expect(checked.failures[0]).toBe('ai-plans/missing.md: missing')
+      expect(checked.failures[1]).toBe('README.md: outside the plans directory')
+      expect(checked.failures[2]).toBe('ai-plans/escape.md: outside the plans directory')
+      expect(checked.failures[3]).toMatch(/^ai-plans\/bad\.workflow\.json: validate: \d+ issues?/)
+      // Locations only: no file's text reaches the agent's correction or a log.
+      expect(checked.failures.join('\n')).not.toContain('readme')
+    }
+  })
+})
+
+describe('write scope', () => {
+  it('denies every sibling along each corridor and nothing inside a writable directory', () => {
+    const tree: Record<string, string[]> = {
+      '/r': ['src', 'ai-plans', '.vinta-ai-workflows', 'README.md'],
+      '/r/.vinta-ai-workflows': ['interviews', 'worktrees'],
+      '/r/.vinta-ai-workflows/interviews': ['spec-1', 'other'],
+    }
+    const rules = scopeDenyRules('/r', ['/r/ai-plans', '/r/.vinta-ai-workflows/interviews/spec-1'], (dir) => tree[dir] ?? [])
+    expect(rules).toContain('Edit(//r/src/**)')
+    expect(rules).toContain('Write(//r/README.md)')
+    expect(rules).toContain('Write(//r/.vinta-ai-workflows/worktrees/**)')
+    expect(rules).toContain('Write(//r/.vinta-ai-workflows/interviews/other/**)')
+    expect(rules.some((rule) => rule.includes('ai-plans'))).toBe(false)
+    expect(rules.some((rule) => rule.includes('spec-1'))).toBe(false)
+    expect(rules.some((rule) => /\(\/\/r\/\.vinta-ai-workflows(\/\*\*)?\)$/.test(rule))).toBe(false)
+  })
+
+  it('lists paths whose state moved outside the scopes', () => {
+    const before = new Map([
+      ['src/a.ts', ' M:10:1'],
+      ['ai-plans/x.md', '??:1:1'],
+    ])
+    const after = new Map([
+      ['src/a.ts', ' M:12:2'],
+      ['ai-plans/x.md', '??:2:2'],
+      ['src/b.ts', '??:1:1'],
+    ])
+    expect(outOfScope(before, after, ['ai-plans', '.vinta-ai-workflows/interviews/s'])).toEqual(['src/a.ts', 'src/b.ts'])
+    expect(outOfScope(after, new Map(), ['ai-plans'])).toEqual(['src/a.ts', 'src/b.ts'])
+  })
+})
+
+describe('AuthoringHost', () => {
+  it('refuses a project without the skill rather than improvising it', () => {
+    const repo = makeTemp()
+    const { adapter } = scripted([])
+    const made = host(repo, join(repo, '.vinta-ai-maestro'), adapter).create({
+      skill: 'create-spec',
+      harness: 'claude-code',
+      model: 'opus',
+      effort: null,
+      prompt: 'x',
+    })
+    expect(made).toEqual({ ok: false, code: 'skill_missing' })
+  })
+
+  it('runs the interview turn by turn: round, answers, artifact', async () => {
+    const { repo, store } = project()
+    let id = ''
+    const { adapter, tasks } = scripted([
+      { act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1), text: 'Round one is up.\n\nstatus: AWAITING_ANSWERS\nround: 01' },
+      {
+        act: () => writeFileSync(join(repo, 'ai-plans', 'tags-spec.md'), '# Tags'),
+        text: 'status: DONE\nartifacts:\n  - ai-plans/tags-spec.md',
+      },
+    ])
+    const h = host(repo, store, adapter)
+    id = create(h).id
+    await h.idle()
+
+    let record = readRecord(store, id)
+    expect(record?.status).toBe('awaiting_answers')
+    expect(record?.round).toBe(1)
+    expect(record?.vendor_session).toBe('vendor-1')
+    const first = tasks[0] as AgentTask
+    expect(first.prompt).toContain('ai-tools/skills/create-spec/SKILL.md')
+    expect(first.prompt).toContain(`.vinta-ai-workflows/interviews/${id}`)
+    expect(first.prompt).toContain('Tag orders so ops can filter them.')
+    expect(first.env?.[AUTHORING_SESSION_ENV]).toBe(id)
+    expect(first.cwd).toBe(repo)
+    expect(first.effort).toBe('high')
+    expect(first.resumeSessionId).toBeUndefined()
+
+    expect(h.answered(id, 1, `.vinta-ai-workflows/interviews/${id}/answers/round-01.json`).ok).toBe(true)
+    await h.idle()
+    record = readRecord(store, id)
+    expect(record?.status).toBe('done')
+    expect(record?.artifacts).toEqual(['ai-plans/tags-spec.md'])
+    const second = tasks[1] as AgentTask
+    expect(second.resumeSessionId).toBe('vendor-1')
+    expect(second.prompt).toBe(`Round 01 is answered: \`.vinta-ai-workflows/interviews/${id}/answers/round-01.json\``)
+
+    const transcript = readTranscript(store, id) as { type: string; text?: string; by?: { role: string } }[]
+    expect(transcript[0]).toEqual({ type: 'user_message', text: 'Tag orders so ops can filter them.', by: { role: 'operator' } })
+    expect(transcript.some((entry) => entry.by?.role === MAESTRO_ROLE)).toBe(true)
+    expect(h.message(id, 'more')).toEqual({ ok: false, code: 'session_closed' })
+  })
+
+  it('answers a claim that does not hold once, then stalls on the second', async () => {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([
+      { text: 'status: AWAITING_ANSWERS\nround: 01' },
+      { text: 'status: AWAITING_ANSWERS\nround: 01' },
+    ])
+    const h = host(repo, store, adapter)
+    const { id } = create(h)
+    await h.idle()
+    expect(tasks).toHaveLength(2)
+    expect((tasks[1] as AgentTask).prompt).toContain('round-01.json: missing')
+    const record = readRecord(store, id)
+    expect(record?.status).toBe('stalled')
+    expect(record?.reason).toBe('round-01.json: missing')
+
+    // Retry starts over the count and resumes where the files stand.
+    expect(h.retry(id).ok).toBe(true)
+    await h.idle()
+    expect((tasks[2] as AgentTask).prompt).toContain('Your last turn was cut off')
+  })
+
+  it('holds a turn that ends with no block, or on a question tool, to the contract', async () => {
+    const { repo, store } = project()
+    let id = ''
+    const { adapter, tasks } = scripted([
+      { text: 'Which database should I use?' },
+      {
+        events: [
+          { type: 'assistant_text', text: 'Asking.' },
+          { type: 'tool_use', name: 'AskUserQuestion', input: {}, id: 't1' },
+        ],
+      },
+      { act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1), text: 'status: AWAITING_ANSWERS\nround: 1' },
+    ])
+    const h = host(repo, store, adapter)
+    id = create(h).id
+    await h.idle()
+    expect((tasks[1] as AgentTask).prompt).toContain('without a status block')
+    expect(readRecord(store, id)?.status).toBe('stalled')
+    expect(readRecord(store, id)?.reason).toBe('question_tool')
+  })
+
+  it('takes a BLOCKED reason to the page and stops', async () => {
+    const { repo, store } = project()
+    const { adapter } = scripted([{ text: 'status: BLOCKED\nreason: the repository has no tests to describe' }])
+    const h = host(repo, store, adapter)
+    const { id } = create(h)
+    await h.idle()
+    expect(readRecord(store, id)).toMatchObject({ status: 'stalled', reason: 'the repository has no tests to describe' })
+  })
+
+  it('briefs cold when the vendor forgot the session', async () => {
+    const { repo, store } = project()
+    let id = ''
+    const { adapter, tasks } = scripted([
+      { act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1), text: 'status: AWAITING_ANSWERS\nround: 01' },
+      { refuse: 'stale_session' },
+      { act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 2), text: 'status: AWAITING_ANSWERS\nround: 02' },
+    ])
+    const h = host(repo, store, adapter)
+    id = create(h).id
+    await h.idle()
+    h.answered(id, 1, 'x/answers/round-01.json')
+    await h.idle()
+    const cold = tasks[2] as AgentTask
+    expect(cold.resumeSessionId).toBeUndefined()
+    expect(cold.prompt).toContain('conversation was lost')
+    expect(cold.prompt).toContain('Round 01 is answered')
+    expect(readRecord(store, id)?.round).toBe(2)
+  })
+
+  it('stalls on a spawn refusal, naming its kind', async () => {
+    const { repo, store } = project()
+    const { adapter } = scripted([{ refuse: 'unauthenticated' }])
+    const h = host(repo, store, adapter)
+    const { id } = create(h)
+    await h.idle()
+    expect(readRecord(store, id)).toMatchObject({ status: 'stalled', reason: 'spawn_unauthenticated' })
+  })
+
+  it('cuts a running turn on Stop, drops queued turns, and closes on Discard', async () => {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([{ hang: true }, { text: 'should never run' }])
+    const h = host(repo, store, adapter)
+    const { id } = create(h)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    h.message(id, 'queued behind the hung turn')
+    const stopped = await h.stop(id)
+    expect(stopped.ok && stopped.value.status).toBe('interrupted')
+    await h.idle()
+    expect(tasks).toHaveLength(1)
+    const discarded = await h.discard(id)
+    expect(discarded.ok && discarded.value.status).toBe('cancelled')
+    expect(h.retry(id)).toEqual({ ok: false, code: 'not_waiting' })
+  })
+
+  it('marks a session left mid-turn by a gone ui as interrupted', () => {
+    const { repo, store } = project()
+    const { adapter } = scripted([])
+    const h = host(repo, store, adapter)
+    const record = { ...readyRecord(), status: 'working' as const }
+    writeRecord(store, record)
+    h.recover()
+    expect(readRecord(store, record.id)).toMatchObject({ status: 'interrupted', reason: 'ui_restarted' })
+  })
+
+  it('lists files a turn changed outside its scope, by path', async () => {
+    const { repo, store } = project()
+    let id = ''
+    let call = 0
+    const snapshots = [new Map([['src/a.ts', ' M:1:1']]), new Map([['src/a.ts', ' M:2:2']])]
+    const { adapter } = scripted([{ act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1), text: 'status: AWAITING_ANSWERS\nround: 1' }])
+    const h = host(repo, store, adapter, async () => snapshots[call++] ?? null)
+    id = create(h).id
+    await h.idle()
+    expect(readRecord(store, id)?.out_of_scope).toEqual(['src/a.ts'])
+  })
+
+  it('reads the plans directory from project.ai_plans_dir, and refuses one outside the repo', () => {
+    const { repo } = project()
+    expect(plansDirOf(repo)).toBe('ai-plans')
+    writeFileSync(join(repo, '.vinta-ai-workflows.yaml'), 'project:\n  ai_plans_dir: docs/plans\n')
+    expect(plansDirOf(repo)).toBe('docs/plans')
+    writeFileSync(join(repo, '.vinta-ai-workflows.yaml'), 'project:\n  ai_plans_dir: ../elsewhere\n')
+    expect(plansDirOf(repo)).toBe('ai-plans')
+  })
+})
+
+function readyRecord() {
+  return {
+    version: 1 as const,
+    id: 'spec-20261129-abcdef',
+    skill: 'create-spec' as const,
+    harness: 'claude-code' as const,
+    model: 'opus',
+    effort: null,
+    permission: 'auto' as const,
+    status: 'awaiting_answers' as const,
+    vendor_session: 'vendor-1',
+    interview_dir: '.vinta-ai-workflows/interviews/spec-20261129-abcdef',
+    prompt: 'p',
+    inputs: {},
+    artifacts: [],
+    origin: null,
+    round: 1,
+    reason: null,
+    claim_failures: 0,
+    out_of_scope: [],
+    created_at: '2026-11-29T00:00:00.000Z',
+    updated_at: '2026-11-29T00:00:00.000Z',
+  }
+}
+
+describe('routes', () => {
+  function app(operator = true) {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([
+      {
+        act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1),
+        text: 'status: AWAITING_ANSWERS\nround: 01',
+      },
+      { act: () => writeFileSync(join(repo, 'ai-plans', 's.md'), '# S'), text: 'status: DONE\nartifacts:\n  - ai-plans/s.md' },
+    ])
+    const h = host(repo, store, adapter)
+    const api = new Hono()
+    registerAuthoringRoutes(api, { repoDir: repo, host: h, token: 'tok', isOperator: () => operator })
+    const call = async (method: string, path: string, body?: unknown) =>
+      await api.request(path, {
+        method,
+        headers: { authorization: 'Bearer tok', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+    return { repo, store, h, tasks, call }
+  }
+
+  it('starts a session, serves its interview, and resumes it on answers', async () => {
+    const { h, call, store } = app()
+    const index = await (await call('GET', '/api/authoring')).json()
+    expect(index).toMatchObject({ sessions: [], plansDir: 'ai-plans', skills: { 'create-spec': true }, permission: 'auto' })
+
+    expect((await call('POST', '/api/authoring', { skill: 'create-spec' })).status).toBe(400)
+    const created = await call('POST', '/api/authoring', {
+      skill: 'create-spec',
+      harness: 'claude-code',
+      model: 'opus',
+      prompt: 'Tags.',
+    })
+    expect(created.status).toBe(201)
+    const { session } = (await created.json()) as { session: { id: string } }
+    await h.idle()
+
+    const state = (await (await call('GET', `/api/authoring/${session.id}/interview/state`)).json()) as {
+      rounds: { round: number; answered: boolean }[]
+    }
+    expect(state.rounds).toEqual([expect.objectContaining({ round: 1, answered: false })])
+
+    const posted = await call('POST', `/api/authoring/${session.id}/interview/answers/1`, answers(1))
+    expect(posted.status).toBe(200)
+    await h.idle()
+    expect(readRecord(store, session.id)?.status).toBe('done')
+
+    const detail = (await (await call('GET', `/api/authoring/${session.id}`)).json()) as {
+      session: { artifacts: string[] }
+      transcript: unknown[]
+    }
+    expect(detail.session.artifacts).toEqual(['ai-plans/s.md'])
+    expect(detail.transcript.length).toBeGreaterThan(0)
+    const artifact = await call('GET', `/api/authoring/${session.id}/artifact?path=ai-plans%2Fs.md`)
+    expect(await artifact.text()).toBe('# S')
+    expect((await call('GET', `/api/authoring/${session.id}/artifact?path=README.md`)).status).toBe(404)
+    expect((await call('POST', `/api/authoring/${session.id}/interview/answers/1`, answers(1))).status).toBe(409)
+    expect((await call('POST', `/api/authoring/${session.id}/messages`, { text: 'hi' })).status).toBe(409)
+  })
+
+  it('keeps the coordinator out, and a wrong token out of the interview', async () => {
+    const coordinator = app(false)
+    expect((await coordinator.call('GET', '/api/authoring')).status).toBe(403)
+
+    const { h, call } = app()
+    const created = await call('POST', '/api/authoring', { skill: 'create-spec', harness: 'codex', model: 'gpt', prompt: '' })
+    const { session } = (await created.json()) as { session: { id: string } }
+    await h.idle()
+    const api = new Hono()
+    registerAuthoringRoutes(api, { repoDir: '/nowhere', host: h, token: 'tok', isOperator: () => true })
+    const refused = await api.request(`/api/authoring/${session.id}/interview/state`, {
+      headers: { authorization: 'Bearer wrong' },
+    })
+    expect(refused.status).toBe(401)
+    expect((await call('GET', '/api/authoring/spec-20261129-000000')).status).toBe(404)
+  })
+})
+
+function recorder(): { readonly io: Io; readonly out: string[]; readonly err: string[] } {
+  const out: string[] = []
+  const err: string[] = []
+  return {
+    io: { out: (line) => out.push(line), err: (line) => err.push(line), confirm: async () => true } as Io,
+    out,
+    err,
+  }
+}
+
+describe('CLI', () => {
+  it('refuses interview start inside a hosted session', async () => {
+    const { io, err } = recorder()
+    const code = await interviewCommand(['start', '--dir', makeTemp(), '--no-open'], io, {
+      env: { [AUTHORING_SESSION_ENV]: 'spec-20261129-abcdef' },
+    })
+    expect(code).toBe(FAILED)
+    expect(err.join('\n')).toContain('hosted_session')
+  })
+
+  it('purges authoring records, keeping one mid-turn unless forced', async () => {
+    const { repo, store } = project()
+    writeRecord(store, readyRecord())
+    writeRecord(store, { ...readyRecord(), id: 'plan-20261129-123456', status: 'working' })
+
+    const dry = recorder()
+    expect(await purgeCommand(['--authoring', '--repo', repo, '--dry-run'], dry.io)).toBe(OK)
+    expect(dry.err.join('\n')).toContain('keeping plan-20261129-123456')
+    expect(readRecord(store, 'spec-20261129-abcdef')).not.toBeNull()
+
+    const run = recorder()
+    expect(await purgeCommand(['--authoring', '--repo', repo, '--yes'], run.io)).toBe(OK)
+    expect(readRecord(store, 'spec-20261129-abcdef')).toBeNull()
+    expect(readRecord(store, 'plan-20261129-123456')).not.toBeNull()
+
+    expect(await purgeCommand(['--authoring', 'plan-20261129-123456', '--repo', repo, '--yes', '--force'], recorder().io)).toBe(OK)
+    expect(readRecord(store, 'plan-20261129-123456')).toBeNull()
+    expect(await purgeCommand(['--authoring', 'plan-20261129-123456', '--repo', repo], recorder().io)).toBe(FAILED)
+  })
+})
