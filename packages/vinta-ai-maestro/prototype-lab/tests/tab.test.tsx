@@ -173,6 +173,66 @@ describe('the Maestro tab (§22.4)', () => {
     ])
   })
 
+  it('leaves exactly one space after a picked mention, whatever is typed next', async () => {
+    const api = fakeApi()
+    const { container } = mount(api, double().client)
+    const box = screen.getByLabelText('Message to the agent') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: '@rev', selectionStart: 4 } })
+    expect(container.querySelectorAll('[data-field="mentions"] [role="option"]')).toHaveLength(1)
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('@review ')
+
+    // The space the person types out of habit is the one already there.
+    fireEvent.change(box, { target: { value: '@review  ', selectionStart: 9 } })
+    expect(box.value).toBe('@review ')
+    fireEvent.change(box, { target: { value: '@review w', selectionStart: 9 } })
+    expect(box.value).toBe('@review w')
+    // Only the first keystroke: a second space after that is the person's.
+    fireEvent.change(box, { target: { value: '@review w ', selectionStart: 10 } })
+    expect(box.value).toBe('@review w ')
+  })
+
+  it('drops the leading space of text pasted straight after a picked mention', () => {
+    const api = fakeApi()
+    mount(api, double().client)
+    const box = screen.getByLabelText('Message to the agent') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: '@rev', selectionStart: 4 } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    fireEvent.change(box, { target: { value: '@review  wraps', selectionStart: 14 } })
+    expect(box.value).toBe('@review wraps')
+  })
+
+  it('reuses the space that already follows a mention picked mid-sentence', () => {
+    const api = fakeApi()
+    mount(api, double().client)
+    const box = screen.getByLabelText('Message to the agent') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'See @rev wraps', selectionStart: 8 } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('See @review wraps')
+  })
+
+  it('renders a prototype: link inside bold as a link', async () => {
+    const api = fakeApi()
+    const reply =
+      '**[Delete button](prototype:?screen=list&component=delete-todo&viewport=mobile):** now asks before it deletes.'
+    const { container } = mount(api, double({ ...baseView, chat: [agent('m-1', reply)] }).client)
+    const link = await waitFor(() => {
+      const found = container.querySelector('[data-from="agent"] a')
+      if (found === null) throw new Error('no link yet')
+      return found as HTMLAnchorElement
+    })
+    expect(link.textContent).toBe('Delete button')
+    expect(link.getAttribute('href')).toBe('prototype:?screen=list&component=delete-todo&viewport=mobile')
+    const text = container.querySelector('[data-from="agent"]')?.textContent ?? ''
+    expect(text).not.toContain('**')
+    expect(text).not.toContain('](prototype:')
+    expect(container.querySelector('[data-from="agent"] strong')?.textContent).toBe(':')
+
+    fireEvent.click(link)
+    expect(api.pickComponent).toHaveBeenCalledWith('delete-todo')
+    expect(api.setViewport).toHaveBeenCalledWith('mobile')
+  })
+
   it('keeps the viewer’s single-key shortcuts out of the box', () => {
     const api = fakeApi()
     const onKey = vi.fn()
