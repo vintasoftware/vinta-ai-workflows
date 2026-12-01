@@ -129,6 +129,7 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
       skills: { 'create-spec': has('create-spec'), 'plan-feature': has('plan-feature'), 'build-prototype': host.hasPrototypeSkill() },
       bootstrap: BOOTSTRAP_COMMAND,
       permission: host.permission,
+      prototyping: { missing: host.prototypeSetup(), prototypesDir: host.prototypesDir() },
     } satisfies AuthoringIndex)
   })
 

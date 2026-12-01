@@ -16,11 +16,11 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { type ChatEntry, ChatEntrySchema, TAB_PACKAGE } from './prototype-wire.ts'
 import { sessionDir } from './record.ts'
+import type { PROTOTYPE_SETUP_REFUSALS } from './wire.ts'
 
 export const PROTOTYPE_SKILL = 'build-prototype'
 
@@ -42,7 +42,7 @@ export const BUILD_LOG = 'prototype-build.log'
 
 const SCREEN_FILE = /\.(tsx|jsx|ts|js)$/
 
-export type SetupRefusal = 'prototype_lab_missing' | 'skill_missing' | 'prototype_tab_missing'
+export type SetupRefusal = (typeof PROTOTYPE_SETUP_REFUSALS)[number]
 
 /** The skill file, repo-relative with forward slashes, or null when none of §22.2's places has it. */
 export function prototypeSkillFile(repoDir: string): string | null {
@@ -85,14 +85,28 @@ export function prototypesDirOf(repoDir: string): string {
   return (declared === null ? null : insideRepo(repoDir, declared)) ?? DEFAULT_PROTOTYPES_DIR
 }
 
-/** The installed prototype-lab's version, or null when it does not resolve from the project. */
+/**
+ * The installed prototype-lab's version, or null when the project has none.
+ *
+ * Looked up in `node_modules` from the project up, the way the project's own
+ * `npx prototype-lab` finds it, and never through Node's resolver: that also
+ * reads `NODE_PATH`, which `pnpm exec` and `pnpm dlx` point at their own store,
+ * and would find a copy that is maestro's rather than the project's.
+ */
 export function prototypeLabVersion(repoDir: string): string | null {
-  try {
-    const require = createRequire(join(repoDir, 'package.json'))
-    const manifest = JSON.parse(readFileSync(require.resolve('vinta-prototype-lab/package.json'), 'utf8')) as { version?: unknown }
-    return typeof manifest.version === 'string' ? manifest.version : null
-  } catch {
-    return null
+  let dir = resolve(repoDir)
+  while (true) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'node_modules', 'vinta-prototype-lab', 'package.json'), 'utf8')) as {
+        version?: unknown
+      }
+      return typeof manifest.version === 'string' ? manifest.version : null
+    } catch {
+      // Not here: the folder above, as Node's own lookup would.
+    }
+    const parent = dirname(dir)
+    if (parent === dir) return null
+    dir = parent
   }
 }
 

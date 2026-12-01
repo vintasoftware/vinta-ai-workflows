@@ -86,6 +86,7 @@ import {
   checkSetup,
   newEntryId,
   type PrototypeBuilder,
+  type SetupRefusal,
   prototypesDirOf,
   prototypeSkillFile,
   readChat,
@@ -303,6 +304,11 @@ export class AuthoringHost {
   /** Whether the project has prototype-lab's skill in one of §22.2's places. */
   hasPrototypeSkill(): boolean {
     return prototypeSkillFile(this.#options.repoDir) !== null
+  }
+
+  /** The first piece of §22.6's setup the project lacks, or null. */
+  prototypeSetup(): SetupRefusal | null {
+    return checkSetup(this.#options.repoDir)
   }
 
   /** Waits for every queued turn. For tests and for a clean shutdown. */

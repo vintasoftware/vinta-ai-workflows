@@ -82,6 +82,25 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `build-prototype` skill, and the Maestro tab in the project's tabs module.
   The routes and the session exist now; the tab and the page's buttons are
   coming next.
+- **Build prototype, and a Maestro tab to talk to the agent from the
+  prototype.** A finished spec offers **Build prototype** next to **Generate
+  plan** in a project set up for it. If the project has prototype-lab but is
+  missing the skill or the tab, the page says what to install. A prototype
+  session's page has **Open prototype**, **Start prototype server** (after a
+  `ui` restart) and **Approve prototype**, and shows the conversation with
+  the references each message carried. The new package
+  `vinta-ai-maestro-prototype-lab` is the tab itself. Add it to the
+  project's prototype-lab tabs module as
+  `definePanelTabs([...maestroTabs(import.meta.env)])`, and it shows the
+  conversation in the viewer's side panel.
+  - Each message carries what is on stage (screen, picked component with its
+    source `file:line`, picked comment, frame size); **Add** keeps those
+    references while you pick more, and `@` points at screens, anchors and
+    comments.
+  - The agent's `prototype:` links move the viewer, and a link to something
+    the prototype lacks is struck through.
+  - The tab needs React 19 and vinta-prototype-lab 0.6.0 or later, and has no
+    runtime dependencies of its own.
 
 ## [0.10.0] — 2026-11-26
 
