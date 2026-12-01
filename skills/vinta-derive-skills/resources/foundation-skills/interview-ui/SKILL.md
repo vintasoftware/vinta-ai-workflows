@@ -125,6 +125,8 @@ Maestro's UI can start the session itself: a person types the feature on its **N
 
   when you cannot go on. Write the reason in one line, for the person reading the page.
 
+- **The schemas are in the first message.** Maestro writes `interview-round.v1` and `interview-answers.v1` into the session's own directory and names both paths in your first message. They are the copies it checks your rounds with, so they match the running maestro. Read those; do not search the disk or the web for another copy.
+- **Run every command in the foreground.** The turn ends at your final message, and maestro stops anything still running then.
 - **The block is checked.** `AWAITING_ANSWERS` must name a round file that validates against `interview-round.v1` and has no answers yet. `DONE` must list files that exist under the project's plans directory, and a `workflow.json` must pass `vinta-ai-maestro validate`. When a claim does not hold, the next message says what failed and where (a JSON path, a validate issue count). Fix it and end the turn again. A second failed claim stops the session until a person looks.
 - **Messages from the person** may arrive between rounds, prefixed `From the operator:`. Treat one as interview input: answer it in the next round's `replies[]` and quote it in the artefact where it bears on a decision, as you would a `note`.
 - **Write only what the skill produces**: files under the plans directory and the interview directory. Maestro lists any other file a turn changed on the page.

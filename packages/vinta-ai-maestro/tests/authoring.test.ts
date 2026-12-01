@@ -8,14 +8,14 @@
  * That is the whole contract under test — maestro reads what the agent left
  * on disk and what it claimed, and never writes either itself.
  */
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import { checkArtifacts, checkRound, parseStatusBlock } from '../src/authoring/claims.ts'
-import { AuthoringHost, MAESTRO_ROLE, plansDirOf } from '../src/authoring/host.ts'
+import { AuthoringHost, defaultAdapterFor, MAESTRO_ROLE, plansDirOf } from '../src/authoring/host.ts'
 import { AUTHORING_SESSION_ENV, readRecord, readTranscript, writeRecord } from '../src/authoring/record.ts'
 import { outOfScope } from '../src/authoring/scope.ts'
 import { interviewCommand } from '../src/cli/interview.ts'
@@ -27,7 +27,7 @@ import { registerPlanRoutes } from '../src/daemon/plans.ts'
 import { createWorkflowStore } from '../src/daemon/workflows.ts'
 import type { AgentEvent, AgentSession, AgentTask, HarnessAdapter, SpawnOutcome } from '../src/harness/adapter.ts'
 import { scopeDenyRules } from '../src/harness/read-access.ts'
-import { InterviewRoundSchema, roundPath } from '../src/interview/index.ts'
+import { InterviewRoundSchema, roundPath, serializeInterviewRoundSchema } from '../src/interview/index.ts'
 import { approve, createReviewStore, postMessage, undelivered } from '../src/review/index.ts'
 
 const temps: string[] = []
@@ -276,6 +276,20 @@ describe('write scope', () => {
   })
 })
 
+describe('the adapter a hosted session gets', () => {
+  /**
+   * A hosted turn ends at its status block. Held open for background work, a
+   * `find /` the agent left running kept a plan session `working` for six
+   * minutes after it wrote round 1.
+   */
+  it('ends the turn at its result instead of holding it for background work', () => {
+    for (const harness of ['claude-code', 'codex'] as const) {
+      const adapter = defaultAdapterFor({ harness, permission: 'auto', settingsDir: tmpdir(), writeScope: [] })
+      expect(adapter.capabilities.backgroundWork).toBe(false)
+    }
+  })
+})
+
 describe('AuthoringHost', () => {
   it('refuses a project without the skill rather than improvising it', () => {
     const repo = makeTemp()
@@ -288,6 +302,29 @@ describe('AuthoringHost', () => {
       prompt: 'x',
     })
     expect(made).toEqual({ ok: false, code: 'skill_missing' })
+  })
+
+  /**
+   * An agent with no copy of the round schema went looking for one with
+   * `find /`. The brief names maestro's own copy, the one its rounds are
+   * checked with.
+   */
+  it('names the interview schemas it wrote, so the agent does not search for them', async () => {
+    const { repo, store } = project()
+    const { adapter, tasks } = scripted([{ text: 'status: BLOCKED\nreason: test' }])
+    const h = host(repo, store, adapter)
+    const id = create(h).id
+    await h.idle()
+
+    const prompt = (tasks[0] as AgentTask).prompt
+    const dir = `.vinta-ai-maestro/authoring/${id}`
+    expect(prompt).toContain(`\`${dir}/interview-round.v1.schema.json\``)
+    expect(prompt).toContain(`\`${dir}/interview-answers.v1.schema.json\``)
+    expect(prompt).toContain('do not search the disk')
+    expect(prompt).toContain('Run every command in the foreground')
+    const written = JSON.parse(readFileSync(join(repo, dir, 'interview-round.v1.schema.json'), 'utf8'))
+    expect(written).toEqual(JSON.parse(serializeInterviewRoundSchema()))
+    expect(written.$id).toContain('interview-round.v1')
   })
 
   it('runs the interview turn by turn: round, answers, artifact', async () => {
