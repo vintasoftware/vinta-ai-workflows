@@ -1,5 +1,5 @@
 ---
-# yaml-language-server: $schema=./node_modules/vinta-ai-workflows/schemas/prs-context-frontmatter.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/prs-context-frontmatter.v1.schema.json
 schema_version: 1                        # see schemas/prs-context-frontmatter.v1.schema.json
 plan_id: <plan-id>                       # filename feature portion, kebab-case
 feature_name: <FEATURE_NAME>             # UPPERCASE_WITH_UNDERSCORES, matches plan/spec
@@ -37,7 +37,7 @@ at the bottom of this file.
   structure here.
 - **Empty array** (no project template) → free-form. Default sections:
   - `## Summary` (1–3 sentences).
-  - `## Plan reference` (link to `{{PLAN_DIR}}/<plan-file>` + phase id).
+  - `## Plan reference` (link to the plan file under the project's `ai_plans_dir` + phase id).
   - `## Test plan` (commands the reviewer can run).
 
 In every case, cover:
@@ -56,10 +56,10 @@ context note — typically 3–10 per phase. Skip everything that's already obvi
 from the diff itself or from AGENTS.md conventions.
 
 YAML inside this fence is validated against
-[`schemas/prs-context-comments.v1.schema.json`](../../../../schemas/prs-context-comments.v1.schema.json).
+[`prs-context-comments.v1.schema.json`](https://unpkg.com/vinta-ai-workflows/schemas/prs-context-comments.v1.schema.json).
 
 ```yaml
-# yaml-language-server: $schema=../../../../node_modules/vinta-ai-workflows/schemas/prs-context-comments.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/prs-context-comments.v1.schema.json
 - file: <relative path from repo root>
   start_line: <line number on the new side>
   end_line: <optional; omit for single-line>

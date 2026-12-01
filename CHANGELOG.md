@@ -24,6 +24,86 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (macOS `/var` → `/private/var`) no longer gets broken links. The README's
   sync flow now says to install and uninstall the builder skills around
   `/vinta-sync-ai-tools`, and the sync skills skip `vinta-*` entries.
+- **`.vinta-ai-workflows.yaml` with `project.design_md` validates.**
+  Bootstrap wrote the key, but the config schema didn't allow it, so every
+  freshly bootstrapped config failed validation. The schema now accepts
+  `design_md: wired | kept-unreferenced | absent` (missing means `absent`).
+  The two consumers bootstrap promised now act on it: `vinta-write-agents-md`
+  renders a **Design system** section when it is `wired`, and
+  `vinta-install-ai-tools-setup` writes `.cursor/rules/design.mdc` when it is
+  `wired` and `cursor` is a selected vendor.
+- **`setup-ai-tools.mjs` links `.claude/skills` (and the other vendor skill
+  dirs) after `vinta-ai-workflows install`.** The installer leaves those
+  paths as real directories holding the `vinta-*` bootstrap skills, so the
+  script warned "exists and is not a symlink" and never linked them to
+  `ai-tools/skills/`. It now replaces a directory that holds only the
+  installer's entries (`vinta-*` symlinks, or copies with the installer's
+  marker) and says so. A directory with anything else in it is still left
+  alone, and `vinta-install-ai-tools-setup` step 6 now says what to do about
+  it. Re-run `setup:ai-tools` in a project that hit this.
+- **`setup-ai-tools.mjs` names the project's package manager.** Generated
+  agent headers and the closing message said `pnpm setup:ai-tools` even in
+  npm, yarn and bun projects. They now say `<manager> run setup:ai-tools`,
+  picked from `package.json`'s `packageManager` field or the lockfile, or
+  `node ai-tools/scripts/setup-ai-tools.mjs` when there is no alias. The
+  bootstrap skills no longer hardcode `pnpm` either.
+- **Generated `scripts/worktree/prepare.sh` works in a repo with no
+  remote.** Its default base was always `origin/<default-branch>`, which
+  doesn't exist there, so a hand-run `prepare.sh <name>` failed. It now uses
+  `origin/<default-branch>` only when that ref exists, and the local branch
+  otherwise. The commented dependency-install example in the template is now
+  written as `run sh -c 'cd "$1" && uv sync' sh "$WT_PATH"`; the old
+  `(cd "$WT_PATH" && run uv sync)` form aborted under `--dry-run`, before
+  the worktree exists. Projects that already generated the scripts can make
+  the same two edits by hand.
+- **The plan-execution skills run in a repository with no remote.**
+  `implement-plan`, `integrate-phase` and `amend-plan` pushed, fetched and
+  read `origin/<branch>` unconditionally, so a local-only project with
+  `pr_creation: branches-only` failed at the first push. They now carry a
+  **No remote** section: when `git remote get-url origin` fails, they skip
+  pushes and fetches, read `origin/<branch>` as `<branch>`, base worktrees on
+  the local default branch, and leave prs-context files `pending` instead of
+  running `open-pr.sh`. `prepare-worktree` and the `VINTA_WORKTREE_BASE_REF`
+  contract follow the same rule. Re-run `vinta-derive-skills` (or
+  `vinta-sync-ai-tools`) to pick it up.
+- **Rendered plan-execution skills read cleanly.** The implementer prompt
+  now wraps the new-test and scoped-test commands in backticks like every
+  other command, and `vinta-derive-skills` says command placeholders render
+  bare. `amend-plan`'s subagent rule now takes `{{PR_RULE_TAIL}}` in the
+  same "never branch, push, or …" form as `implement-plan`, and the table
+  spells out its values. The table also listed the stacked and modular
+  checklists as empty and 3 items; both have 5.
+- **Links in the shipped skills resolve.** `prs-context-template.md` now
+  ships inside `open-pr-from-context` (`resources/prs-context-template.md`),
+  and `open-pr-from-context`, `integrate-phase` and `amend-plan` link to it
+  there; before, they linked a file `vinta-derive-skills` never copied.
+  Links from `implement-plan` / `amend-plan` to the plan directory,
+  `implement-phase` and `thermo-nuclear-code-quality-review` to
+  `ai-tools/agents/` (`fixer.yaml`, not `fixer.md`), `review-phase` to
+  `thermo-nuclear-review-loop`, and two section anchors in the
+  plan-execution unit pointed at paths that don't exist in a target
+  project; they are fixed. Links to bootstrap-only skills
+  (`vinta-sync-ai-tools`, `vinta-install-ai-tools-setup`) and to this repo's
+  `schemas/` are gone or point at the published package. `vinta-derive-skills`
+  gains a verification step that checks every relative link in the rendered
+  skills and turns a link to a skill the project doesn't ship
+  (`prepare-worktree` with a worktree command, `systematic-debugging` when
+  off) into the plain skill name. Re-run `vinta-derive-skills` (or
+  `vinta-sync-ai-tools`) to pick these up.
+- **`vinta-derive-subagents` ships the `ai-tools/agents/README.md` it asks
+  for.** The skill said to copy the README "from the bootstrap-defining
+  repo", but no such file existed. It now bundles
+  `resources/agents-README.md` (what the directory is, the YAML shape, how
+  to add an agent) and fills its agent table with the agents it emitted. Its
+  schema recap now lists the required `schema_version: 1`, which the setup
+  script refuses to run without.
+- **Editor schema hints resolve.** The `# yaml-language-server: $schema=`
+  line in `.vinta-ai-workflows.yaml`, agent YAMLs, prs-context files and
+  `ai-models.yaml` pointed at `./node_modules/vinta-ai-workflows/…` (missing
+  when the CLI ran through `npx` or a git URL) or at a `github.com` path
+  that serves no JSON. They now use
+  `https://unpkg.com/vinta-ai-workflows/schemas/<file>`, which serves the
+  published package. Existing projects can swap the URL in place.
 
 ## [0.10.0] — 2026-11-26
 

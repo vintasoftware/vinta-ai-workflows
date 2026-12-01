@@ -80,12 +80,12 @@ If freeform (the **Scope** step's first answer was `Freeform`): set every flag t
 ## Step 1 — Create the worktree
 
 ```bash
-git fetch origin
+git fetch origin   # only when `git remote get-url origin` succeeds
 git worktree add -b <branch> <worktree-path> <base-ref>
 ```
 
 - `<branch>` — `<worktree-name>` (or a per-plan convention from the caller; e.g. [implement-plan](../implement-plan/SKILL.md) passes `plan/<plan-id-kebab>/wt`).
-- `<base-ref>` — `origin/<default-branch>` by default; `HEAD` only when the **Sanity checks** step confirmed.
+- `<base-ref>` — `origin/<default-branch>` by default, or the local `<default-branch>` in a repository with no remote; `HEAD` only when the **Sanity checks** step confirmed.
 - `<worktree-path>` — from the worktree-root answer in the **Scope** step.
 
 Confirm `git worktree list` shows the new entry. From here, every command runs **inside** the worktree (`cd <worktree-path>` or pass `-C <worktree-path>` on every git call). Don't leave the user's shell in the worktree without explicit confirmation.

@@ -37,7 +37,7 @@ If the user did not opt out, run the cached preflight below.
 
 ### Preflight — cached, with hard-stop on failure
 
-State lives at `.vinta-ai-workflows/cache.yaml` (gitignored, schema [`mcp-preflight-cache.v1`](../../../../schemas/mcp-preflight-cache.v1.schema.json)). The cache has no TTL — `ok` entries stay valid until something proves them wrong. A failed MCP call later in this session flips the offending server to `dirty`, forcing a fresh preflight on the next debug run.
+State lives at `.vinta-ai-workflows/cache.yaml` (gitignored, schema [`mcp-preflight-cache.v1`](https://unpkg.com/vinta-ai-workflows/schemas/mcp-preflight-cache.v1.schema.json)). The cache has no TTL — `ok` entries stay valid until something proves them wrong. A failed MCP call later in this session flips the offending server to `dirty`, forcing a fresh preflight on the next debug run.
 
 For every server in `{{OBSERVABILITY_MCP_LIST}}`:
 

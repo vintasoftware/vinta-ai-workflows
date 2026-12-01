@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Amend Plan
 
-Revise a plan in [`{{PLAN_DIR}}/`]({{PLAN_DIR}}/) after work has begun. Companion conductor to [implement-plan](../implement-plan/SKILL.md): it reuses the same sub-skills ([implement-phase](../implement-phase/SKILL.md) for the body change, [review-phase](../review-phase/SKILL.md) for the gates) — but the orchestrator's job here is **history rewriting** instead of forward execution.
+Revise a plan in [`{{PLAN_DIR}}/`](../../../{{PLAN_DIR}}/) after work has begun. Companion conductor to [implement-plan](../implement-plan/SKILL.md): it reuses the same sub-skills ([implement-phase](../implement-phase/SKILL.md) for the body change, [review-phase](../review-phase/SKILL.md) for the gates) — but the orchestrator's job here is **history rewriting** instead of forward execution.
 
 The flow is destructive (force-push). Every modification is gated on user confirmation. Default disposition for any ambiguous case is "stop and ask" — never force-push without an explicit per-branch `Confirm` from the user.{{COMMIT_STRATEGY_REFUSAL_BLOCK}}
 
@@ -15,7 +15,7 @@ The flow is destructive (force-push). Every modification is gated on user confir
 ## Working assumptions
 
 - Repo: {{PROJECT_NAME}} ({{STACK_SUMMARY}}). Conventions: [AGENTS.md](../../../AGENTS.md).
-- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_PLAN.md`]({{PLAN_DIR}}/).
+- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_PLAN.md`](../../../{{PLAN_DIR}}/).
 - Lint: `{{LINT_CMD}}`. Format: `{{FORMAT_CMD}}`.
 - Type / build gate: `{{BUILD_CMD}}`{{TYPECHECK_NOTE}}.
 - Unit / integration tests: `{{TEST_CMD}}`{{SCOPED_TEST_NOTE}}.
@@ -27,6 +27,8 @@ The flow is destructive (force-push). Every modification is gated on user confir
 - Branch naming convention (set by [implement-plan](../implement-plan/SKILL.md)): `plan/{plan-id-kebab}/phase-{phase.id}`.
 - **`WORKROOT`.** Resolve once, same as the [implement-plan Resolve WORKROOT step](../implement-plan/SKILL.md#step-05--resolve-workroot): the main checkout by default, or the plan's worktree when `run_options.use_worktree = true` in `run.md`. When the run used a **lane pool**, amend in the **integration worktree** — lanes are sized for forward implementation and may still hold state from their last phase. Every `git` call below runs with `git -C <WORKROOT>`; when no worktree is in play, `WORKROOT` is the main checkout and the commands read exactly as in-place git.
 - **Amend only when no implementation is in flight.** A rewrite force-pushes branches other lanes may be based on. If `run.md` shows any phase `running`, stop and tell the user to let the run finish (or stop it) first. A plan run by `vinta-ai-maestro` is the exception: that run is amended through its own CLI, never by force-pushing its branches — see [Step 0.5](#step-05--a-live-maestro-run).
+
+<!-- include: partials/no-remote.md#NO_REMOTE -->
 
 ## When to use
 
@@ -187,9 +189,9 @@ For each entry in the rewrite queue, in stack order:
 ### 4a. Check out the branch
 
 ```bash
-git -C <WORKROOT> fetch origin
+git -C <WORKROOT> fetch origin   # skip without a remote: see No remote
 git -C <WORKROOT> checkout {branch}
-git -C <WORKROOT> reset --hard origin/{branch}
+git -C <WORKROOT> reset --hard origin/{branch}   # skip without a remote: see No remote
 ```
 
 ### 4b. For `change_kind = amend-existing` only — apply the body change
@@ -267,8 +269,8 @@ Skip this step only when `change_kind = rebase-only` (no body change, and no new
 
 ```bash
 # parent's tip may have moved if it was rewritten earlier in the queue.
-git -C <WORKROOT> fetch origin
-PARENT_TIP=$(git -C <WORKROOT> rev-parse origin/{base})
+git -C <WORKROOT> fetch origin   # skip without a remote: see No remote
+PARENT_TIP=$(git -C <WORKROOT> rev-parse origin/{base})   # no remote: rev-parse {base}
 git -C <WORKROOT> rebase $PARENT_TIP
 ```
 
@@ -290,7 +292,7 @@ Repeat until the rebase finishes clean. If the fixer can't resolve after one ret
 On confirm:
 
 ```bash
-git -C <WORKROOT> push --force-with-lease origin {branch}
+git -C <WORKROOT> push --force-with-lease origin {branch}   # skip without a remote: see No remote
 ```
 
 **Use `--force-with-lease`, not `--force`.** It refuses to overwrite if the remote moved since the last fetch — protects against another developer's pushes the orchestrator didn't see.
@@ -302,7 +304,7 @@ If `--force-with-lease` rejects: another developer pushed. Stop. Re-fetch, re-ap
 For the rewritten branch, look for `.vinta-ai-workflows/prs-context/{feature-kebab}/phase-{phase.id}.md`:
 
 - **File missing** — skip; nothing to refresh.
-- **File `status: pending`** — rewrite the file to reflect new title / description / comments per the [prs-context-template](../../prs-context-template.md). Status stays `pending`. The user will publish later via [open-pr-from-context](../open-pr-from-context/SKILL.md).
+- **File `status: pending`** — rewrite the file to reflect new title / description / comments per the [prs-context-template](../open-pr-from-context/resources/prs-context-template.md). Status stays `pending`. The user will publish later via [open-pr-from-context](../open-pr-from-context/SKILL.md).
 - **File `status: published`** — the existing PR is auto-updated by the force-push (GitHub/GitLab pick up the new tip). But:
   - Inline comments may now reference SHAs that no longer exist. They'll appear as "outdated" in the PR UI.
   - If the new diff has materially different comment-worthy spots, regenerate the `# Comments` block, set `status: pending`, and re-run [open-pr.sh](../open-pr-from-context/scripts/open-pr.sh) on the file. The script reuses the existing PR, posts new comments. Old "outdated" comments stay visible in the PR for audit; that's the platform's behavior.
@@ -356,10 +358,10 @@ After every queue entry processes:
 - **`WORKROOT` is resolved once, used everywhere.** Every `git` call takes `git -C <WORKROOT>`; no per-step worktree branching.
 - **The review loop on every rewritten branch.** Same standard as [implement-plan](../implement-plan/SKILL.md) — via [review-phase](../review-phase/SKILL.md). The amendment isn't done until the reviewer explicitly approves.
 - **PR-context file is a derived artifact.** Refresh it after the rewrite; never edit the file as a substitute for fixing the diff.
-- **Subagents commit but never push.** Orchestrator owns force-push. {{PR_RULE_TAIL}}.
+- **Subagents commit; they never branch, push, {{PR_RULE_TAIL}}.** The orchestrator owns force-push.
 {{COAUTHOR_RULE_LINE}}
 {{DEPENDENCY_LICENSE_RULE_LINE}}
-- **Stop when escalation runs out** — at Tier 3, or at Tier 4 for a phase the plan put there (model escalation, same rules as [implement-phase](../implement-phase/SKILL.md#pick-the-model-from-the-plans-per-phase-suggestion)).
+- **Stop when escalation runs out** — at Tier 3, or at Tier 4 for a phase the plan put there (model escalation, same rules as [implement-phase](../implement-phase/SKILL.md#pick-the-model-from-the-phases-crew-assignment)).
 - **Stop on rebase failure** the fixer can't resolve in one retry. Don't ship half-rebased branches.
 
 ## Quick checklist (orchestrator, per amendment run)

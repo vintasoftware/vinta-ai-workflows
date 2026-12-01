@@ -110,7 +110,7 @@ Triage each finding:
 
 ## Relationship to the standard review flow
 
-This skill is read-only. It does not edit code. When a finding warrants a change, hand it to the project's `fixer` agent ([ai-tools/agents/fixer.md](ai-tools/agents/fixer.md)) with the finding quoted verbatim.
+This skill is read-only. It does not edit code. When a finding warrants a change, hand it to the project's `fixer` agent ([ai-tools/agents/fixer.yaml](../../../ai-tools/agents/fixer.yaml)) with the finding quoted verbatim.
 
 The per-phase review is the [thermo-nuclear-review-loop](../thermo-nuclear-review-loop/SKILL.md). The plan-execution `review-phase` skill runs it over every phase of a plan, and so does `vinta-ai-maestro`'s `review` chore. Its Review Standard already carries a condensed version of standard 0 — delete a layer rather than polish it, make the bad state unrepresentable, reuse the canonical helper — and its reviewer blocks on what that lens finds, so routine phases get the structural question asked every time.
 

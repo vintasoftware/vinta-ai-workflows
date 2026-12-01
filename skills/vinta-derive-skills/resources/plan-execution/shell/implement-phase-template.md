@@ -31,13 +31,13 @@ Compose with **only what the agent needs**:
 Use whatever agent-spawning primitive the runtime exposes. Pass:
 
 - A descriptive label (e.g. `"{plan.id} {phase.id}: {phase.title}"`).
-- The model from the [Pick the model](#pick-the-model-from-the-plans-per-phase-suggestion) step, translated to the runner's form.
+- The model from the [Pick the model](#pick-the-model-from-the-phases-crew-assignment) step, translated to the runner's form.
 - The phase prompt from the [Compose the agent prompt](#1-compose-the-agent-prompt-token-efficient) step.
 - The right **agent type** (below).
 
 <!-- include: partials/worktree-seam.md#SANDBOX_WRAP -->
 
-**Agent type per phase.** Project agents in [`ai-tools/agents/`](ai-tools/agents/) (exposed to claude-code via `.claude/agents` symlink):
+**Agent type per phase.** Project agents in [`ai-tools/agents/`](../../../ai-tools/agents/) (exposed to claude-code via `.claude/agents` symlink):
 
 {{AGENT_DISPATCH_TABLE}}
 

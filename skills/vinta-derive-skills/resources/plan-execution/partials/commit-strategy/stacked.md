@@ -9,7 +9,7 @@ Each phase branches from `<phase.base_branch>` — the branch the conductor comp
 git -C <WORKROOT> checkout <phase.base_branch>
 git -C <WORKROOT> checkout -b plan/{plan-id-kebab}/phase-{phase.id}
 # subagent's commits land on this branch
-git -C <WORKROOT> push -u origin plan/{plan-id-kebab}/phase-{phase.id}
+git -C <WORKROOT> push -u origin plan/{plan-id-kebab}/phase-{phase.id}   # skip without a remote: see No remote
 ```
 
 A chain-shaped plan reproduces the classic stack exactly — each phase depends on the one before it, so `<phase.base_branch>` *is* the previous phase's branch. A plan with independent phases produces several stacks rooted at `<BASE_BRANCH>`, reunited by the wave integration branches.

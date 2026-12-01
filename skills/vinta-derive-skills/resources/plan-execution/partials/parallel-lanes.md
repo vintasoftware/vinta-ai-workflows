@@ -111,7 +111,7 @@ Every phase still gets its own branch. What changes under a DAG is **what that b
 ```bash
 git -C <integ.workroot> checkout -b plan/{plan-id-kebab}/integ-{P.id} plan/{plan-id-kebab}/phase-{first-dep.id}
 git -C <integ.workroot> merge --no-ff plan/{plan-id-kebab}/phase-{next-dep.id}   # once per remaining dep, in plan order
-git -C <integ.workroot> push -u origin plan/{plan-id-kebab}/integ-{P.id}
+git -C <integ.workroot> push -u origin plan/{plan-id-kebab}/integ-{P.id}   # skip without a remote: see No remote
 ```
 
 **Keep what the branch already holds.** When `integ-{P.id}` already exists (a resume, a retry of `P`), check it out instead of cutting it again, and merge only the dependencies it lacks (`git merge-base --is-ancestor plan/{plan-id-kebab}/phase-{dep.id} HEAD` is true for the ones it has). Recutting it with `checkout -B` throws away every conflict fix already made on it. Cut it fresh only when it no longer contains its first dependency's tip, because that dependency was rebuilt.

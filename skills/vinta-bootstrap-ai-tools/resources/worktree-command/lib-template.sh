@@ -43,8 +43,14 @@ esac
 # the VINTA_WORKTREE_* values explicitly; these only serve a human running the
 # script by hand.
 WORKTREE_ROOT="{{WORKTREE_ROOT}}"
-DEFAULT_BASE_REF="origin/{{DEFAULT_BRANCH}}"
 SUMMARY_DIR="{{SUMMARY_DIR}}"
+# The remote tip when there is one; a repo with no remote (or nothing pushed
+# yet) bases on the local branch.
+if git -C "$MAIN" rev-parse --verify --quiet "refs/remotes/origin/{{DEFAULT_BRANCH}}" >/dev/null; then
+  DEFAULT_BASE_REF="origin/{{DEFAULT_BRANCH}}"
+else
+  DEFAULT_BASE_REF="{{DEFAULT_BRANCH}}"
+fi
 
 case "$WORKTREE_ROOT" in /*) root="$WORKTREE_ROOT" ;; *) root="$MAIN/$WORKTREE_ROOT" ;; esac
 # A root ending in "-" is the `../<repo>-wt-` sibling convention: no slash.

@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readlinkSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -51,5 +55,98 @@ test('Codex agent descriptions escape TOML control characters', () => {
     assert.equal(descriptionLine, `description = ${JSON.stringify(description)}`);
   } finally {
     rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+function makeFixture() {
+  const fixtureRoot = mkdtempSync(join(REPO_ROOT, '.setup-ai-tools-test-'));
+  mkdirSync(join(fixtureRoot, 'ai-tools/agents'), { recursive: true });
+  mkdirSync(join(fixtureRoot, 'ai-tools/scripts'), { recursive: true });
+  mkdirSync(join(fixtureRoot, 'ai-tools/skills/plan-feature'), { recursive: true });
+  writeFileSync(join(fixtureRoot, 'ai-tools/skills/plan-feature/SKILL.md'), '# plan-feature\n');
+  copyFileSync(SETUP_SCRIPT, join(fixtureRoot, 'ai-tools/scripts/setup-ai-tools.mjs'));
+  writeFileSync(join(fixtureRoot, 'AGENTS.md'), '# Agents\n');
+  writeFileSync(join(fixtureRoot, '.gitignore'), '');
+  writeFileSync(
+    join(fixtureRoot, 'ai-tools/agents/fixture.yaml'),
+    ['schema_version: 1', 'name: fixture', 'description: d', 'access: read-only', 'body: |', '  # Fixture', ''].join(
+      '\n'
+    )
+  );
+  return fixtureRoot;
+}
+
+function runSetup(fixtureRoot, vendors) {
+  return execFileSync(
+    process.execPath,
+    ['ai-tools/scripts/setup-ai-tools.mjs', '--only', vendors],
+    { cwd: fixtureRoot, stdio: 'pipe', encoding: 'utf8' }
+  );
+}
+
+test('a skills dir holding only installer links is replaced by the ai-tools/skills link', () => {
+  const fixtureRoot = makeFixture();
+  try {
+    // What `vinta-ai-workflows install` leaves: a symlinked skill and a copied one with the marker.
+    const installerSrc = join(fixtureRoot, 'pkg/skills/vinta-bootstrap-ai-tools');
+    mkdirSync(installerSrc, { recursive: true });
+    mkdirSync(join(fixtureRoot, '.claude/skills/vinta-derive-skills'), { recursive: true });
+    writeFileSync(join(fixtureRoot, '.claude/skills/vinta-derive-skills/.installed-by-vinta-ai-workflows'), '');
+    symlinkSync(installerSrc, join(fixtureRoot, '.claude/skills/vinta-bootstrap-ai-tools'), 'dir');
+
+    const out = runSetup(fixtureRoot, 'claude');
+
+    assert.ok(lstatSync(join(fixtureRoot, '.claude/skills')).isSymbolicLink());
+    assert.equal(readlinkSync(join(fixtureRoot, '.claude/skills')), '../ai-tools/skills');
+    assert.ok(existsSync(installerSrc), 'the symlink target itself must survive');
+    assert.match(out, /Replaced installer-only dir/);
+  } finally {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test('a skills dir with anything else in it is left alone', () => {
+  const fixtureRoot = makeFixture();
+  try {
+    mkdirSync(join(fixtureRoot, '.claude/skills/my-own-skill'), { recursive: true });
+
+    const result = spawnSync(process.execPath, ['ai-tools/scripts/setup-ai-tools.mjs', '--only', 'claude'], {
+      cwd: fixtureRoot,
+      encoding: 'utf8',
+    });
+
+    assert.equal(result.status, 0);
+    assert.ok(lstatSync(join(fixtureRoot, '.claude/skills')).isDirectory());
+    assert.ok(existsSync(join(fixtureRoot, '.claude/skills/my-own-skill')));
+    assert.match(result.stderr, /exists and is not a symlink/);
+  } finally {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test('the re-run command follows the project package manager', () => {
+  const cases = [
+    [{ 'package-lock.json': '{}' }, {}, 'npm run setup:ai-tools'],
+    [{ 'pnpm-lock.yaml': '' }, {}, 'pnpm run setup:ai-tools'],
+    [{ 'package-lock.json': '{}' }, { packageManager: 'yarn@4.1.0' }, 'yarn run setup:ai-tools'],
+    [{}, null, 'node ai-tools/scripts/setup-ai-tools.mjs'],
+  ];
+  for (const [files, pkgExtra, expected] of cases) {
+    const fixtureRoot = makeFixture();
+    try {
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(fixtureRoot, name), body);
+      if (pkgExtra) {
+        writeFileSync(
+          join(fixtureRoot, 'package.json'),
+          JSON.stringify({ scripts: { 'setup:ai-tools': 'node ai-tools/scripts/setup-ai-tools.mjs' }, ...pkgExtra })
+        );
+      }
+      const out = runSetup(fixtureRoot, 'claude');
+      const agent = readFileSync(join(fixtureRoot, '.claude/agents/fixture.md'), 'utf8');
+      assert.ok(agent.includes(`then run: ${expected}.`), `${expected} in header`);
+      assert.ok(out.includes(`Re-run \`${expected}\``), `${expected} in report`);
+    } finally {
+      rmSync(fixtureRoot, { recursive: true, force: true });
+    }
   }
 });

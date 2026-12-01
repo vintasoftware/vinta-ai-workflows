@@ -19,6 +19,8 @@ Invoked by [implement-plan](../implement-plan/SKILL.md) after [review-phase](../
 
 <!-- include: partials/worktree-seam.md#WORKROOT_TOPOLOGY_RULE -->
 
+<!-- include: partials/no-remote.md#NO_REMOTE -->
+
 ## {{BRANCH_PUSH_HEADING}}
 
 <!-- include: partials/commit-strategy/<RESOLVED>.md#BRANCH_NAMING -->
