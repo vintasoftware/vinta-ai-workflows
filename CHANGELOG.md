@@ -58,6 +58,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - The review standard in `thermo-nuclear-review-loop` raises a finding when
     a reachable change is tested only below its entry point.
   - Re-run `vinta-update-project-skills` to pick these up.
+- **`plan-feature`'s examples no longer assume Django.** The tier rubric, the
+  crew example and `resources/ai-models.yaml` described the tiers in DRF and
+  Postgres terms (viewsets, `__init__.py`, `vw_*` views). They now use terms
+  that fit any stack. The project-skills table used to list skills from the
+  project this was extracted from (`create-postgres-view`,
+  `graphql-public-query` and others) as if every project had them. It now
+  tells the planner to list the project's own `ai-tools/skills/` and
+  reference only what is there.
 
 ### Fixed
 
