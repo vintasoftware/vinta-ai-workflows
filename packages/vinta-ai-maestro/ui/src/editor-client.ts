@@ -17,6 +17,7 @@ import {
   AmendResponseSchema,
   ErrorResponseSchema,
   OkResponseSchema,
+  StartRunResponseSchema,
   WorkflowListResponseSchema,
   WorkflowResponseSchema,
   type Issue,
@@ -44,6 +45,12 @@ export interface WorkflowClient {
   readonly list: () => Promise<readonly string[]>
   readonly load: (id: string) => Promise<Workflow>
   readonly save: (id: string, workflow: Workflow) => Promise<void>
+  /**
+   * `POST /api/runs` for this workflow: the `ui` launches it as a job with its
+   * own flags (§4) and answers with the new run's id once the job reports the
+   * run started. A refusal is a `WorkflowRefused` carrying the daemon's code.
+   */
+  readonly start: (id: string) => Promise<string>
 }
 
 export function createWorkflowClient(origin: string, token: string): WorkflowClient {
@@ -71,6 +78,18 @@ export function createWorkflowClient(origin: string, token: string): WorkflowCli
       if (!OkResponseSchema.or(AmendResponseSchema).safeParse(await response.json()).success) {
         throw new Error(`${path}: response did not match the daemon schema`)
       }
+    },
+
+    async start(id) {
+      const response = await fetch(`${origin}/api/runs`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ workflow: id }),
+      })
+      if (!response.ok) throw await refusal(response)
+      const parsed = StartRunResponseSchema.safeParse(await response.json())
+      if (!parsed.success) throw new Error('/api/runs: response did not match the daemon schema')
+      return parsed.data.runId
     },
   }
 

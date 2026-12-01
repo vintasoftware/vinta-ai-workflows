@@ -212,7 +212,13 @@ export function App({
       return route.workflowId === null ? (
         <PlansList plans={plansClient} />
       ) : (
-        <PlanReviewView key={route.workflowId} plans={plansClient} planId={route.workflowId} authoring={authoringClient} />
+        <PlanReviewView
+          key={route.workflowId}
+          plans={plansClient}
+          planId={route.workflowId}
+          authoring={authoringClient}
+          workflows={workflowClient}
+        />
       )
     }
     if (route.kind === 'editor') {

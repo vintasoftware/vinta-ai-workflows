@@ -23,7 +23,7 @@ import { Markdown, type PanelTabProps, type PrototypeLabApi } from 'vinta-protot
 
 import { createClient, type MaestroClient, MaestroRefused } from './client.ts'
 import type { TabConfig } from './config.ts'
-import { followLink, linkFor, missingTarget, parsePrototypeLink } from './links.ts'
+import { followLink, linkFor, missingTarget, parsePrototypeLink, unnestLinks } from './links.ts'
 import {
   type ChatEntry,
   MAX_MESSAGE_CHARS,
@@ -271,7 +271,7 @@ function Reply({ api, text }: { readonly api: PrototypeLabApi; readonly text: st
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the links inside are the controls; this only routes their clicks.
     <div ref={box} className="mpl-reply" onClick={onClick}>
-      <Markdown source={text} />
+      <Markdown source={unnestLinks(text)} />
     </div>
   )
 }
@@ -295,6 +295,8 @@ function Composer({
   )
   const [highlight, setHighlight] = useState(0)
   const box = useRef<HTMLTextAreaElement>(null)
+  // Where the caret sat after the space a picked mention left, until the next edit.
+  const spaced = useRef<number | null>(null)
 
   const pinnedKeys = useMemo(() => new Set(pinned.map(referenceKey)), [pinned])
   const stage = stageReferences(api).filter(
@@ -317,17 +319,45 @@ function Composer({
 
   const choose = (picked: Mention): void => {
     if (mention === null) return
-    // Replace exactly the `@query` that was matched, wherever the caret is now.
+    // Replace exactly the `@query` that was matched, wherever the caret is now,
+    // and leave one space after it: the one already there, or a new one.
     const end = mention.at + 1 + mention.query.length
-    const next = `${text.slice(0, mention.at)}@${picked.token} ${text.slice(end)}`
+    const rest = text.slice(end)
+    const next = `${text.slice(0, mention.at)}@${picked.token}${/^\s/.test(rest) ? '' : ' '}${rest}`
+    const at = mention.at + picked.token.length + 2
     setText(next)
     setPinned((current) => mergeReferences(current, [picked.reference]))
     setMention(null)
-    requestAnimationFrame(() => {
-      const at = mention.at + picked.token.length + 2
-      box.current?.focus()
-      box.current?.setSelectionRange(at, at)
-    })
+    spaced.current = at
+    requestAnimationFrame(() => place(at))
+  }
+
+  const place = (at: number): void => {
+    box.current?.focus()
+    box.current?.setSelectionRange(at, at)
+  }
+
+  const onChange = (value: string, caret: number): void => {
+    const after = spaced.current
+    spaced.current = null
+    // A space typed (or pasted) straight after a picked mention is the one it
+    // already has: whatever went in at that spot loses one leading space.
+    const head = text.slice(0, after ?? 0)
+    const tail = text.slice(after ?? 0)
+    const inserted =
+      after !== null && value.length > text.length && value.startsWith(head) && value.endsWith(tail)
+        ? value.slice(after, value.length - tail.length)
+        : ''
+    if (after !== null && inserted.startsWith(' ')) {
+      const next = `${head}${inserted.slice(1)}${tail}`
+      const at = caret - 1
+      setText(next)
+      readMention(next, at)
+      requestAnimationFrame(() => place(at))
+      return
+    }
+    setText(value)
+    readMention(value, caret)
   }
 
   const send = useCallback(async (): Promise<void> => {
@@ -449,10 +479,7 @@ function Composer({
         placeholder="What should change? Type @ to point at a screen, an element or a comment."
         value={text}
         maxLength={MAX_MESSAGE_CHARS}
-        onChange={(event) => {
-          setText(event.target.value)
-          readMention(event.target.value, event.target.selectionStart)
-        }}
+        onChange={(event) => onChange(event.target.value, event.target.selectionStart)}
         onKeyDown={onKeyDown}
       />
       {failure !== null && (

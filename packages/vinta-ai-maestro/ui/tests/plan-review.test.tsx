@@ -31,6 +31,7 @@ import {
 import { WorkflowSchema } from '../../src/types.ts'
 import { App } from '../src/App.tsx'
 import { createClient } from '../src/client.ts'
+import { createWorkflowClient } from '../src/editor-client.ts'
 import type { NewCommentInput, PlansClient } from '../src/plans-client.ts'
 import { cardColorOf, cardLabelOf } from './render-app.tsx'
 import { startStubDaemon, type StubDaemon } from './stub-daemon.ts'
@@ -143,7 +144,13 @@ afterEach(async () => {
 async function openReview(plans: Double): Promise<RenderResult> {
   daemon = await startStubDaemon({ runs: [], snapshots: {} })
   window.location.hash = `#/plans/${ID}`
-  const page = render(<App client={createClient(daemon.origin, daemon.token)} plans={plans} />)
+  const page = render(
+    <App
+      client={createClient(daemon.origin, daemon.token)}
+      workflows={createWorkflowClient(daemon.origin, daemon.token)}
+      plans={plans}
+    />,
+  )
   await waitFor(() => expect(page.container.querySelector('[data-plan-review]')).not.toBe(null))
   await waitFor(() => expect(page.container.querySelector('[data-phase="p1"]')).not.toBe(null))
   return page
@@ -282,6 +289,47 @@ test('approving with open comments asks first', async () => {
   click(container, '[data-action="approve-confirm"]')
   await waitFor(() => expect(container.querySelector('[data-approved]')).not.toBe(null))
   expect(plans.review_.status).toBe('approved')
+})
+
+test('an approved, valid plan starts a run with the default flags and opens its monitor', async () => {
+  const plans = double()
+  const { container } = await openReview(plans)
+  // Nothing to start before the plan is approved.
+  expect(container.querySelector('[data-action="start-run"]')).toBe(null)
+
+  click(container, '[data-action="approve"]')
+  click(container, '[data-action="approve-confirm"]')
+  await waitFor(() => expect(container.querySelector('[data-action="start-run"]')).not.toBe(null))
+
+  // One click asks; only the second starts hours of agents.
+  click(container, '[data-action="start-run"]')
+  expect(daemon?.starts).toEqual([])
+  expect(container.querySelector('[data-start-run]')?.textContent).toContain('default flags')
+  click(container, '[data-action="start-run-confirm"]')
+  await waitFor(() => expect(daemon?.starts).toEqual([{ workflow: ID }]))
+  await waitFor(() => expect(window.location.hash).toBe(`#/runs/${ID}-stub`))
+})
+
+test('an approved plan that does not validate offers no run', async () => {
+  const plans = double(view({ valid: false, issues: [{ path: 'nodes', source: 'workflow', message: 'bad' }] }))
+  plans.review_ = approve(emptyReview(ID), { kind: 'human' }, '2026-10-05T10:00:00.000Z')
+  const { container } = await openReview(plans)
+  await waitFor(() => expect(container.querySelector('[data-approved]')).not.toBe(null))
+  expect(container.querySelector('[data-action="start-run"]')).toBe(null)
+})
+
+test('a refused start says why and stays on the plan', async () => {
+  const plans = double()
+  plans.review_ = approve(emptyReview(ID), { kind: 'human' }, '2026-10-05T10:00:00.000Z')
+  const { container } = await openReview(plans)
+  await waitFor(() => expect(container.querySelector('[data-action="start-run"]')).not.toBe(null))
+  daemon?.refuseStart('environment')
+  click(container, '[data-action="start-run"]')
+  click(container, '[data-action="start-run-confirm"]')
+  await waitFor(() =>
+    expect(container.querySelector('[data-start-run-error]')?.textContent).toContain('job log'),
+  )
+  expect(window.location.hash).toBe(`#/plans/${ID}`)
 })
 
 test('a plan with issues lists them and colours the phase they belong to', async () => {

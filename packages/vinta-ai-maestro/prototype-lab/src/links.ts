@@ -96,3 +96,46 @@ export function linkFor(reference: PrototypeReference): PrototypeLink {
       return { viewport: reference.viewport }
   }
 }
+
+const LINK = /(\[[^\]]+\]\([^)\s]+\))/
+const STRONG = /\*\*([^*]+)\*\*/g
+const FENCE = /^\s*(```|~~~)/
+
+/**
+ * Splits bold around the links inside it, so the reply renders them.
+ *
+ * prototype-lab's `Markdown` reads `**…**` as one token and never looks inside,
+ * so `**[Delete button](prototype:?component=delete-todo):**` reached the
+ * person as raw markdown with nothing to click. Here it becomes
+ * `[Delete button](prototype:?component=delete-todo)**:**`: the link loses its
+ * weight and keeps working. Fenced code is left as written.
+ */
+export function unnestLinks(markdown: string): string {
+  let fenced = false
+  return markdown
+    .split('\n')
+    .map((line) => {
+      if (FENCE.test(line)) {
+        fenced = !fenced
+        return line
+      }
+      if (fenced) return line
+      return line.replace(STRONG, (whole, inner: string) =>
+        LINK.test(inner)
+          ? inner
+              .split(LINK)
+              .map((part) => (part === '' || LINK.test(part) ? part : embolden(part)))
+              .join('')
+          : whole,
+      )
+    })
+    .join('\n')
+}
+
+/** `**part**`, with any space at its ends left outside the markers. */
+function embolden(part: string): string {
+  const text = part.trim()
+  if (text === '') return part
+  const start = part.indexOf(text)
+  return `${part.slice(0, start)}**${text}**${part.slice(start + text.length)}`
+}

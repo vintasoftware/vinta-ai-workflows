@@ -357,3 +357,26 @@ test('the workflow list links to each editable document', async () => {
     `#/editor/${WORKFLOW_ID}`,
   )
 })
+
+test('Start run waits for a save, then starts the saved workflow and opens its monitor', async () => {
+  const { container } = await openEditor()
+  const start = (): HTMLButtonElement =>
+    container.querySelector('[data-action="start-run"]') as HTMLButtonElement
+  expect(start().disabled).toBe(false)
+
+  // An unsaved edit: the run would read the file on disk, not this draft.
+  fireEvent.click(control(container, 'select-node', 'p2'))
+  await waitFor(() => expect(container.querySelector('[data-role="node-fields"]')).not.toBe(null))
+  fireEvent.change(container.querySelector('[data-field="prompt_ref"]') as HTMLInputElement, {
+    target: { value: 'plan.md#phase-2' },
+  })
+  expect(start().disabled).toBe(true)
+  expect(container.querySelector('[data-role="start-run-hint"]')).not.toBe(null)
+
+  fireEvent.click(saveButton(container))
+  await waitFor(() => expect(start().disabled).toBe(false))
+  fireEvent.click(start())
+  fireEvent.click(container.querySelector('[data-action="start-run-confirm"]') as HTMLElement)
+  await waitFor(() => expect(daemon?.starts).toEqual([{ workflow: WORKFLOW_ID }]))
+  await waitFor(() => expect(window.location.hash).toBe(`#/runs/${WORKFLOW_ID}-stub`))
+})
