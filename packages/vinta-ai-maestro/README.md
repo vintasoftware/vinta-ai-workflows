@@ -969,6 +969,59 @@ vinta-ai-maestro interview stop  --dir .vinta-ai-workflows/interviews/order-tags
 
 The server binds `127.0.0.1`, serves documents only from the interview's `docs/`, accepts a round's answers once, and tells the page when the agent writes the next round. It is the same bundle and the same design system as the run monitor, at `dist/ui/interview.html`. Nothing here runs an agent: whichever session runs the skill is the interviewer, and `wait` is how it listens. [SPEC.md § 20](SPEC.md#20-browser-interview) has the protocol.
 
+## Prototyping between the spec and the plan
+
+A spec says what a feature does. It cannot show what a person clicks, what comes next, or what an empty screen looks like. [vinta-prototype-lab](https://github.com/vintasoftware/vinta-prototype-lab) builds that: clickable screens made from the project's own React components, the flow between them, the states each screen can be in, and comments pinned to the elements they are about. Maestro can host that step on the **New feature** page, between a finished spec and its plan. The person iterates on the prototype with the agent from inside prototype-lab's viewer, and the approved prototype becomes an input to the plan. The whole step is optional.
+
+**Setup.** The project opts in with `integrations.prototype-lab: enabled` in `.vinta-ai-workflows.yaml`. The bootstrap asks about it in projects on React 19 or later. Then, in the package that holds the React components:
+
+```bash
+npm install --save-dev vinta-prototype-lab vinta-ai-maestro
+npx prototype-lab install-skill --target ai-tools/skills
+```
+
+The Maestro tab ships inside this package, as the `vinta-ai-maestro/prototype-lab` export. That is why the project installs maestro even if it otherwise runs it with `npx`. Installing maestro also brings its native modules (`node-pty`, `better-sqlite3`) into the project's install. Add the tab to the viewer's tabs module:
+
+```tsx
+// prototype-lab.tabs.tsx
+import { definePanelTabs } from 'vinta-prototype-lab'
+import { maestroTabs } from 'vinta-ai-maestro/prototype-lab'
+
+export default definePanelTabs([...maestroTabs(import.meta.env) /*, your own tabs */])
+```
+
+```ts
+// prototype-lab.config.ts
+prototypeLab({ tabs: './prototype-lab.tabs.tsx' })
+```
+
+Pass `import.meta.env` from that module, as shown. Vite caches a dependency's code across server restarts but transforms the project's own module afresh each time, so the tab always gets the token of the server maestro is running now. `react` and `vinta-prototype-lab` are optional peer dependencies of maestro, so a project that never prototypes installs neither.
+
+Until every piece is there, a finished spec shows only **Generate plan**. In a project that opted in, the page names the missing piece: prototype-lab older than 0.6.0, the `build-prototype` skill, or the tab.
+
+**The session.** On a finished spec, **Build prototype** starts a hosted session that runs prototype-lab's `build-prototype` skill on the spec. It has the same harness and model choice as **Generate plan**, plus optional notes such as "phone first".
+
+1. **Interview.** The agent asks what the spec leaves open, such as which states each screen has, as rounds on the page.
+2. **Build.** The agent writes `prototypes/<slug>/`. Maestro accepts it only once the folder has a `prototype.md` and a screen, and `prototype-lab build` compiles. A build error is reported by file and line.
+3. **Feedback.** Maestro starts `prototype-lab dev` on a free port from 6007, on loopback only, and the page shows **Open prototype**. A server the project's own config puts on the network is stopped rather than used. After a `ui` restart, **Start prototype server** starts it again.
+4. **Approval.** **Approve prototype**, in the tab or on the page, gives the agent a closing turn: it marks `prototype.md` agreed, and the server stops.
+
+**The Maestro tab.** Open the viewer's side panel and pick **Maestro**. Each message carries references to what you were looking at:
+
+- the screen and its state;
+- the component you picked, with its anchor id and the `file:line` it was written at;
+- the comment you picked;
+- the frame: viewport, width × height, zoom;
+- the viewer's **Problems** list.
+
+What is on stage shows as dashed chips, and **×** leaves one out. **Add** keeps the current references in the message while you pick something else, such as a second screen to compare. Type `@` to point at a screen, an element with an anchor on this screen, or a comment. **⌘/Ctrl + Enter** sends. The agent edits the prototype in place, and the viewer reloads it. Its replies link back into the prototype: a link like `[the confirm button](prototype:?screen=review&component=confirm-booking&viewport=mobile)` shows that screen, picks that component and switches the viewport. A link to something the prototype does not have is struck through. The session's page on maestro shows the same conversation, and its links open the running viewer.
+
+The tab holds a token scoped to that one session's `/prototype` routes, and the daemon allows cross-origin requests from that prototype server only. Opened from a `prototype-lab dev` you started yourself, the tab says there is no session and does nothing else. A tab from another maestro release than the daemon you run is refused with `protocol_mismatch`, and the tab tells you to update `vinta-ai-maestro`.
+
+**Into the plan.** **Generate plan** on an approved prototype session, or on its spec, where the prototype is ticked by default, starts `plan-feature` with two inputs: the spec and the prototype folder. The plan reads the prototype before its interview. The prototype's open questions become plan decisions, and its notes on shared components become phase changes. Each UI phase names the screens and anchors it builds, so its review can open the prototype on what it checks. The prototype is read-only to the plan.
+
+[SPEC.md § 22](SPEC.md#22-hosted-prototyping) has the protocol.
+
 ## Walkthrough — two phases in parallel
 
 A repository with two phases that depend on nothing, so both belong to wave 1 and both run at once.
