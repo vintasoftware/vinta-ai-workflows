@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 
+import { prototypeTurnBrief } from '../src/authoring/brief.ts'
 import { AuthoringHost } from '../src/authoring/host.ts'
 import {
   atLeast,
@@ -633,5 +634,13 @@ describe('the Maestro tab’s routes (§22.4)', () => {
     } finally {
       await d.close()
     }
+  })
+})
+
+describe('the prototype briefs', () => {
+  it('tell the agent never to bold a prototype: link, which the tab cannot render', () => {
+    const brief = prototypeTurnBrief('prototypes/order-tags', 'prototypes', [])
+    expect(brief).toContain('Never put a link inside bold')
+    expect(brief).toContain('`**[the button](prototype:…)**`')
   })
 })

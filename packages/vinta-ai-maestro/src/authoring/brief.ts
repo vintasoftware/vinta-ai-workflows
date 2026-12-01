@@ -226,7 +226,8 @@ const PROTOTYPE_LINKS = [
   'viewer: `[the confirm button](prototype:?screen=review&variant=default&component=confirm-booking&viewport=mobile)`',
   'shows a screen state, picks a component by its anchor id or selector and switches the viewport;',
   '`[the timezone question](prototype:?note=choose-time-timezone)` opens a comment. Leave out what you',
-  'do not need: `prototype:?screen=review` is enough to show a screen.',
+  'do not need: `prototype:?screen=review` is enough to show a screen. Never put a link inside bold',
+  'or italics (`**[the button](prototype:…)**`): the tab shows that as raw text. Bold the words around it.',
 ]
 
 function feedbackContract(folder: string, prototypesDir: string): string[] {
