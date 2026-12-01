@@ -41,6 +41,23 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `(cd "$WT_PATH" && run uv sync)` form aborted under `--dry-run`, before
   the worktree exists. Projects that already generated the scripts can make
   the same two edits by hand.
+- **The plan-execution skills run in a repository with no remote.**
+  `implement-plan`, `integrate-phase` and `amend-plan` pushed, fetched and
+  read `origin/<branch>` unconditionally, so a local-only project with
+  `pr_creation: branches-only` failed at the first push. They now carry a
+  **No remote** section: when `git remote get-url origin` fails, they skip
+  pushes and fetches, read `origin/<branch>` as `<branch>`, base worktrees on
+  the local default branch, and leave prs-context files `pending` instead of
+  running `open-pr.sh`. `prepare-worktree` and the `VINTA_WORKTREE_BASE_REF`
+  contract follow the same rule. Re-run `vinta-derive-skills` (or
+  `vinta-sync-ai-tools`) to pick it up.
+- **Rendered plan-execution skills read cleanly.** The implementer prompt
+  now wraps the new-test and scoped-test commands in backticks like every
+  other command, and `vinta-derive-skills` says command placeholders render
+  bare. `amend-plan`'s subagent rule now takes `{{PR_RULE_TAIL}}` in the
+  same "never branch, push, or …" form as `implement-plan`, and the table
+  spells out its values. The table also listed the stacked and modular
+  checklists as empty and 3 items; both have 5.
 
 ## [0.10.0] — 2026-11-26
 
