@@ -13,6 +13,8 @@ Author the project's `ai-tools/skills/<name>/SKILL.md` files. Skills are reusabl
 
 Plus `<project.ai_plans_dir>/.gitkeep` (default `ai-plans/.gitkeep`) when that directory does not exist yet. See **Create the plan directory** below.
 
+Plus `REVIEW.md` at the repository root: the review standard every phase review applies. See **Write REVIEW.md** below.
+
 ## Inputs
 
 1. Inventory from [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md), specifically `existing_ai_artifacts.skills` — every skill file already in the repo with name, description, classification (`vinta-managed` / `foundation-shape` / `project-custom`).
@@ -314,6 +316,19 @@ Render each template (expand includes → substitute placeholders → write), pr
 The first five are the **plan-execution unit** — render them together (they share partials + placeholders + cross-links); a change to one partial ripples to every shell that includes it.
 
 **Create the plan directory.** `implement-plan` and `amend-plan` link to `{{PLAN_DIR}}/` (`../../../ai-plans/`), and `plan-feature` / `create-spec` write there. On a fresh project nothing has created it yet, so the links dangle and git has no directory to track. When `{{PLAN_DIR}}/` does not exist, create it with an empty `.gitkeep` file. Leave an existing directory as it is.
+
+**Write REVIEW.md.** `thermo-nuclear-review-loop` ships verbatim from upstream, so project review rules never go into it. Its reviewer reads a project-root `REVIEW.md` *instead of* the skill's built-in Review Standard. That makes `REVIEW.md` the one place a project adds rules. Every phase review that `review-phase` runs reads it too.
+
+[resources/review-md-template.md](resources/review-md-template.md) does two things. It points the reviewer at the skill's Review Standard in full, so the standard is never copied and never drifts. It then adds a **Project rules** section. Read before you write:
+
+- **No `REVIEW.md`:** write the template as it is.
+- **A `REVIEW.md` that already has the template's `### Test a reachable change through its entry point` rule:** leave it untouched.
+- **Any other `REVIEW.md`:** it is the team's own standard, and the reviewer reads only that file. Read it, then ask with the structured question tool: *"REVIEW.md replaces the review skill's built-in standard. How should the entry-point test rule get in?"*
+  - **Append the rule (Recommended).** Add the template's `## Project rules` section, or just the rule under an existing `## Project rules`, at the end. Change nothing else.
+  - **Point it at the skill's standard as well.** Also prepend the template's opening (the two-item "Apply both of these" list), so the reviewer applies the skill's standard alongside the team's text. Choose this when the existing file is a short list of house rules rather than a full standard.
+  - **Leave REVIEW.md as it is.** Report that the phase reviews will not check for entry-point tests.
+
+Never overwrite or reorder the team's existing text.
 
 Validate each output before saving: **no `<!-- include: … -->` marker and no `{{PLACEHOLDER}}` may survive** (angle-bracket runtime slots like `<WORKROOT>` / `<BASE_BRANCH>` / `<RESOLVED-already-bound>` are expected to remain — they are execution-time, not derive-time). If a placeholder survives, the shell/partial needs a substitution rule. Cross-link check: the conductor's links to `implement-phase` / `review-phase` / the integrate variant resolve, and `amend-plan` / `systematic-debugging` → `review-phase` resolve. `systematic-debugging` adds the two MCP-related placeholders; if a project picks an observability tool the catalogue doesn't list, ask the user for a free-form snippet (heading, required calls, fields to extract) and inline it before saving — and consider upstreaming the snippet to [resources/systematic-debugging-mcp-tools.md](resources/systematic-debugging-mcp-tools.md).
 

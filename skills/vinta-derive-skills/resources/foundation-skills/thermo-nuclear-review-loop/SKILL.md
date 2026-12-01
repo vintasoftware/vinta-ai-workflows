@@ -3,10 +3,10 @@ name: thermo-nuclear-review-loop
 description: Iteratively review and fix a commit, branch, ref, range, current change set, or historical feature until an independent reviewer explicitly approves it under a strict code-quality standard. Use for a thermo-nuclear review loop, strict review/fix cycles, or when a change must survive an adversarial reviewer without growing defensive code.
 disable-model-invocation: true
 metadata:
-  version: "3"
+  version: "6"
 ---
 
-# Thermo-Nuclear Review Loop v3
+# Thermo-Nuclear Review Loop v6
 
 You are the **fixer**: the agent running this skill in the host session (Claude Code or Codex). You spawn one **reviewer**, independently verify its findings, fix the justified ones, and repeat until it explicitly approves. There is no separate fixer agent.
 
@@ -26,9 +26,14 @@ If the ref cannot be resolved or the scope is ambiguous, stop and ask.
 
 **Model**: an Opus-like model, meaning the highest or second-highest model on the default plan for that agent (Claude: Opus; Codex: the top or second reasoning model). Name the tier, never a specific model id.
 
-**Reasoning effort**: a Claude reviewer runs at its highest effort. A Codex reviewer runs at `high` or lower throughout the loop; configure that explicitly when spawning a subagent or starting a cross-host session, including when the host uses a higher effort setting.
+**Reasoning effort**: every agent this loop starts runs at `high` effort, or that agent's equivalent setting, throughout the loop: a Claude reviewer, a Codex reviewer, and a helper agent if you start one. Set it explicitly when spawning a subagent or starting a cross-host session, including when the host session runs at a different effort.
 
-**Host**: when the reviewer runs on the same agent as the host, spawn a subagent with a stable name (`tnr-reviewer`) and keep it for the whole loop so later passes reuse its context. When the reviewer runs on a different agent, use `acpx` with a named persistent session (see Host notes). The user chooses; default to the same host.
+**Host**: the user chooses whether the reviewer runs on the same agent as the host or on a different one; default to the same host. The two kinds start differently:
+
+- **Same-host reviewer**: a subagent with a stable name (`tnr-reviewer`), kept for the whole loop so later passes reuse its context.
+- **Cross-host reviewer**: an `acpx` command that you run yourself from your own shell tool. The named acpx session keeps the reviewer alive across passes: create it once with `sessions ensure --name tnr-reviewer`, then send every pass to it with `-s tnr-reviewer --ttl 0`. The full commands, and how each host waits for the verdict, are in Host notes.
+
+A helper agent between you and acpx costs a model and a context window and puts the model choice in its hands; if you start one anyway, give it the cheapest tier (Claude: Haiku or Sonnet), never the Opus-like tier.
 
 **Brief**: before spawning, check for a project-root `REVIEW.md`. If it exists, the reviewer reads only that file as its standard. Otherwise the reviewer reads the Review Standard section of this skill: point at this file's path, or paste the section when the reviewer is a different agent that cannot see this skill.
 
@@ -67,7 +72,7 @@ A finding goes to the human, not to the fix, when it depends on a decision that 
 
 Fix every other justified finding first. Then, once per iteration, put the gate items to the user in one batch: each with the finding, the evidence, the reviewer's recommendation in its own words, and yours. The default recommendation for triggers 1 and 2 is "reject the finding". Use the host's structured question tool when it has one; otherwise end the turn with the questions in plain text. Wait for the answers.
 
-Record each answer as a **settled decision**: what was asked, what was decided, and the date. Settled decisions go into every later reviewer prompt. The reviewer may re-raise one only with new evidence; you decide whether the evidence changes the answer.
+Record each answer as a **settled decision**: what was asked, what was decided, and the date. Settled decisions go into every later reviewer prompt. The reviewer may re-raise one only with new evidence; you decide whether the evidence changes the answer. A settled decision about a line of the change also goes into the next iteration commit as a `Settled-decision` line (see Commit), so it reaches every later reader of the history, not only this loop.
 
 Gate interviews do not count as iterations.
 
@@ -91,7 +96,7 @@ Adding a lint rule, tightening typing, or adding a script counts as a fix and ne
 
 **Verify.** Run the repository's build and test commands, plus focused checks the affected code warrants (sanitizers, concurrency checks, format and lint). Separate environment-only failures from regressions; report both.
 
-**Commit.** One commit per iteration on the current branch, message naming the iteration and the findings it addresses, so each cycle stays reviewable. Run uncommitted only if the user asked for that or the tree held unrelated changes at the start. Never push or publish unless the user asks.
+**Commit.** One commit per iteration on the current branch, so each cycle stays reviewable. Write the message for a reader of `git log` who never saw the review. The subject follows the repository's own convention (type and scope where it uses them) and says what the code does differently now; the body gives each change with the behavior it alters and why, in the project's words, and records a settled decision by the trade-off it settles and its date. After the prose, add one line per settled decision about a line of the change, at the end of the message next to `Co-Authored-By`: `Settled-decision: <path>:<line> <the question asked>? <what was decided and why>`, all on one line, where `<line>` is the line the decision is about in this commit's version of the file, or `<line>:old` for a line the change deleted, numbered as in this commit's parent. The commit's author and date are the decision's. pr-review reads these lines and shows each decision as a resolved attention point titled by the question, with the answer as its reason, so the canvas does not ask the human again. Write the gate's question as one sentence whose only `?` ends it, since the first `?` and a space outside backticks end the question. A decision about no particular line stays in the prose. When this iteration changes a line an earlier `Settled-decision` is about, repeat that decision's line in this commit, numbered as in this commit's version: pr-review shows a decision as a point only while its line reads as it did in the decision's commit. The iteration number, the pass, and the reviewer's finding numbers belong to the iteration report, so they stay out of the message. Run uncommitted only if the user asked for that or the tree held unrelated changes at the start. Never push or publish unless the user asks.
 
 **Iteration report** (to the user, every iteration): findings fixed, gated, rejected with counter-evidence; the reason for each new file; verification results.
 
@@ -170,13 +175,15 @@ An orchestrator such as vinta-ai-maestro can run this skill as a phase's review 
 
 ## Host notes
 
-- **Claude Code host, same-host reviewer**: `Agent` tool with `model` set to the Opus-like tier, `name: tnr-reviewer`, `run_in_background: false`; continue it with `SendMessage` on later passes. Ask gate questions with `AskUserQuestion`.
-- **Codex host, same-host reviewer**: Codex has built-in subagents; spawn one, keep its handle, and message it on later passes. Its structured question tool works only in Plan mode, so ask gate questions by ending the turn in plain text. Under the default workspace-write sandbox a commit may trigger an approval prompt because `.git` can be protected; accept it, the commit is part of the loop.
-- **Cross-host reviewer via acpx**: create one named session and reuse it every pass so context persists; deny ACP writes while keeping reads and terminal:
+- **Claude Code host, same-host reviewer**: `Agent` tool with `model` set to the Opus-like tier, `effort: high`, `name: tnr-reviewer`, `run_in_background: false`; continue it with `SendMessage` on later passes. Ask gate questions with `AskUserQuestion`.
+- **Codex host, same-host reviewer**: Codex has built-in subagents; spawn one with `reasoning_effort: high` and `fork_turns: "none"`, since a full-history fork inherits the host's effort and takes no override; keep its handle, and message it on later passes. Its structured question tool works only in Plan mode, so ask gate questions by ending the turn in plain text. Under the default workspace-write sandbox a commit may trigger an approval prompt because `.git` can be protected; accept it, the commit is part of the loop.
+- **Cross-host reviewer via acpx**: run these yourself from your shell tool. Create one named session and send every pass to it so context persists; deny ACP writes while keeping reads and terminal:
 
     ```bash
-    acpx --approve-reads --non-interactive-permissions deny <agent> sessions ensure --name tnr-reviewer
-    acpx --approve-reads --non-interactive-permissions deny <agent> -s tnr-reviewer -f review-prompt.md
+    acpx --approve-reads --non-interactive-permissions deny --model <id> <agent> sessions ensure --name tnr-reviewer
+    acpx codex set reasoning_effort high -s tnr-reviewer   # Codex reviewer
+    acpx claude set effort high -s tnr-reviewer            # Claude reviewer
+    acpx --approve-reads --non-interactive-permissions deny --ttl 0 --format quiet <agent> -s tnr-reviewer -f <scratch>/review-prompt.md
     ```
 
-    `<agent>` is `claude` or `codex`. Use `--model` to request the Opus-like tier when the adapter advertises models (Codex also takes `--config-option reasoning_effort=high`). From a Codex host, acpx needs network, which the default sandbox blocks: expect one approval prompt. Paste the Review Standard (or `REVIEW.md`) into the prompt file when the reviewer agent cannot read this skill. The tree-integrity check in Spawn the reviewer is the real guard; the flags reduce the chance of needing it.
+    `<agent>` is `claude` or `codex`; `--model` requests the Opus-like tier when the adapter advertises models. Run the one `set` line that matches the reviewer, after `sessions ensure` and before the first pass; each adapter names its effort option differently. Keep the prompt file outside the tree, so the integrity check sees only the reviewer's changes. On Claude Code, run the pass with `run_in_background: true`, wait for the completion notification, and read the verdict from the task output it names. On Codex, run the pass in the foreground; the tool result is the verdict. `--ttl 0` keeps the session's process up between passes; close it with `acpx <agent> sessions close tnr-reviewer` when the loop ends. From a Codex host, acpx needs network, which the default sandbox blocks: expect one approval prompt. Paste the Review Standard (or `REVIEW.md`) into the prompt file when the reviewer agent cannot read this skill. The tree-integrity check in Spawn the reviewer is the real guard; the flags reduce the chance of needing it.

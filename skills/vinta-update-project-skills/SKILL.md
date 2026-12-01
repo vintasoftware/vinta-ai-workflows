@@ -133,6 +133,8 @@ For each `outdated` skill where the user said `Apply`:
 
 After each write, log: `[updated] ai-tools/skills/<name>/SKILL.md`.
 
+**Then check `REVIEW.md`.** Project review rules live in a project-root `REVIEW.md`, never in the verbatim `thermo-nuclear-review-loop` skill. A project bootstrapped before that file existed has none, or has one without the current rules. Apply the **Write REVIEW.md** step of [vinta-derive-skills](../vinta-derive-skills/SKILL.md) with its template, `vinta-derive-skills/resources/review-md-template.md`, and its structured question. Read the existing file first, never overwrite it, and log `[updated] REVIEW.md` or `[unchanged] REVIEW.md`.
+
 ### 8. Re-run the per-vendor setup script
 
 The project's `ai-tools/scripts/setup-ai-tools.mjs` (installed by [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md)) materializes vendor-specific copies. After updating canonical skills, run it so each vendor's `<vendor>/skills/` symlink/copy resolves to the new content:

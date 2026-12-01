@@ -41,6 +41,51 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `implement-plan` still finds an older `_IMPLEMENTATION_PLAN.md` plan,
   because its `*_PLAN.md` glob matches both. Existing plans need no rename;
   `vinta-migrate-plans-specs` offers one.
+- **Plans test a user-facing change the way the user reaches it.** In an
+  end-to-end run, agents shipped an app whose first-run "New list" form
+  answered 405. The form posted to a route with no action. The app's tests
+  and every review passed, because each test called the action's internal
+  helper directly and never went through the router.
+  - `plan-feature` now requires every phase a person or client reaches to
+    ship an **Entry point** test. The test goes through the framework's own
+    request or command entry point (React Router's request handler, Django's
+    test client, a Rails request spec, `supertest` and the like). It covers
+    every state in which a different route answers, the empty or first-run
+    state included, with or without e2e coverage.
+  - Such a phase's `Acceptance:` line names the URL and method, or the screen
+    and control, it is checked through. "Through the action layer" no longer
+    counts.
+  - Phase reviews raise a finding when a reachable change is tested only
+    below its entry point. The rule lives in the project's `REVIEW.md` (see
+    below), not in the review skill, which is copied verbatim from upstream.
+  - Re-run `vinta-update-project-skills` to pick these up.
+- **The bootstrap writes a project-root `REVIEW.md`.** The
+  `thermo-nuclear-review-loop` reviewer reads `REVIEW.md` instead of the
+  skill's built-in Review Standard. `vinta-derive-skills` now writes one
+  from a template that points the reviewer at that standard in full and
+  adds a **Project rules** section, starting with the entry-point test rule.
+  The standard is never copied, so it cannot drift. Teams add their own
+  rules there.
+  - An existing `REVIEW.md` is never overwritten. The bootstrap reads it and
+    asks whether to append the rule, point the file at the skill's standard
+    as well, or leave it alone.
+  - `vinta-update-project-skills` runs the same check for projects
+    bootstrapped before this.
+- **`thermo-nuclear-review-loop` is updated to upstream v6** (from
+  pr-review-canvas). Every agent the loop starts runs at `high` effort. The
+  acpx host notes are fuller. Iteration commits are written for readers of
+  `git log` and carry `Settled-decision:` trailers, which pr-review shows as
+  resolved points. The vinta copy keeps its two local additions:
+  `disable-model-invocation: true` and the **Under an orchestrator**
+  section.
+- **`plan-feature`'s examples no longer assume Django.** The tier rubric, the
+  crew example and `resources/ai-models.yaml` described the tiers in DRF and
+  Postgres terms (viewsets, `__init__.py`, `vw_*` views). They now use terms
+  that fit any stack. The project-skills table used to list skills from the
+  project this was extracted from (`create-postgres-view`,
+  `graphql-public-query` and others) as if every project had them. It now
+  tells the planner to list the project's own `ai-tools/skills/` and
+  reference only what is there.
 
 ### Fixed
 

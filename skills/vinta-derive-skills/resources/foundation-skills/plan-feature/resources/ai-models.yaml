@@ -41,9 +41,10 @@ tiers:
   - tier: 1
     label: cheapest/fastest (boilerplate, exact-precedent edits)
     use_for: >-
-      single migration adding column or index, exporting from __init__.py,
-      registering admin, scaffolding empty Django app, thin serializer
-      mirroring existing pattern verbatim.
+      single migration adding a column or index, re-exporting from a
+      package's index module, registering a route or an admin entry,
+      scaffolding an empty module or app, a thin handler or serializer
+      mirroring an existing one verbatim.
     models:
       anthropic:
         - id: claude-haiku-5-5
@@ -56,9 +57,10 @@ tiers:
   - tier: 2
     label: standard pattern application
     use_for: >-
-      repository methods, DRF serializer with non-trivial validation, ViewSet
-      wiring with filterset, pytest unit/integration tests against established
-      fixtures, simple HStore/ArrayField additions.
+      repository or data-access methods, request validation with non-trivial
+      rules (a serializer, a schema, a form object), wiring a handler with
+      filters and pagination, unit, integration and entry-point tests against
+      established fixtures, simple column-type additions.
     models:
       anthropic:
         - id: claude-sonnet-5-5
@@ -72,8 +74,8 @@ tiers:
     label: multi-file orchestration, business logic, architectural / hard
     use_for: >-
       use case coordinating across repositories with non-trivial branching,
-      new vw_* view + non-managed model + migration, serializer with
-      cross-field validation affecting use-case behavior, integration tests
+      a new database view with the model that reads it and its migration,
+      cross-field validation that changes use-case behavior, integration tests
       covering concurrency edges, and hard but well-specified work: cycle
       detection in user-mutable trees, transactional batch protocols with
       deferred constraints, partitioned-to-partitioned FK design, perf tuning

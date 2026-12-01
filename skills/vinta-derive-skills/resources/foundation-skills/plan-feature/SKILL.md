@@ -308,7 +308,18 @@ Reviewer should read ≤4000 LoC + understand in isolation. Guidelines:
 - **One coherent concern per phase.** "Add field + write migration + wire into the 4 use cases that read it" is one concern, so one phase. "…+ rewrite 3 unrelated SQL views" adds a second concern a reviewer has to load separately, so that part is its own phase.
 - **Independently mergeable.** Phase N merged + Phase N+1 stalled → system still working. No half-finished features behind flag with no flag-on path.
 - **Own tests.** Every phase ships unit/integration tests. No "tests come in Phase 8."
-- **Acceptance criterion.** Each phase ends with one-line "Acceptance:" — literally testable.
+- **Test through the entry point.** A phase that adds or changes something a person or a client reaches ships at least one test that enters through the framework's own request or command entry point, not through the internal function the entry point calls. That covers a page, a form, a route, an endpoint, a CLI command and a webhook. Examples of such a test:
+  - a request through React Router's or Remix's request handler, or against the built server;
+  - Django's or Flask's test client;
+  - a Rails request spec;
+  - Phoenix's `ConnTest`;
+  - `supertest` against an Express or Nest app;
+  - the CLI's `main` run with real arguments.
+
+  Unit tests of the helpers stay. The reason is that wiring bugs live in the routing layer: a form that posts to a route with no action, an index route reached without its marker, a method the route does not accept, middleware that turns the request away. A test that calls the helper directly passes straight by every one of them.
+  - **Cover every state that changes which route answers.** The empty or first-run screen often renders the same control from a different route than the populated screen, so test both when they differ.
+  - **This holds whether or not e2e coverage was opted into.** With it, the phase's e2e spec can be that test. Without it, nothing else will start the app and press the button.
+- **Acceptance criterion.** Each phase ends with one-line "Acceptance:" — literally testable. For a phase a person or client reaches, the line names how they reach the change (the URL and method, or the screen and the control) and holds when checked through that entry point. "Through the action layer", "through the service" or any other internal seam does not satisfy it.
 
 ### Phase granularity (confirm in Step 0)
 
@@ -324,7 +335,7 @@ Cross-cutting infra (shared types, migration, scaffolding) lands in a foundation
 <!-- e2e:start -->
 ### Phases creating a new UI flow ship happy-path E2E — only when e2e coverage was opted into
 
-**Gated on the Step 0 group I "E2E coverage" answer, which defaults to NO.** When e2e coverage was **not** opted in (the default), skip this section entirely: phases ship unit + integration tests only, name no e2e spec, and add no `QA_USE_CASES.md` / `pr-screenshots/` machinery. E2E specs make the implementation run take a lot longer, so they are opt-in per plan, not automatic.
+**Gated on the Step 0 group I "E2E coverage" answer, which defaults to NO.** When e2e coverage was **not** opted in (the default), skip this section entirely: phases ship unit, integration and entry-point tests (see "Test through the entry point"), name no e2e spec, and add no `QA_USE_CASES.md` / `pr-screenshots/` machinery. E2E specs make the implementation run take a lot longer, so they are opt-in per plan, not automatic.
 
 **When e2e coverage was opted in:** every phase that introduces or substantially changes a user-facing flow (new page, new modal, new wizard step, new gated action) ships a Playwright e2e test covering at least the happy path in the same MR. Follow the [add-e2e-test](../add-e2e-test/SKILL.md) skill: pick the next free `PA###` / `PR###` id, update `QA_USE_CASES.md` at the repo root, add the page object + spec. **No `QA_USE_CASES.md` in the project yet?** Run [create-qa-use-cases](../create-qa-use-cases/SKILL.md) first to bootstrap the doc from this plan + spec — add-e2e-test appends, it doesn't create.
 
@@ -358,6 +369,7 @@ Spec use-case: {SPEC **Decisions → Use-cases** id/name(s) this phase implement
 Tests:
 - **Unit**: {file path} — {what it covers}.
 - **Integration**: {file path} — {what it covers, including edge cases user flagged in Step 0, AND flag-off test proving existing callers see no behavior change}.
+- **Entry point** (every phase a person or client reaches): {file path} — {the request or command it sends through the framework's entry point, and from which states: the empty or first-run state too when a different route answers it}. See "Test through the entry point".
 <!-- e2e:start -->
 - **E2E** (only when e2e coverage was opted into at Step 0 AND this phase reaches the browser): {e2e/tests/<app>/<id>-<slug>.spec.ts} — happy path covering the new flow. Spec writes screenshots to the Playwright default output dir via `testInfo.outputPath(...)`; post-run copy step moves them into `pr-screenshots/<id>-<step>.png`. Follow [add-e2e-test](../add-e2e-test/SKILL.md).
 <!-- e2e:end -->
@@ -368,7 +380,7 @@ Tests:
 
 **Reusable skills**: {invoke `Skill(name)` — see "Project skills"}.
 
-Acceptance: {one literal statement true after merge + deploy of this phase, only this phase}.
+Acceptance: {one literal statement true after merge + deploy of this phase, only this phase. For a change a person or client reaches, name the URL and method, or the screen and the control, it is checked through}.
 ```
 
 ### Gate behavior changes behind feature flag by default
@@ -461,8 +473,8 @@ First thing under **Phased Rollout**, before the **Execution graph**:
 | Agent | Tier | Takes | Why this tier |
 |---|---|---|---|
 | `tier1` | 1 | Phase 0, Phase 4 | An empty module and a flag deletion — exact precedent, both of them. |
-| `tier2-1` | 2 | Phase 1 | A DRF viewset mirroring `@app/tags/api/views.py` almost line for line. |
-| `tier2-2` | 2 | Phase 1b, Phase 2 | Serializer with cross-field validation; the producer stub is the same shape. |
+| `tier2-1` | 2 | Phase 1 | An API handler mirroring `@app/tags/api/handlers.ts` almost line for line. |
+| `tier2-2` | 2 | Phase 1b, Phase 2 | Request validation with cross-field rules; the producer stub is the same shape. |
 | `tier3` | 3 | Phase 3 | Cycle detection over a user-mutable tree — hard, but the plan names the algorithm, so nothing about it is exploratory. |
 ```
 
@@ -501,13 +513,13 @@ When those two genuinely cannot both hold, **the floor wins and the plan says so
 **Concrete model IDs per tier live in [resources/ai-models.yaml](resources/ai-models.yaml) — read that file when staffing the roster. Never recall model names from memory; they go stale as vendors ship.** The tiers below define *when* each applies (stable judgement); the IDs drift, and a nightly job keeps the resource current. Note the file's `last_verified` date — if it's far in the past, the IDs may be stale; flag that rather than trusting them blindly.
 
 #### Tier 1 — cheapest/fastest (boilerplate, exact-precedent edits)
-**Use for**: single migration adding column or index, exporting from `__init__.py`, registering admin, scaffolding empty Django app, thin serializer mirroring existing pattern verbatim.
+**Use for**: single migration adding a column or index, re-exporting from a package's index module, registering a route or an admin entry, scaffolding an empty module or app, a thin handler or serializer mirroring an existing one verbatim.
 
 #### Tier 2 — standard pattern application
-**Use for**: repository methods, DRF serializer with non-trivial validation, ViewSet wiring with filterset, pytest unit/integration tests against established fixtures, simple HStore/ArrayField additions.
+**Use for**: repository or data-access methods, request validation with non-trivial rules (a serializer, a schema, a form object), wiring a handler with filters and pagination, unit, integration and entry-point tests against established fixtures, simple column-type additions.
 
 #### Tier 3 — multi-file orchestration, business logic, architectural / hard
-**Use for**: use case coordinating across repositories with non-trivial branching, new `vw_*` view + non-managed model + migration, serializer with cross-field validation affecting use-case behavior, integration tests covering concurrency edges — and hard but well-specified work: cycle detection in user-mutable trees, transactional batch protocols with deferred constraints, partitioned-to-partitioned FK design, perf tuning slow query against partitioned hot table, debugging heisenbug.
+**Use for**: use case coordinating across repositories with non-trivial branching, a new database view with the model that reads it and its migration, cross-field validation that changes use-case behavior, integration tests covering concurrency edges — and hard but well-specified work: cycle detection in user-mutable trees, transactional batch protocols with deferred constraints, partitioned-to-partitioned FK design, perf tuning slow query against partitioned hot table, debugging heisenbug.
 
 #### Tier 4 — exploratory / new complex UI (reserved)
 **Use only for**: work that is really exploratory — no precedent in the codebase and the shape of the solution still open (a spike, a prototype, a design the phase itself has to discover) — or a **new complex UI**: a new screen or flow with non-trivial interaction state, a new design-system component, drag-and-drop, a canvas or visual editor.
@@ -586,22 +598,20 @@ What this costs, and what to weigh when sizing the roster:
 
 ## Project skills to leverage
 
-Skills under the project's `ai-tools/skills/` directory encode hard-won conventions. **Reference by name in each relevant phase** so implementer invokes via `Skill(name)` instead of re-deriving.
+Skills under the project's `ai-tools/skills/` directory encode hard-won conventions. **List that directory and read each skill's `description` before writing the phases**, then **reference by name in each relevant phase** so implementer invokes via `Skill(name)` instead of re-deriving. Only skills that exist there can be referenced. The rows below show the *kind* of match to look for, not skills every project has:
 
-| Skill | Invoke when phase… |
+| A skill like… | Invoke when phase… |
 |---|---|
-| `create-model` | adds new Django model / database table |
-| `create-postgres-view` | adds or modifies `vw_*` (or MV, function, type) |
-| `create-postgres-function` | adds or modifies `CREATE FUNCTION` / `upsert_ct_*` / `ft_*` / aggregate |
-| `create-cloud-function` | scaffolds new serverless function |
-| `create-data-export` | adds async CSV/Excel export |
-| `create-data-import` | adds CSV import |
-| `graphql-public-query` | adds a query/mutation under the project's public GraphQL module |
-| `write-tests` | writes pytest unit/integration tests following fixture catalog + snapshot conventions |
+| `create-model` | adds a model or a database table |
+| `create-db-view` | adds or modifies a database view, function or materialized view |
+| `add-endpoint` | adds an API route or endpoint following the project's conventions |
+| `create-data-export` | adds an async CSV or Excel export |
+| `add-one-off-script` | adds a one-off operational script |
+| `write-unit-test` | writes unit or integration tests following the project's fixture conventions |
 
 In phase:
 
-> **Reusable skills**: `create-postgres-view` (for the relevant `vw_*.sql` change); `write-tests` (for the integration test under the project's integration-tests dir).
+> **Reusable skills**: `create-db-view` (for the view change); `write-unit-test` (for the integration test).
 
 No clean skill match? Omit line — don't fabricate.
 
@@ -1283,6 +1293,7 @@ When in doubt, model the plan after a recent example in `ai-plans/` — look for
 - [ ] Every phase is assigned to a member whose tier is **at or above** the rubric tier its work implies — no phase handed down a tier to save money.
 - [ ] Every phase carries an `**Effort**:` line. The level starts from its tier's starting effort and moves at most one step, with a reason. There is no `max`, `low` only where the plan dictates every change and the gates prove it, no Tier 3 or 4 phase below `high`, and every `xhigh` names what `high` would miss. Every workflow node carries the same level as `effort`.
 - [ ] **Execution graph** carries the Agent column, and an **Idle** note naming who has nothing to do in which wave. A wave that serializes because the roster is smaller than it is called out rather than left to be discovered at run time.
+- [ ] Every phase a person or client reaches has an **Entry point** test that goes through the framework's request or command entry point, from every state that changes which route answers (empty or first-run included). Its `Acceptance:` names how the change is reached. No phase relies on a later check, or on someone else's browser run, to prove its routes work.
 <!-- e2e:start -->
 - [ ] **If e2e coverage was opted into at Step 0:** every phase introducing a new UI flow has an **E2E happy-path test** in its Tests block, with screenshot output to `pr-screenshots/`. If it was not opted into (default), **no phase carries an e2e spec** and there is no `QA_USE_CASES.md` / `pr-screenshots/` reference.
 <!-- e2e:end -->
