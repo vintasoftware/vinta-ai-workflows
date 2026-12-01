@@ -559,11 +559,23 @@ function PoolRow({
         aria-label={`${resource.id} occupancy`}
         className="meter h-1.5 bg-muted *:data-[slot=progress-indicator]:bg-tone-active"
       />
-      <Hint className="text-xs">
-        {resource.holders.length === 0 ? 'idle' : `held by ${resource.holders.join(', ')}`}
+      <Hint className="text-xs" data-holders>
+        {holdersCaption(resource)}
       </Hint>
     </div>
   )
+}
+
+/**
+ * Who holds the pool, agreeing with its count. `held` is the live pool and
+ * `holders` the journal's lease rows; when the two disagree, the count is the
+ * truth, so a full pool is never captioned `idle`.
+ */
+export function holdersCaption(resource: Pick<RunSnapshot['resources'][number], 'held' | 'holders'>): string {
+  const { held, holders } = resource
+  if (holders.length === 0) return held === 0 ? 'idle' : `${held} held`
+  const unnamed = held - holders.length
+  return `held by ${holders.join(', ')}${unnamed > 0 ? ` and ${unnamed} more` : ''}`
 }
 
 function GateQueue({
