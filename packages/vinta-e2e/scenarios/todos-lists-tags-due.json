@@ -16,7 +16,7 @@
     ]
   },
   "spec": {
-    "prompt": "A local TODOs app with lists, tags and due dates. Todos live in lists I create, rename and delete, picked from a sidebar. A todo can be marked done, renamed, deleted, given tags I can filter by, and an optional due date; overdue todos stand out and a list can be sorted by due date. Everything is kept in a SQLite file on the server, read and written only through React Router loaders and actions. Single user, no login.\n\nAcceptance is checked by a scripted browser, so these controls must carry exactly these accessible names: the sidebar's \"New list\" button, whose name field is labelled \"List name\" and saves on Enter; the todo form's fields \"New todo\", \"Tags\" (comma-separated) and \"Due date\" (a date input), and its \"Add todo\" button; each todo's checkbox \"Done: <title>\"; a \"Sort by due date\" control; and one \"Filter by <tag>\" control per tag."
+    "prompt": "A local TODOs app with lists, tags and due dates. Todos live in lists I create, rename and delete, picked from a sidebar. A todo can be marked done, renamed, deleted, given tags I can filter by, and an optional due date; overdue todos stand out and a list can be sorted by due date. Everything is kept in a SQLite file on the server, read and written only through React Router loaders and actions. Single user, no login.\n\nEvery control has an accessible name, and these ones exactly: the sidebar's \"New list\" button, whose name field is labelled \"List name\" and saves on Enter; the todo form's fields \"New todo\", \"Tags\" (comma-separated) and \"Due date\" (a date input), and its \"Add todo\" button; each todo's checkbox \"Done: <title>\"; a \"Sort by due date\" control; and one \"Filter by <tag>\" control per tag."
   },
   "prototype": {
     "notes": "Desktop first. Show the sidebar with lists, a list with tags and due dates (one overdue), the tag filter, sorting by due date, and the first-run state.",
@@ -29,8 +29,7 @@
     { "match": "who (is|are|will).*(use|using)", "pick": ["One person"] },
     { "match": "(today|currently|right now).*(track|keep|manage)|how .*today", "text": "A notes file with a heading per project. Nothing sorts by date, overdue things get buried, and tags are just words I search for." },
     { "match": "hypothesis|success|how will (we|you) know", "text": "If we build this, I stop missing due dates: nothing overdue goes unnoticed for more than a day. It did not work if I still keep the notes file." },
-    { "match": "journey|walk ?through|scenario", "text": "I open the app on my Work list, add 'Send the invoice' due Friday tagged billing, sort by due date, filter by the billing tag, and tick the done ones. Later I create a Home list from the sidebar and rename it to Household." },
-    { "match": "\\bAPI\\b|\\bCLI\\b|other (client|interface)s?", "pick": ["No"] }
+    { "match": "journey|walk ?through|scenario", "text": "I open the app on my Work list, add 'Send the invoice' due Friday tagged billing, sort by due date, filter by the billing tag, and tick the done ones. Later I create a Home list from the sidebar and rename it to Household." }
   ],
   "defaultText": "Keep it simple: a single person on their own machine, no accounts, nothing beyond what the feature description says.",
   "expect": {

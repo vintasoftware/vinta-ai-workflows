@@ -58,7 +58,7 @@ The run exits 1 when any stage fails. A stage fails when:
 
 A scenario is JSON (`src/scenario.ts` has the type) with these parts:
 
-- **The feature prompt.** It names the accessible names the demo needs, because a demo can't be scripted against controls an agent names freely. The spec carries them as acceptance criteria.
+- **The feature prompt.** It names the accessible names the demo needs, because a demo can't be scripted against controls an agent names freely. The spec carries them as acceptance criteria. Put them as a plain requirement and never tell the agents the demo exists. A plan that knows an outside browser run is coming hands it the route-level checks instead of writing its own. That happened once: the plan's tests never went through a route, and a 405 on the first-run page shipped.
 - **The bootstrap decisions**, one line each.
 - **Prototype notes and feedback.**
 - **Planner notes.**
