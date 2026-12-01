@@ -24,6 +24,7 @@ on:
     paths:
       - 'packages/vinta-ai-maestro/**'
       - 'packages/design-system/**'
+      - 'packages/vinta-ai-maestro-prototype-lab/**'
       - '.github/workflows/vinta-ai-maestro.yml'
       - 'pnpm-workspace.yaml'
       - 'pnpm-lock.yaml'
@@ -31,6 +32,7 @@ on:
     paths:
       - 'packages/vinta-ai-maestro/**'
       - 'packages/design-system/**'
+      - 'packages/vinta-ai-maestro-prototype-lab/**'
       - '.github/workflows/vinta-ai-maestro.yml'
       - 'pnpm-workspace.yaml'
       - 'pnpm-lock.yaml'
@@ -99,6 +101,14 @@ jobs:
       - name: Design system — typecheck, lint, test
         run: pnpm run typecheck && pnpm run lint && pnpm test
         working-directory: packages/design-system
+
+      # The Maestro tab for prototype-lab (SPEC §22.4) is installed into other
+      # projects but speaks to this daemon: its protocol test parses what it
+      # sends with this package's schemas, so a wire change that breaks it fails
+      # here, beside the change.
+      - name: Prototype-lab tab — typecheck, lint, test, build
+        run: pnpm run typecheck && pnpm run lint && pnpm test && pnpm run build
+        working-directory: packages/vinta-ai-maestro-prototype-lab
 
       - name: Typecheck
         run: pnpm run typecheck
