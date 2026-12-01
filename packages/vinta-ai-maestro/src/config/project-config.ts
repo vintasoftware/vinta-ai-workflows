@@ -5,7 +5,7 @@
  * That file is the project's single source of truth for everything the
  * bootstrap captured, and most of it is not maestro's business. Two parts are:
  *
- * - **`commands`** — the project's test, lint and build lines, which
+ * - **`commands`** — the project's test, lint, type-check and build lines, which
  *   `implement-plan` already runs. A typed gate inherits its command from here
  *   (`resolve.ts`), so the line a skill runs and the line a maestro run gates
  *   on are the same line unless somebody deliberately makes them differ.
@@ -145,6 +145,7 @@ export const ProjectConfigSchema = z.looseObject({
       lint: OptionalCommand,
       lint_scoped: OptionalCommand,
       build: OptionalCommand,
+      typecheck: OptionalCommand,
       test_unit: OptionalCommand,
       test_unit_scoped: OptionalCommand,
       e2e: OptionalCommand,

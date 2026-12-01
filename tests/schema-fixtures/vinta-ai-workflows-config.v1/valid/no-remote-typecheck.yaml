@@ -1,0 +1,29 @@
+# A project with no git remote, no formatter, and a type check apart from its
+# build: code_host is `other`, commands.format is omitted, and maestro's
+# typecheck gate reads commands.typecheck instead of commands.build.
+schema_version: 1
+vinta_ai_workflows_version: 0.10.0
+project:
+  name: todo
+  default_branch: main
+  code_host: other
+  stack_summary: npm + React Router
+  ai_plans_dir: ai-plans
+commands:
+  lint: npm run lint
+  build: npm run build
+  typecheck: npm run typecheck
+  test_unit: npm test
+policies:
+  pr_creation: branches-only
+  ai_coauthor: allowed
+  commit_style: conventional
+  stage_pattern: app/... ai-plans/...
+vendors: [claude]
+foundation_skills:
+  plan-feature: enabled
+foundation_agents:
+  implementer: enabled
+maestro:
+  defaults:
+    gates: [typecheck, test]
