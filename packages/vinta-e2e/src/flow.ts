@@ -248,9 +248,10 @@ export async function specStage(ctx: FlowContext): Promise<void> {
 
 /**
  * Opens prototype-lab's doc panel on its Maestro tab, unless it is already
- * showing. The viewer can reload itself when the agent rewrites the
- * prototype, and a reload closes the panel — so every action in the tab
- * calls this first.
+ * showing. Before 0.6.1 the viewer's reload, when an agent added screens,
+ * closed the panel; 0.6.1 keeps it open. Every action in the tab still calls
+ * this first, so a panel that did close fails the step that needed it rather
+ * than the run.
  */
 async function openMaestroTab(ctx: FlowContext): Promise<void> {
   const { recorder } = ctx

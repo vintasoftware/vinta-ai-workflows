@@ -29,7 +29,7 @@ import { killGroup, type Log, run, track } from './shell.ts'
  */
 const TEMPLATES = join(import.meta.dirname, '..', 'templates')
 const TEMPLATE_NAME = 'sample-app'
-const PROTOTYPE_LAB = 'vinta-prototype-lab@^0.6.0'
+const PROTOTYPE_LAB = 'vinta-prototype-lab@^0.6.1'
 /** Native or install-script dependencies npm 11 holds back until approved. */
 const INSTALL_SCRIPTS = ['better-sqlite3', 'node-pty', 'vinta-ai-maestro']
 
