@@ -68,7 +68,10 @@ function project(options: ProjectOptions = {}): { readonly repo: string; readonl
     options.config ?? "export default defineConfig({ plugins: [prototypeLab({ tabs: './prototype-lab.tabs.tsx' })] })\n",
   )
   if (options.tab !== false) {
-    write(join(repo, 'prototype-lab.tabs.tsx'), `import maestro from '${TAB_PACKAGE}'\nexport default definePanelTabs([...maestro])\n`)
+    write(
+      join(repo, 'prototype-lab.tabs.tsx'),
+      `import { maestroTabs } from '${TAB_PACKAGE}'\nexport default definePanelTabs([...maestroTabs(import.meta.env)])\n`,
+    )
   }
   write(join(repo, 'ai-plans', 'order-tags.md'), '# Order tags')
   mkdirSync(join(repo, 'prototypes'), { recursive: true })
@@ -214,6 +217,8 @@ const DONE = 'Built the list and its empty state. Open [the list](prototype:?scr
 describe('prototype setup (§22.6)', () => {
   it('names the first missing piece, in order', () => {
     expect(checkSetup(project().repo)).toBeNull()
+    const { repo, store } = project()
+    expect(rig(repo, store, []).host.prototypeSetup()).toBeNull()
     expect(checkSetup(project({ lab: null }).repo)).toBe('prototype_lab_missing')
     expect(checkSetup(project({ lab: '0.5.0' }).repo)).toBe('prototype_lab_missing')
     expect(checkSetup(project({ lab: '0.6.0-alpha1' }).repo)).toBeNull()

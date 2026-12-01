@@ -12,11 +12,12 @@
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
+import type { PrototypeView } from '../../src/authoring/prototype-wire.ts'
 import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest } from '../../src/authoring/wire.ts'
 import type { InterviewState } from '../../src/interview/wire.ts'
 import type { PresenceResponse } from '../../src/daemon/schemas.ts'
 import type { HostReviewRequest } from '../../src/authoring/wire.ts'
-import { AuthoringList, AuthoringView } from '../src/Authoring.tsx'
+import { AuthoringList, AuthoringView, withViewerLinks } from '../src/Authoring.tsx'
 import { ReviewChat } from '../src/ReviewChat.tsx'
 import { AuthoringRefused, type AuthoringClient } from '../src/authoring-client.ts'
 import type { InterviewClient } from '../src/interview-client.ts'
@@ -80,7 +81,12 @@ interface Double extends AuthoringClient {
 }
 
 function double(
-  options: { index?: Partial<AuthoringIndex>; session?: AuthoringRecord | (() => AuthoringRecord); artifact?: string } = {},
+  options: {
+    index?: Partial<AuthoringIndex>
+    session?: AuthoringRecord | (() => AuthoringRecord)
+    artifact?: string
+    prototype?: PrototypeView | (() => PrototypeView)
+  } = {},
 ): Double {
   const current = (): AuthoringRecord | undefined =>
     typeof options.session === 'function' ? options.session() : options.session
@@ -95,6 +101,7 @@ function double(
       skills: { 'create-spec': true, 'plan-feature': true, 'build-prototype': false },
       bootstrap: 'npx vinta-ai-workflows install',
       permission: 'auto',
+      prototyping: { missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
       ...options.index,
     }),
     create: async (request) => {
@@ -122,6 +129,18 @@ function double(
       self.calls.push('retry')
     },
     interview: () => interviewDouble(),
+    prototype: async () => {
+      const view = typeof options.prototype === 'function' ? options.prototype() : options.prototype
+      if (view === undefined) throw new Error('no prototype')
+      return view
+    },
+    approvePrototype: async () => {
+      self.calls.push('approve-prototype')
+    },
+    startPrototypeServer: async () => {
+      self.calls.push('start-prototype-server')
+      return 'http://127.0.0.1:6007'
+    },
   }
   return self
 }
@@ -320,4 +339,130 @@ test('an unattended review offers Host an agent here beside the command', async 
     { harness: 'claude-code', model: 'opus', effort: null },
     { harness: 'claude-code', model: 'opus', effort: null },
   ])
+})
+
+// §22: Build prototype, and a prototype session's panel.
+
+const doneSpec = () => record({ status: 'done', round: null, artifacts: ['ai-plans/tags-spec.md'] })
+
+test('a done spec offers Build prototype only in a project set up for it, and says what is missing', async () => {
+  const ready = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { prototyping: { missing: null, prototypesDir: 'prototypes' } },
+  })
+  const page = render(<AuthoringView authoring={ready} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="build-prototype"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="build-prototype"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="prototype"]') as HTMLElement
+  fireEvent.change(form.querySelector('[data-field="notes"]') as Element, { target: { value: 'Phone first.' } })
+  fireEvent.click(form.querySelector('[data-action="start-prototype"]') as Element)
+  await waitFor(() => expect(ready.created).toHaveLength(1))
+  expect(ready.created[0]).toMatchObject({
+    skill: 'build-prototype',
+    prompt: 'Phone first.',
+    spec: 'ai-plans/tags-spec.md',
+    origin: 'spec-20261129-abcdef',
+  })
+  cleanup()
+
+  const halfway = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { prototyping: { missing: 'prototype_tab_missing', prototypesDir: 'prototypes' } },
+  })
+  const second = render(<AuthoringView authoring={halfway} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(second.container.querySelector('[data-authoring="prototype-setup"]')).not.toBeNull())
+  expect(second.container.querySelector('[data-authoring="prototype-setup"]')?.textContent).toContain('vinta-ai-maestro-prototype-lab')
+  expect(second.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+  cleanup()
+
+  // A project without prototype-lab hears nothing of it.
+  const none = render(<AuthoringView authoring={double({ session: doneSpec(), artifact: '# Order tags' })} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(none.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  expect(none.container.querySelector('[data-authoring="prototype-setup"]')).toBeNull()
+  expect(none.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+})
+
+const prototypeSession = (overrides: Partial<AuthoringRecord> = {}) =>
+  record({
+    id: 'proto-20261130-abcdef',
+    skill: 'build-prototype',
+    status: 'awaiting_feedback',
+    prompt: '',
+    round: null,
+    inputs: { spec: 'ai-plans/tags-spec.md' },
+    prototype: 'prototypes/order-tags',
+    artifacts: ['prototypes/order-tags/prototype.md'],
+    ...overrides,
+  })
+
+const feedback = (overrides: Partial<PrototypeView> = {}): PrototypeView => ({
+  session: 'proto-20261130-abcdef',
+  status: 'awaiting_feedback',
+  prototype: 'prototypes/order-tags',
+  slug: 'order-tags',
+  approved_at: null,
+  server: { url: 'http://127.0.0.1:6007', entry: 'http://127.0.0.1:6007/#/p/order-tags' },
+  chat: [
+    { id: 'm-1', from: 'agent', text: 'Built the **list**.', references: [], problems: [], at: '2026-11-30T00:00:00.000Z' },
+    {
+      id: 'm-2',
+      from: 'person',
+      text: 'Move the filter up',
+      references: [
+        { type: 'component', screen: 'list', variant: 'default', selector: 'tag-filter', anchor: 'tag-filter', component: 'Button', source: null, name: null },
+        { type: 'frame', viewport: 'mobile', width: 390, height: 844, zoom: 'fit', canvas: false },
+      ],
+      problems: [],
+      at: '2026-11-30T00:00:01.000Z',
+    },
+  ],
+  queued: 1,
+  ...overrides,
+})
+
+test('a prototype session opens the prototype, shows the conversation and approves', async () => {
+  const client = double({ session: prototypeSession(), prototype: feedback() })
+  const page = render(<AuthoringView authoring={client} sessionId="proto-20261130-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring-prototype]')).not.toBeNull())
+  expect(page.container.querySelector('h1, [data-view="authoring-session"]')?.textContent).toContain('Prototype of tags-spec.md')
+  const open = page.container.querySelector('[data-action="open-prototype"]') as HTMLAnchorElement
+  expect(open.href).toBe('http://127.0.0.1:6007/#/p/order-tags')
+  expect(open.target).toBe('_blank')
+  const entries = [...page.container.querySelectorAll('[data-field="prototype-chat"] > li')]
+  expect(entries.map((entry) => entry.getAttribute('data-from'))).toEqual(['agent', 'person'])
+  expect(entries[0]?.querySelector('strong')?.textContent).toBe('list')
+  expect([...(entries[1]?.querySelectorAll('[data-reference]') ?? [])].map((chip) => chip.textContent)).toEqual([
+    '#tag-filter',
+    'mobile 390×844',
+  ])
+  expect(page.container.querySelector('[data-field="queued"]')?.textContent).toContain('1 message waiting')
+
+  const confirm = window.confirm
+  window.confirm = () => true
+  try {
+    fireEvent.click(page.container.querySelector('[data-action="approve-prototype"]') as Element)
+    await waitFor(() => expect(client.calls).toContain('approve-prototype'))
+  } finally {
+    window.confirm = confirm
+  }
+})
+
+test('a prototype session without its server offers to start it', async () => {
+  const client = double({ session: prototypeSession(), prototype: feedback({ server: null }) })
+  const page = render(<AuthoringView authoring={client} sessionId="proto-20261130-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="start-prototype-server"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-action="open-prototype"]')).toBeNull()
+  fireEvent.click(page.container.querySelector('[data-action="start-prototype-server"]') as Element)
+  await waitFor(() => expect(client.calls).toContain('start-prototype-server'))
+})
+
+test('the agent’s prototype: links open the running viewer at what they name', () => {
+  const server = { url: 'http://localhost:6007', entry: 'http://localhost:6007/#/p/order-tags' }
+  const text = 'See [the filter](prototype:?screen=list&component=order-card/Button~1&viewport=mobile), [empty](prototype:?screen=list&variant=empty) and [the question](prototype:?note=q1).'
+  expect(withViewerLinks(text, { server, slug: 'billing/refunds' })).toBe(
+    'See [the filter](http://localhost:6007/#/p/billing/refunds/list?component=order-card%2FButton~1), [empty](http://localhost:6007/#/p/billing/refunds/list/empty) and **the question**.',
+  )
+  expect(withViewerLinks(text, { server: null, slug: 'order-tags' })).toBe('See **the filter**, **empty** and **the question**.')
 })

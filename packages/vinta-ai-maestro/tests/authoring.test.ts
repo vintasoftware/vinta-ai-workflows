@@ -514,7 +514,13 @@ describe('routes', () => {
   it('starts a session, serves its interview, and resumes it on answers', async () => {
     const { h, call, store } = app()
     const index = await (await call('GET', '/api/authoring')).json()
-    expect(index).toMatchObject({ sessions: [], plansDir: 'ai-plans', skills: { 'create-spec': true }, permission: 'auto' })
+    expect(index).toMatchObject({
+      sessions: [],
+      plansDir: 'ai-plans',
+      skills: { 'create-spec': true, 'build-prototype': false },
+      permission: 'auto',
+      prototyping: { missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
+    })
 
     expect((await call('POST', '/api/authoring', { skill: 'create-spec' })).status).toBe(400)
     expect(

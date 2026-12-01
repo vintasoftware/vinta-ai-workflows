@@ -7,7 +7,7 @@
  * the contract both ways, and a refusal carries a code. Each session's
  * interview is §20's own client pointed at the session's mount.
  */
-import type { z } from 'zod'
+import { z } from 'zod'
 import {
   AuthoringDetailSchema,
   AuthoringIndexSchema,
@@ -18,6 +18,7 @@ import {
   type CreateSessionRequest,
   type HostReviewRequest,
 } from '../../src/authoring/wire.ts'
+import { PrototypeViewSchema, type PrototypeView } from '../../src/authoring/prototype-wire.ts'
 import { ErrorResponseSchema } from '../../src/daemon/schemas.ts'
 import { createInterviewClient, type InterviewClient } from './interview-client.ts'
 
@@ -47,7 +48,14 @@ export interface AuthoringClient {
   readonly discard: (id: string) => Promise<AuthoringRecord>
   readonly retry: (id: string) => Promise<void>
   readonly interview: (id: string) => InterviewClient
+  /** §22: a prototype session's conversation and server. */
+  readonly prototype: (id: string) => Promise<PrototypeView>
+  readonly approvePrototype: (id: string) => Promise<void>
+  /** **Start prototype server** after a `ui` restart; answers the viewer's address. */
+  readonly startPrototypeServer: (id: string) => Promise<string>
 }
+
+const ServerStartedSchema = z.strictObject({ url: z.string() })
 
 export function createAuthoringClient(origin: string, token: string): AuthoringClient {
   const session = (id: string): string => `${API}/${encodeURIComponent(id)}`
@@ -72,6 +80,11 @@ export function createAuthoringClient(origin: string, token: string): AuthoringC
       await call('POST', `${session(id)}/retry`, null)
     },
     interview: (id) => createInterviewClient(origin, token, `${session(id)}/interview`),
+    prototype: (id) => call('GET', `${session(id)}/prototype`, PrototypeViewSchema),
+    approvePrototype: async (id) => {
+      await call('POST', `${session(id)}/prototype/approve`, null)
+    },
+    startPrototypeServer: async (id) => (await call('POST', `${session(id)}/prototype/server`, ServerStartedSchema)).url,
   }
 
   async function call<T>(method: string, path: string, schema: z.ZodType<T> | null, body?: unknown): Promise<T> {

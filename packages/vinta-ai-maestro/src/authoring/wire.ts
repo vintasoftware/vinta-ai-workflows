@@ -142,6 +142,9 @@ export const MessageRequestSchema = z.strictObject({
   text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
 })
 
+/** What a project is missing to host a prototype session (§22.6), in the order it is checked. */
+export const PROTOTYPE_SETUP_REFUSALS = ['prototype_lab_missing', 'skill_missing', 'prototype_tab_missing'] as const
+
 export const AuthoringIndexSchema = z.strictObject({
   sessions: z.array(AuthoringRecordSchema),
   /** Repo-relative. */
@@ -152,6 +155,8 @@ export const AuthoringIndexSchema = z.strictObject({
   bootstrap: z.string(),
   /** The `ui`'s `--permission`, which every session runs under. */
   permission: z.enum(AGENT_PERMISSIONS),
+  /** §22.6: whether **Build prototype** can start, and where prototypes go. */
+  prototyping: z.strictObject({ missing: z.enum(PROTOTYPE_SETUP_REFUSALS).nullable(), prototypesDir: z.string() }),
 })
 export type AuthoringIndex = z.infer<typeof AuthoringIndexSchema>
 

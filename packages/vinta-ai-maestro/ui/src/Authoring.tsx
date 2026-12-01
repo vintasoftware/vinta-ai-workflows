@@ -10,6 +10,11 @@
  * **Generate plan**, which starts a `plan-feature` session on it. A plan
  * session hands over to its plan's review page when the plan is written.
  *
+ * §22: a project set up for prototyping also gets **Build prototype** on a
+ * finished spec. A prototype session shows **Open prototype**, which opens
+ * prototype-lab's viewer where the person talks to the agent from its Maestro
+ * tab, the same conversation here, and **Approve prototype**.
+ *
  * Nothing here writes a spec, a plan or a round. The page carries the person's
  * words to the session and shows what the agent left; maestro checks it
  * (`src/authoring/claims.ts`).
@@ -26,6 +31,7 @@ import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/aler
 import { Button } from 'vinta-design-system/ui/button'
 import { Field, FieldDescription, FieldLabel } from 'vinta-design-system/ui/field'
 import { Textarea } from 'vinta-design-system/ui/textarea'
+import type { PrototypeReference, PrototypeView } from '../../src/authoring/prototype-wire.ts'
 import type {
   AuthoringDetail,
   AuthoringIndex,
@@ -85,6 +91,25 @@ const REFUSALS: Readonly<Record<string, string>> = {
   not_waiting: 'There is nothing to retry: the session is not stalled or interrupted.',
   invalid_request: 'The daemon refused the request as malformed.',
   coordinator_forbidden: 'Only the operator can start or steer authoring sessions.',
+  prototype_lab_missing: 'This project has no vinta-prototype-lab 0.6.0 or later installed.',
+  prototype_tab_missing: 'The project’s prototype-lab tabs module does not include the Maestro tab.',
+  not_prototype: 'This session has no prototype to talk about yet.',
+  server_failed: 'The prototype server did not start. Its log is prototype-lab.log in the session’s directory.',
+}
+
+/** How to finish §22.6's setup, for a project that has prototype-lab but not all of it. */
+const PROTOTYPE_SETUP: Readonly<Record<string, ReactNode>> = {
+  skill_missing: (
+    <>
+      Install prototype-lab’s skill: <code className="font-mono">npx prototype-lab install-skill --target ai-tools/skills</code>.
+    </>
+  ),
+  prototype_tab_missing: (
+    <>
+      Install <code className="font-mono">vinta-ai-maestro-prototype-lab</code> and add it to the tabs module that{' '}
+      <code className="font-mono">prototype-lab.config.ts</code> names with <code className="font-mono">tabs</code>.
+    </>
+  ),
 }
 
 const refusalText = (error: unknown): string =>
@@ -108,6 +133,9 @@ const planIdOf = (session: AuthoringRecord): string | null =>
 const titleOf = (session: AuthoringRecord): string => {
   const line = session.prompt.split('\n').find((text) => text.trim() !== '')?.trim()
   if (line === undefined) {
+    if (session.skill === 'build-prototype' && session.inputs.spec !== undefined) {
+      return `Prototype of ${fileName(session.inputs.spec)}`
+    }
     if (session.inputs.spec !== undefined) return `Plan for ${fileName(session.inputs.spec)}`
     const plan = planIdOf(session)
     if (plan !== null) return `Review of ${plan}`
@@ -273,16 +301,32 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
   const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [prototype, setPrototype] = useState<PrototypeView | null>(null)
+  const [prototyping, setPrototyping] = useState<AuthoringIndex['prototyping'] | null>(null)
   const interview = useMemo(() => authoring.interview(sessionId), [authoring, sessionId])
 
   const load = useCallback(async () => {
     try {
-      setDetail(await authoring.detail(sessionId))
+      const next = await authoring.detail(sessionId)
+      setDetail(next)
+      if (next.session.skill === 'build-prototype') setPrototype(await authoring.prototype(sessionId))
       setFailed(null)
     } catch (error) {
       setFailed(error instanceof AuthoringRefused && error.code === 'unknown_session' ? 'unknown' : refusalText(error))
     }
   }, [authoring, sessionId])
+
+  // §22.6: whether Build prototype can start here. Read once; setup does not change under a page.
+  useEffect(() => {
+    let cancelled = false
+    authoring.index().then(
+      (index) => !cancelled && setPrototyping(index.prototyping),
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [authoring])
 
   const status = detail?.session.status
   useEffect(() => {
@@ -437,7 +481,16 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
         <div className="flex min-w-0 flex-col gap-5">
           {spec !== undefined && <SpecPanel authoring={authoring} sessionId={session.id} path={spec} />}
-          {spec !== undefined && <GeneratePlan authoring={authoring} session={session} spec={spec} />}
+          {spec !== undefined && <NextFromSpec authoring={authoring} session={session} spec={spec} prototyping={prototyping} />}
+          {prototype !== null && prototype.prototype !== null && (
+            <PrototypePanel
+              authoring={authoring}
+              session={session}
+              view={prototype}
+              busy={busy}
+              act={act}
+            />
+          )}
           {interviewed && (
             <Panel title="Interview" data-authoring-interview>
               <HostedInterview client={interview} />
@@ -450,7 +503,14 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
           className="min-w-0"
           data-authoring-transcript
           empty={live ? null : 'Nothing said yet.'}
-          composer={<Composer disabled={closed} onSend={(text) => act(() => authoring.message(session.id, text))} working={live} />}
+          composer={
+            <Composer
+              disabled={closed}
+              onSend={(text) => act(() => authoring.message(session.id, text))}
+              working={live}
+              {...(session.prototype === null ? {} : { placeholder: 'Joins the prototype conversation, with no references.' })}
+            />
+          }
         />
       </div>
     </section>
@@ -461,10 +521,12 @@ function Composer({
   disabled,
   working,
   onSend,
+  placeholder,
 }: {
   readonly disabled: boolean
   readonly working: boolean
   readonly onSend: (text: string) => Promise<void>
+  readonly placeholder?: string
 }) {
   const [text, setText] = useState('')
   const send = async (): Promise<void> => {
@@ -491,7 +553,7 @@ function Composer({
           className="min-h-16 flex-1 resize-y rounded-md border bg-background px-2.5 py-2 text-sm"
           data-field="message"
           aria-label="Message the agent"
-          placeholder={disabled ? 'This session is closed.' : 'Tell the agent something — it arrives as from you.'}
+          placeholder={disabled ? 'This session is closed.' : (placeholder ?? 'Tell the agent something — it arrives as from you.')}
           disabled={disabled}
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -540,28 +602,81 @@ function SpecPanel({
   )
 }
 
-/** §21.3: a `plan-feature` session on the finished spec, its harness and model the spec session's to start with. */
-function GeneratePlan({
+type NextKind = 'plan' | 'prototype'
+
+const NEXT: Readonly<
+  Record<
+    NextKind,
+    {
+      readonly skill: 'plan-feature' | 'build-prototype'
+      readonly title: string
+      readonly start: string
+      readonly notes: string
+      readonly placeholder: string
+      readonly about: ReactNode
+    }
+  >
+> = {
+  plan: {
+    skill: 'plan-feature',
+    title: 'Generate plan',
+    start: 'Start plan interview',
+    notes: 'Notes for the planner (optional)',
+    placeholder: 'Ship behind a flag; keep the migration separate.',
+    about: (
+      <>
+        An agent runs <code className="font-mono">plan-feature</code> on this spec, interviews you on the decisions a plan
+        adds, and then answers the plan’s review.
+      </>
+    ),
+  },
+  prototype: {
+    skill: 'build-prototype',
+    title: 'Build prototype',
+    start: 'Start prototype interview',
+    notes: 'Notes for the prototype (optional)',
+    placeholder: 'Phone first; show the empty and error states.',
+    about: (
+      <>
+        An agent runs vinta-prototype-lab’s <code className="font-mono">build-prototype</code> on this spec, asks what the
+        spec leaves open, and builds clickable screens. You then click through them in prototype-lab’s viewer and tell
+        the agent what to change from its Maestro tab.
+      </>
+    ),
+  },
+}
+
+/**
+ * What a finished spec leads to: **Generate plan** (§21.3), and, in a project
+ * set up for it, **Build prototype** (§22.1). Harness and model start from the
+ * spec session's.
+ */
+function NextFromSpec({
   authoring,
   session,
   spec,
+  prototyping,
 }: {
   readonly authoring: AuthoringClient
   readonly session: AuthoringRecord
   readonly spec: string
+  readonly prototyping: AuthoringIndex['prototyping'] | null
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<NextKind | null>(null)
   const [choice, setChoice] = useState<Choice>({ harness: session.harness, model: session.model, effort: session.effort })
   const [notes, setNotes] = useState('')
   const [starting, setStarting] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const canPrototype = prototyping?.missing === null
+  const missing = prototyping?.missing ?? null
+  const setupHint = missing === null ? undefined : PROTOTYPE_SETUP[missing]
 
-  const start = async (): Promise<void> => {
+  const start = async (kind: NextKind): Promise<void> => {
     setStarting(true)
     setRefused(null)
     try {
-      const plan = await authoring.create({
-        skill: 'plan-feature',
+      const next = await authoring.create({
+        skill: NEXT[kind].skill,
         harness: choice.harness,
         model: choice.model.trim(),
         effort: choice.effort,
@@ -569,57 +684,222 @@ function GeneratePlan({
         spec,
         origin: session.id,
       })
-      location.hash = `#/authoring/${encodeURIComponent(plan.id)}`
+      location.hash = `#/authoring/${encodeURIComponent(next.id)}`
     } catch (error) {
       setRefused(refusalText(error))
       setStarting(false)
     }
   }
 
-  if (!open) {
+  if (open === null) {
     return (
-      <div>
-        <Button data-action="generate-plan" onClick={() => setOpen(true)}>
-          Generate plan
-        </Button>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button data-action="generate-plan" onClick={() => setOpen('plan')}>
+            Generate plan
+          </Button>
+          {canPrototype && (
+            <Button variant="outline" data-action="build-prototype" onClick={() => setOpen('prototype')}>
+              Build prototype
+            </Button>
+          )}
+        </div>
+        {setupHint !== undefined && (
+          <p className="text-sm text-muted-foreground" data-authoring="prototype-setup">
+            To prototype this spec before planning it: {setupHint}
+          </p>
+        )}
       </div>
     )
   }
+  const next = NEXT[open]
   return (
-    <Panel title="Generate plan" data-authoring-generate>
+    <Panel title={next.title} data-authoring-generate={open}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault()
-          if (choiceReady(choice) && !starting) void start()
+          if (choiceReady(choice) && !starting) void start(open)
         }}
       >
-        <p className="text-sm text-muted-foreground">
-          An agent runs <code className="font-mono">plan-feature</code> on this spec, interviews you on the decisions a
-          plan adds, and then answers the plan’s review.
-        </p>
-        <AgentChoiceFields choice={choice} onChange={setChoice} idPrefix="generate-plan" />
+        <p className="text-sm text-muted-foreground">{next.about}</p>
+        <AgentChoiceFields choice={choice} onChange={setChoice} idPrefix={`next-${open}`} />
         <Field>
-          <FieldLabel htmlFor="generate-plan-notes">Notes for the planner (optional)</FieldLabel>
+          <FieldLabel htmlFor={`next-${open}-notes`}>{next.notes}</FieldLabel>
           <Textarea
-            id="generate-plan-notes"
+            id={`next-${open}-notes`}
             data-field="notes"
             className="min-h-20"
-            placeholder="Ship behind a flag; keep the migration separate."
+            placeholder={next.placeholder}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
           />
         </Field>
         {refused !== null && <ErrorNote>{refused}</ErrorNote>}
         <div className="flex gap-2">
-          <Button type="submit" data-action="start-plan" disabled={!choiceReady(choice) || starting}>
-            {starting ? 'Starting…' : 'Start plan interview'}
+          <Button
+            type="submit"
+            data-action={open === 'plan' ? 'start-plan' : 'start-prototype'}
+            disabled={!choiceReady(choice) || starting}
+          >
+            {starting ? 'Starting…' : next.start}
           </Button>
-          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+          <Button type="button" variant="ghost" onClick={() => setOpen(null)}>
             Cancel
           </Button>
         </div>
       </form>
     </Panel>
+  )
+}
+
+/**
+ * §22.3–22.5: a prototype session in feedback. The viewer is where the person
+ * talks to the agent; this panel opens it, shows the same conversation, and
+ * approves the prototype.
+ */
+function PrototypePanel({
+  authoring,
+  session,
+  view,
+  busy,
+  act,
+}: {
+  readonly authoring: AuthoringClient
+  readonly session: AuthoringRecord
+  readonly view: PrototypeView
+  readonly busy: boolean
+  readonly act: (work: () => Promise<unknown>) => Promise<void>
+}) {
+  const closed = FINAL.has(session.status)
+  const approved = view.approved_at !== null
+  const note = closed
+    ? approved
+      ? `Approved ${when(view.approved_at ?? '')}.`
+      : 'This session is closed.'
+    : approved
+      ? 'Approved. The agent is marking the prototype agreed.'
+      : view.server === null
+        ? 'The prototype server is not running. Start it to open the prototype.'
+        : 'Click through the prototype and talk to the agent from its Maestro tab: pick a screen, an element or a comment, and the message carries it. A message sent here joins the same conversation.'
+  return (
+    <Panel title="Prototype" description={<code className="font-mono text-xs">{view.prototype}</code>} data-authoring-prototype>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {view.server !== null ? (
+            <Button asChild>
+              <a href={view.server.entry} target="_blank" rel="noreferrer" data-action="open-prototype">
+                Open prototype
+              </a>
+            </Button>
+          ) : (
+            !closed && (
+              <Button
+                data-action="start-prototype-server"
+                disabled={busy}
+                onClick={() => void act(() => authoring.startPrototypeServer(session.id))}
+              >
+                Start prototype server
+              </Button>
+            )
+          )}
+          {!closed && !approved && (
+            <Button
+              variant="outline"
+              data-action="approve-prototype"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Approve this prototype? The agent marks it agreed and the session ends.')) {
+                  void act(() => authoring.approvePrototype(session.id))
+                }
+              }}
+            >
+              Approve prototype
+            </Button>
+          )}
+          {view.queued > 0 && (
+            <span className="text-sm text-muted-foreground" data-field="queued">
+              {view.queued} message{view.queued === 1 ? '' : 's'} waiting for the agent
+            </span>
+          )}
+        </div>
+        <p className="text-sm text-muted-foreground">{note}</p>
+        <PrototypeChat view={view} />
+      </div>
+    </Panel>
+  )
+}
+
+const describeReference = (reference: PrototypeReference): string => {
+  switch (reference.type) {
+    case 'screen':
+      return reference.variant === 'default' ? reference.screen : `${reference.screen} · ${reference.variant}`
+    case 'component':
+      return reference.anchor === reference.selector ? `#${reference.selector}` : reference.selector
+    case 'comment':
+      return `comment ${reference.id}`
+    case 'frame':
+      return reference.width === null || reference.height === null
+        ? reference.viewport
+        : `${reference.viewport} ${reference.width}×${reference.height}`
+  }
+}
+
+/**
+ * The agent's `prototype:` links (§22.4) drive the viewer from its Maestro tab.
+ * Here they become links into the running viewer, at the screen and component
+ * they name, or plain emphasis when no server runs or they name a comment.
+ */
+export function withViewerLinks(text: string, view: Pick<PrototypeView, 'server' | 'slug'>): string {
+  return text.replace(/\[([^\]]+)\]\(prototype:([^)\s]*)\)/g, (_match, label: string, target: string) => {
+    const params = new URLSearchParams(target.replace(/^\/*\??/, ''))
+    const screen = params.get('screen')
+    if (view.server === null || view.slug === null || screen === null || screen === '') return `**${label}**`
+    const variant = params.get('variant')
+    const component = params.get('component')
+    // A grouped prototype's slug is a path, and its slashes stay slashes in the viewer's route.
+    const path = [...view.slug.split('/'), screen, ...(variant === null || variant === '' || variant === 'default' ? [] : [variant])]
+      .map(encodeURIComponent)
+      .join('/')
+    const query = component === null || component === '' ? '' : `?component=${encodeURIComponent(component)}`
+    return `[${label}](${view.server.url}/#/p/${path}${query})`
+  })
+}
+
+function PrototypeChat({ view }: { readonly view: PrototypeView }) {
+  const { chat } = view
+  if (chat.length === 0) return <EmptyNote>No messages yet.</EmptyNote>
+  return (
+    <ol className="flex flex-col gap-3" data-field="prototype-chat">
+      {chat.map((entry) => (
+        <li
+          key={entry.id}
+          data-from={entry.from}
+          className={entry.from === 'agent' ? 'rounded-md border p-3' : 'rounded-md bg-muted p-3'}
+        >
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {entry.from === 'agent' ? 'Agent' : 'You'} · {when(entry.at)}
+          </div>
+          {entry.from === 'agent' ? (
+            <Prose text={withViewerLinks(entry.text, view)} />
+          ) : (
+            <p className="whitespace-pre-wrap text-sm">{entry.text}</p>
+          )}
+          {entry.references.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {entry.references.map((reference) => (
+                <span
+                  key={`${reference.type}:${describeReference(reference)}`}
+                  className="rounded-full border px-2 py-0.5 font-mono text-xs"
+                  data-reference={reference.type}
+                >
+                  {describeReference(reference)}
+                </span>
+              ))}
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
   )
 }
