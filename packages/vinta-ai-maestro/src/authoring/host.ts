@@ -80,7 +80,7 @@ import {
   sessionDir,
   writeRecord,
 } from './record.ts'
-import { outOfScope, snapshot as gitSnapshot, type Snapshot } from './scope.ts'
+import { outOfScope, ownDirsWithin, snapshot as gitSnapshot, type Snapshot } from './scope.ts'
 import {
   appendChat,
   BUILD_LOG,
@@ -704,7 +704,8 @@ export class AuthoringHost {
     }
 
     const after = before === null ? null : await this.#snapshot()
-    const out = before === null || after === null ? [] : outOfScope(before, after, scopes)
+    const out =
+      before === null || after === null ? [] : outOfScope(before, after, scopes, ownDirsWithin(repoDir, storeRoot))
     if (out.length > 0) this.#log.warn('authoring.out_of_scope', { session: id, files: out.length })
     record = this.#save({ ...record, out_of_scope: out })
 
