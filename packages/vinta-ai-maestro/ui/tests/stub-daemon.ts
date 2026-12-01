@@ -46,6 +46,8 @@ import {
   RedirectRequestSchema,
   RunListResponseSchema,
   RunSnapshotSchema,
+  StartRunRequestSchema,
+  StartRunResponseSchema,
   WorkflowListResponseSchema,
   WorkflowResponseSchema,
   toIssues,
@@ -173,6 +175,10 @@ export interface StubDaemon {
   readonly refuseHalt: (code: string) => void
   /** Every workflow save the stub accepted, in order. */
   readonly puts: readonly WorkflowPut[]
+  /** Every `POST /api/runs` the stub accepted, parsed by the daemon's schema, in order. */
+  readonly starts: readonly z.infer<typeof StartRunRequestSchema>[]
+  /** Makes the next run start answer 409 with this error code. */
+  readonly refuseStart: (code: string) => void
   /** Every §13.2 event-page read the stub served, in order. */
   readonly eventReads: readonly EventRead[]
   /** What the stub holds for a workflow id right now. */
@@ -213,6 +219,8 @@ export async function startStubDaemon(options: StubOptions): Promise<StubDaemon>
   const stops: { runId: string; nodeId: string; pid: number }[] = []
   let haltRefusal: string | null = null
   const puts: WorkflowPut[] = []
+  const starts: z.infer<typeof StartRunRequestSchema>[] = []
+  let startRefusal: string | null = null
   const workflows = new Map(Object.entries(options.workflows ?? {}))
   const log: StoredEvent[] = []
   const eventReads: EventRead[] = []
@@ -335,6 +343,20 @@ export async function startStubDaemon(options: StubOptions): Promise<StubDaemon>
       return json(response, 200, OkResponseSchema.parse({ ok: true }))
     }
 
+    // `POST /api/runs`, answered on registration like the daemon's: the id the
+    // `ui`'s job starter would mint, `<workflow>-<base36 clock>`, here fixed.
+    if (url.pathname === '/api/runs' && request.method === 'POST') {
+      const parsed = StartRunRequestSchema.safeParse(JSON.parse((await readBody(request)) || '{}'))
+      if (!parsed.success) return json(response, 400, { error: 'invalid_request', issues: null })
+      if (startRefusal !== null) {
+        const code = startRefusal
+        startRefusal = null
+        return json(response, 409, { error: code, issues: null })
+      }
+      starts.push(parsed.data)
+      const runId = parsed.data.resume ?? `${parsed.data.workflow}-stub`
+      return json(response, 201, StartRunResponseSchema.parse({ runId }))
+    }
     if (url.pathname === '/api/runs') {
       return json(response, 200, RunListResponseSchema.parse({ runs: options.runs }))
     }
@@ -527,6 +549,10 @@ export async function startStubDaemon(options: StubOptions): Promise<StubDaemon>
       haltRefusal = code
     },
     puts,
+    starts,
+    refuseStart: (code: string) => {
+      startRefusal = code
+    },
     eventReads,
     workflow(id) {
       return workflows.get(id)

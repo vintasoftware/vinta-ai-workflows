@@ -70,6 +70,8 @@ const HOST_REFUSALS: Readonly<Record<string, string>> = {
 }
 import { ReviewComments, type DraftTarget } from './ReviewComments.tsx'
 import { Segmented } from './Segmented.tsx'
+import { StartRun } from './StartRun.tsx'
+import type { WorkflowClient } from './editor-client.ts'
 import {
   isUnsent,
   issueNode,
@@ -274,11 +276,14 @@ export function PlanReviewView({
   plans,
   planId,
   authoring,
+  workflows,
 }: {
   readonly plans: PlansClient
   readonly planId: string
   /** §21.4's **Host an agent here**. Absent, the away state offers only the command. */
   readonly authoring?: AuthoringClient
+  /** **Start run** once the plan is approved and valid. Absent, the page offers none. */
+  readonly workflows?: Pick<WorkflowClient, 'start'>
 }) {
   const { view, state, setState, loadError, changedAt } = usePlanData(plans, planId)
   const [tab, setTab] = useState<MainTab>('graph')
@@ -457,10 +462,16 @@ export function PlanReviewView({
             </a>
           </Button>
           {approved ? (
-            <span className="flex items-center gap-1.5 text-[13px] text-tone-ok-foreground" data-approved>
-              <CheckCircle2Icon className="size-4" aria-hidden="true" />
-              Approved{review?.approved_at !== undefined ? ` ${ago(Date.parse(review.approved_at), Date.now())}` : ''}
-            </span>
+            <>
+              <span className="flex items-center gap-1.5 text-[13px] text-tone-ok-foreground" data-approved>
+                <CheckCircle2Icon className="size-4" aria-hidden="true" />
+                Approved{review?.approved_at !== undefined ? ` ${ago(Date.parse(review.approved_at), Date.now())}` : ''}
+              </span>
+              {/* Approved and valid is what `run` would accept; anything less has nothing to start. */}
+              {workflows !== undefined && view.valid && (
+                <StartRun workflows={workflows} workflowId={planId} />
+              )}
+            </>
           ) : confirming ? (
             <span className="flex items-center gap-1.5 text-[13px]" data-confirm-approve>
               {open > 0 || unsent > 0
