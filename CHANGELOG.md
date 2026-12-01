@@ -75,6 +75,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`prepare-worktree` with a worktree command, `systematic-debugging` when
   off) into the plain skill name. Re-run `vinta-derive-skills` (or
   `vinta-sync-ai-tools`) to pick these up.
+- **`vinta-derive-subagents` ships the `ai-tools/agents/README.md` it asks
+  for.** The skill said to copy the README "from the bootstrap-defining
+  repo", but no such file existed. It now bundles
+  `resources/agents-README.md` (what the directory is, the YAML shape, how
+  to add an agent) and fills its agent table with the agents it emitted. Its
+  schema recap now lists the required `schema_version: 1`, which the setup
+  script refuses to run without.
 
 ## [0.10.0] — 2026-11-26
 
