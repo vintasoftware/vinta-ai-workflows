@@ -8,6 +8,7 @@
  * That is the whole contract under test — maestro reads what the agent left
  * on disk and what it claimed, and never writes either itself.
  */
+import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { checkArtifacts, checkRound, parseStatusBlock } from '../src/authoring/claims.ts'
 import { AuthoringHost, defaultAdapterFor, MAESTRO_ROLE, plansDirOf } from '../src/authoring/host.ts'
 import { AUTHORING_SESSION_ENV, readRecord, readTranscript, writeRecord } from '../src/authoring/record.ts'
-import { outOfScope } from '../src/authoring/scope.ts'
+import { outOfScope, ownDirsWithin, snapshot as gitSnapshot } from '../src/authoring/scope.ts'
 import { interviewCommand } from '../src/cli/interview.ts'
 import { FAILED, OK, type Io } from '../src/cli/io.ts'
 import { purgeCommand } from '../src/cli/purge.ts'
@@ -274,6 +275,35 @@ describe('write scope', () => {
     expect(outOfScope(before, after, ['ai-plans', '.vinta-ai-workflows/interviews/s'])).toEqual(['src/a.ts', 'src/b.ts'])
     expect(outOfScope(after, new Map(), ['ai-plans'])).toEqual(['src/a.ts', 'src/b.ts'])
   })
+
+  it('never lists what lies in maestro\'s own directories', () => {
+    const before = new Map([['src/a.ts', ' M:10:1']])
+    const after = new Map([
+      ['src/a.ts', ' M:12:2'],
+      ['.vinta-ai-maestro/authoring/s/transcript.jsonl', '??:1:1'],
+      ['.vinta-ai-maestro/authoring/s/repo.settings.json', '??:1:1'],
+      ['.vinta-ai-maestro/', '??:1:1'],
+      ['.vinta-ai-maestro-not-the-store/x', '??:1:1'],
+    ])
+    expect(outOfScope(before, after, ['ai-plans'], ['.vinta-ai-maestro'])).toEqual([
+      '.vinta-ai-maestro-not-the-store/x',
+      'src/a.ts',
+    ])
+  })
+
+  it('finds the store inside the repo by where it resolves, and nothing outside it', () => {
+    const repo = makeTemp()
+    const elsewhere = makeTemp()
+    mkdirSync(join(repo, 'state', 'maestro'), { recursive: true })
+    expect(ownDirsWithin(repo, join(repo, 'state', 'maestro', '.'))).toEqual(['state/maestro'])
+    expect(ownDirsWithin(repo, join(repo, 'not-yet-made'))).toEqual(['not-yet-made'])
+    expect(ownDirsWithin(repo, elsewhere)).toEqual([])
+    expect(ownDirsWithin(repo, repo)).toEqual([])
+    // A link into the repo is the store it points at.
+    const link = join(elsewhere, 'store-link')
+    symlinkSync(join(repo, 'state', 'maestro'), link)
+    expect(ownDirsWithin(repo, link)).toEqual(['state/maestro'])
+  })
 })
 
 describe('the adapter a hosted session gets', () => {
@@ -484,6 +514,33 @@ describe('AuthoringHost', () => {
     const h = host(repo, store, adapter, async () => snapshots[call++] ?? null)
     id = create(h).id
     await h.idle()
+    expect(readRecord(store, id)?.out_of_scope).toEqual(['src/a.ts'])
+  })
+
+  it('never blames the agent for maestro\'s own store, even when the project does not ignore it', async () => {
+    const { repo, store } = project()
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    mkdirSync(join(repo, 'src'))
+    writeFileSync(join(repo, 'src', 'a.ts'), 'export const a = 1\n')
+    const { adapter } = scripted([
+      {
+        act: (task) => {
+          const session = task.env?.[AUTHORING_SESSION_ENV] ?? ''
+          writeRound(repo, session, 1)
+          // What claude-code's adapter writes at spawn: the session's settings file.
+          writeFileSync(join(store, 'authoring', session, 'repo.settings.json'), '{}')
+          // And the one change that is the agent's, outside its scope.
+          writeFileSync(join(repo, 'src', 'a.ts'), 'export const a = 2\n')
+        },
+        text: 'status: AWAITING_ANSWERS\nround: 1',
+      },
+    ])
+    // The real `git status`, not a fake: the point is what git reports.
+    const h = new AuthoringHost({ repoDir: repo, storeRoot: store, permission: 'auto', adapterFor: () => adapter })
+    const id = create(h).id
+    await h.idle()
+    const status = [...((await gitSnapshot(repo)) ?? new Map()).keys()]
+    expect(status.some((path) => path.startsWith('.vinta-ai-maestro/'))).toBe(true)
     expect(readRecord(store, id)?.out_of_scope).toEqual(['src/a.ts'])
   })
 

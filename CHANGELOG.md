@@ -217,6 +217,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   journal. Opening the journal now clears only the leases of processes that
   have exited. A card whose holders are unknown shows how many are held
   instead of `idle`.
+- **A hosted session no longer blames the agent for maestro's own files.** In
+  a project whose `.gitignore` did not cover `.vinta-ai-maestro/`, every
+  session page warned that the last turn changed files outside its scope,
+  listing only the session's record, transcript, settings file and interview
+  schemas — all written by maestro. The out-of-scope check now leaves out
+  maestro's store wherever it resolves inside the repository, ignored or not,
+  and still lists the agent's own edits outside its scope.
 
 ### Changed
 

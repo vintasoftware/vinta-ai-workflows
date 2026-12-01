@@ -8,10 +8,16 @@
  * file at all. So every turn is bracketed by a `git status` snapshot, and any
  * path whose state moved during the turn and lies outside the scope is listed
  * on the page. Paths only — never a diff or a file's bytes.
+ *
+ * Maestro's own store is never the agent's change. It holds the session's
+ * record, transcript, settings file and interview schemas, all written by the
+ * host around the turn, and a project that does not ignore it shows every one
+ * of them in `git status`. It is told apart by where it resolves to, since the
+ * store is wherever the caller put it, not necessarily `.vinta-ai-maestro`.
  */
 import { execFile } from 'node:child_process'
-import { statSync } from 'node:fs'
-import { join } from 'node:path'
+import { realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -54,11 +60,43 @@ function fingerprint(path: string): string {
   }
 }
 
-/** Repo-relative paths whose state moved between the snapshots and lie outside every scope. */
-export function outOfScope(before: Snapshot, after: Snapshot, scopes: readonly string[]): string[] {
+/**
+ * Repo-relative paths whose state moved between the snapshots and lie outside
+ * every scope and every one of `own` — the directories maestro itself writes
+ * (`ownDirsWithin`).
+ */
+export function outOfScope(
+  before: Snapshot,
+  after: Snapshot,
+  scopes: readonly string[],
+  own: readonly string[] = [],
+): string[] {
   const moved = new Set<string>()
   for (const [path, state] of after) if (before.get(path) !== state) moved.add(path)
   for (const path of before.keys()) if (!after.has(path)) moved.add(path)
-  const prefixes = scopes.map((scope) => `${scope.replace(/\/+$/, '')}/`)
-  return [...moved].filter((path) => !prefixes.some((prefix) => path.startsWith(prefix))).sort()
+  const dirs = [...scopes, ...own].map((dir) => dir.replace(/\/+$/, ''))
+  const covered = (path: string): boolean => dirs.some((dir) => path === dir || path.startsWith(`${dir}/`))
+  return [...moved].filter((path) => !covered(path)).sort()
+}
+
+/**
+ * `dir` as repo-relative, `/`-separated paths, when it lies inside `repoDir`:
+ * once as spelled and once after symlinks, so a store reached through a link
+ * and a repo reached through one (`/var` → `/private/var`) both still match.
+ * Empty when it lies outside, or is the repository itself.
+ */
+export function ownDirsWithin(repoDir: string, dir: string): string[] {
+  const found = new Set<string>()
+  const add = (from: string, to: string): void => {
+    const rel = relative(from, to)
+    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return
+    found.add(rel.split(sep).join('/'))
+  }
+  add(resolve(repoDir), resolve(dir))
+  try {
+    add(realpathSync(repoDir), realpathSync(dir))
+  } catch {
+    // Not created yet: nothing in it can have shown up in `git status` either.
+  }
+  return [...found]
 }
