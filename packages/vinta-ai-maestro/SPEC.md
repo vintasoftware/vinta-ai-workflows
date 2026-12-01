@@ -1509,15 +1509,17 @@ The server's output goes to `prototype-lab.log` in the session directory, not to
 
 ### 22.4 The Maestro tab
 
-**The tab ships as its own package, `vinta-ai-maestro-prototype-lab`.** Its default export is a tab list for prototype-lab's `tabs` option. A project adds it to its tabs module:
+**The tab ships as its own package, `vinta-ai-maestro-prototype-lab`.** Its `maestroTabs(env)` returns a tab list for prototype-lab's `tabs` option. A project adds it to its tabs module and passes that module's own `import.meta.env`:
 
 ```tsx
 // prototype-lab.tabs.tsx — and `tabs: './prototype-lab.tabs.tsx'` in prototype-lab.config.ts
 import { definePanelTabs } from 'vinta-prototype-lab'
-import maestro from 'vinta-ai-maestro-prototype-lab'
+import { maestroTabs } from 'vinta-ai-maestro-prototype-lab'
 
-export default definePanelTabs([...maestro /*, the project's own tabs */])
+export default definePanelTabs([...maestroTabs(import.meta.env) /*, the project's own tabs */])
 ```
+
+The project's module reads the environment, not the package. Vite pre-bundles a dependency once, and the browser caches that bundle as immutable. An `import.meta.env` read inside the package would keep the first server's token after maestro restarted the server with a new one, and every request would then be refused. The project's own module is transformed afresh by each server, so it always carries the running server's token.
 
 It is a native React tab written against prototype-lab's `PrototypeLabApi`, with `react` ≥ 19 and `vinta-prototype-lab` ≥ 0.6.0 as peer dependencies and no runtime dependencies. A designer's install does not pull in the daemon's native modules (`node-pty`, `better-sqlite3`). That is why the tab is not `vinta-ai-maestro` itself, which the project runs with `npx` and never installs. The tab's styles ship compiled under their own class prefix and read prototype-lab's shadcn tokens, so the tab matches the viewer's chrome without the project's Tailwind having to scan `node_modules`. It is a workspace package here (`packages/vinta-ai-maestro-prototype-lab`), published beside maestro, and it declares the protocol version it speaks. The daemon refuses a mismatch with `protocol_mismatch`, naming the package to update.
 
