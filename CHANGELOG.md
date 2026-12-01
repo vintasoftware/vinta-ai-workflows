@@ -121,6 +121,29 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   turns its shared-component notes into phase changes, and has each UI phase
   name the screens and anchors it builds. Run `vinta-sync-ai-tools` to be
   offered the integration in an existing project.
+- **Start a run from maestro's UI.** An approved plan that validates shows
+  **Start run** on its review page, and the editor shows it for a saved, valid
+  workflow. It asks once, then the `ui` launches the run as a background job
+  with the flags the `ui` was started with, as `vinta-ai-maestro run` would,
+  and opens the run's monitor. A refused start says why on the page. Until
+  now a plan written in the UI still needed `vinta-ai-maestro run` in a
+  terminal.
+
+### Fixed
+
+- **The interview on a New feature session page has room again.** While a
+  round waits for answers, the agent's transcript moves under the interview
+  instead of beside it, and the interview lays out its decision rail and
+  question panel by its own width rather than the window's. At 1440px the
+  decision column was about 200px wide and option cards wrapped a word to a
+  line.
+- **Links inside bold render in the Maestro tab.** A reply such as
+  `**[Delete button](prototype:?component=delete-todo):**` showed as raw
+  markdown with nothing to click. The tab now splits the bold around the link,
+  and the prototype briefs tell the agent never to bold a `prototype:` link.
+- **Picking an `@` mention in the Maestro tab leaves one space.** A space
+  typed straight after the picked mention no longer makes it two, and a
+  mention picked before an existing space reuses it.
 
 ## [0.10.0] — 2026-11-26
 
