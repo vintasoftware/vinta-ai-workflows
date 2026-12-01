@@ -16,7 +16,7 @@ The flow is destructive (force-push). Every modification is gated on user confir
 
 - Repo: {{PROJECT_NAME}} ({{STACK_SUMMARY}}). Conventions: [AGENTS.md](../../../AGENTS.md).
 - Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_PLAN.md`](../../../{{PLAN_DIR}}/).
-- Lint: `{{LINT_CMD}}`. Format: `{{FORMAT_CMD}}`.
+- Lint: `{{LINT_CMD}}`.{{FORMAT_NOTE}}
 - Type / build gate: `{{BUILD_CMD}}`{{TYPECHECK_NOTE}}.
 - Unit / integration tests: `{{TEST_CMD}}`{{SCOPED_TEST_NOTE}}.
 {{E2E_BLOCK}}

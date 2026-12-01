@@ -213,7 +213,7 @@ Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation
 
 ## Filename + date
 
-`ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. Today's date ISO. `FEATURE_NAME` `UPPERCASE_WITH_UNDERSCORES`. Matching plan file use same prefix with `_IMPLEMENTATION_PLAN.md` so spec/plan pair groupable in `ls`.
+`ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. Today's date ISO. `FEATURE_NAME` `UPPERCASE_WITH_UNDERSCORES`. Matching plan file use same prefix with `_PLAN.md` so spec/plan pair groupable in `ls`.
 
 ## Style rules
 

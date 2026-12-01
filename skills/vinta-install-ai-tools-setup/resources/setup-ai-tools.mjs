@@ -51,6 +51,7 @@ import {
   existsSync,
   appendFileSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as YAML from 'yaml';
@@ -234,8 +235,12 @@ function escapeTomlMultiline(body) {
 //   - prs-context/{feature}/{phase}.md — implement-plan / amend-plan PR drafts
 //   - cache.yaml — systematic-debugging MCP preflight state
 // Single umbrella entry covers everything. Append on first run if not present.
+//
+// A worktree root inside the repo (`skills.prepare-worktree.worktree_root`, e.g.
+// `.claude/worktrees`) is ignored too: otherwise the main checkout's `git status`
+// lists every lane as untracked, and implement-plan's clean-main check fails.
 
-function ensureGitignoreEntries(entries) {
+function ensureGitignoreEntries(entries, comment = 'vinta-ai-workflows / implement-plan working notes') {
   const path = '.gitignore';
   let current = '';
   try { current = readFileSync(path, 'utf8'); } catch { current = ''; }
@@ -246,12 +251,37 @@ function ensureGitignoreEntries(entries) {
 
   const block = (current && !current.endsWith('\n') ? '\n' : '')
     + (current ? '\n' : '')
-    + '# vinta-ai-workflows / implement-plan working notes\n'
+    + `# ${comment}\n`
     + missing.join('\n') + '\n';
 
   if (existsSync(path)) appendFileSync(path, block);
   else writeFileSync(path, block.trimStart());
   return missing;
+}
+
+// The gitignore pattern for the configured worktree root when it lies inside the
+// repo, or null. A root ending in `-` is a name prefix (`wt-` → `wt-<name>`).
+function worktreeRootPattern() {
+  let config;
+  try {
+    config = YAML.parse(readFileSync('.vinta-ai-workflows.yaml', 'utf8'));
+  } catch {
+    return null;
+  }
+  const raw = config?.skills?.['prepare-worktree']?.worktree_root;
+  if (typeof raw !== 'string') return null;
+  const root = raw.trim().replace(/^(\.\/)+/, '').replace(/\/+$/, '');
+  if (!root || root === '.' || root.startsWith('/') || root === '..' || root.startsWith('../')) return null;
+  const prefix = root.endsWith('-');
+  return { pattern: prefix ? `/${root}*/` : `/${root}/`, probe: prefix ? `${root}probe/` : `${root}/` };
+}
+
+// true / false from `git check-ignore`; null when git cannot answer (no git, not a repo).
+function gitIgnores(path) {
+  const result = spawnSync('git', ['check-ignore', '-q', path], { stdio: 'ignore' });
+  if (result.status === 0) return true;
+  if (result.status === 1) return false;
+  return null;
 }
 
 function autoGenHeader(srcPath, comment = '#') {
@@ -343,6 +373,12 @@ function emitCodex(name, doc, body) {
 // ── Stage 0: gitignore ───────────────────────────────────────────────────
 
 const gitignoreAdded = ensureGitignoreEntries(['.vinta-ai-workflows/']);
+const worktreeRoot = worktreeRootPattern();
+if (worktreeRoot && gitIgnores(worktreeRoot.probe) !== true) {
+  gitignoreAdded.push(
+    ...ensureGitignoreEntries([worktreeRoot.pattern], 'git worktrees (skills.prepare-worktree.worktree_root)')
+  );
+}
 
 // ── Stage 1: stable symlinks (skills + vendor doc aliases) ───────────────
 

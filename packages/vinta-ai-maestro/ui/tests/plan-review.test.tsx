@@ -36,14 +36,14 @@ import { cardColorOf, cardLabelOf } from './render-app.tsx'
 import { startStubDaemon, type StubDaemon } from './stub-daemon.ts'
 
 const ID = '2026-03-04-bookmark-folders'
-const PLAN_REF = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'
+const PLAN_REF = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md'
 const FIXTURES = join(import.meta.dirname, '..', '..', 'tests', 'fixtures')
 
 const WORKFLOW = WorkflowSchema.parse(
   JSON.parse(readFileSync(join(FIXTURES, 'plan-feature-example.workflow.json'), 'utf8')),
 )
 const MARKDOWN = readFileSync(
-  join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'),
+  join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_PLAN.md'),
   'utf8',
 )
 

@@ -91,7 +91,9 @@ node ai-tools/scripts/setup-ai-tools.mjs
 
 The script writes the same command into every generated file's header and its closing message, picked from `package.json`'s `packageManager` field or the lockfile.
 
-**The bootstrap skills are in the way of the vendor skill links.** `vinta-ai-workflows install` put the `vinta-*` skills in real directories (`.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`), and this step turns those paths into symlinks to `ai-tools/skills/`. The script handles it: a directory holding **only** the installer's entries (`vinta-*` symlinks, or `vinta-*` copies with the `.installed-by-vinta-ai-workflows` marker) is removed and replaced by the link, and the report names it. This skill is already loaded, so the run continues. A directory holding anything else (a hand-made skill, a vendor's own files) is left alone, the script warns `exists and is not a symlink`, and that vendor's skills never reach `ai-tools/skills/`. When you see that warning, show the user what is in the directory and ask via `AskUserQuestion`: `Move them into ai-tools/skills/ (Recommended)` (then delete the directory and re-run), `Leave this vendor unlinked`. Never delete those entries without that answer.
+It also keeps two `.gitignore` entries in place: `.vinta-ai-workflows/`, and the worktree root from `skills.prepare-worktree.worktree_root` when that root is inside the repo (`/.claude/worktrees/`) and nothing ignores it yet. Without the second, the main checkout's `git status` lists every worktree lane as untracked, and `implement-plan`'s clean-main check fails each lane.
+
+**The bootstrap skills are in the way of the vendor skill links.** `vinta-ai-workflows install` put the `vinta-*` skills in real directories (`.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`), and this step turns those paths into symlinks to `ai-tools/skills/`. The script handles it: a directory holding **only** the installer's entries (`vinta-*` symlinks, or `vinta-*` copies with the `.installed-by-vinta-ai-workflows` marker) is removed and replaced by the link, and the report names it. This skill is already loaded, so its own remaining steps still run, but no other `vinta-*` skill can be loaded after this point. That is why [vinta-bootstrap-ai-tools](../vinta-bootstrap-ai-tools/SKILL.md#sub-skill-flow) runs this skill last. Run standalone, finish every other `vinta-*` skill you need first, or install them again afterwards with `npx vinta-ai-workflows install`. A directory holding anything else (a hand-made skill, a vendor's own files) is left alone, the script warns `exists and is not a symlink`, and that vendor's skills never reach `ai-tools/skills/`. When you see that warning, show the user what is in the directory and ask via `AskUserQuestion`: `Move them into ai-tools/skills/ (Recommended)` (then delete the directory and re-run), `Leave this vendor unlinked`. Never delete those entries without that answer.
 
 Expected output: list of symlinks ensured, list of generated per-vendor files, list of agents with their access class. No errors, and no `exists and is not a symlink` warning.
 
@@ -142,7 +144,8 @@ On `SKILL_DIR_EXISTS` (exit 1), a hand-made `ai-tools/skills/pr-review-canvas/` 
 
 Stage:
 - `ai-tools/` (canonical sources + script, plus any integration skill from step 7b)
-- `.gitignore` (when step 7b's `pr-review install-skill` added `.pr-review/settings.yml`)
+- `.gitignore` (when step 6 appended `.vinta-ai-workflows/` or the worktree root, or step 7b's `pr-review install-skill` added `.pr-review/settings.yml`)
+- `ai-plans/.gitkeep` (or `<project.ai_plans_dir>/.gitkeep`), when [vinta-derive-skills](../vinta-derive-skills/SKILL.md) created the plan directory
 - `package.json` (script alias + yaml dep)
 - `pnpm-lock.yaml` / `package-lock.json` / `yarn.lock` (after install)
 - `AGENTS.md` (regular file at the repo root)

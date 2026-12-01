@@ -7,7 +7,7 @@ This is the **only** PR-creation path. PRs always go through {{PRS_CONTEXT_FILE_
 
 Two project-level signals decide the actual behavior:
 
-| `{{PR_POLICY_BLOCK}}` policy | `run_options.generate_inline_comments` | What this step does |
+| PR creation policy (`policies.pr_creation`) | `run_options.generate_inline_comments` | What this step does |
 |---|---|---|
 | agents create PRs | false | Write minimal context file (`# Title`, `# Description`, empty `# Comments`). Run `open-pr.sh` → PR opened, no inline comments. |
 | agents create PRs | true  | Write full context file (title + description + 3–10 inline comments). Run `open-pr.sh` → PR opened, all comments posted. |
