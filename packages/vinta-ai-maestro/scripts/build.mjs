@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * The published build: compile `src/` to `dist/`, build the UI into `dist/ui`,
- * then correct the shebang.
+ * compile the Maestro tab into `dist/prototype-lab` (the
+ * `vinta-ai-maestro/prototype-lab` export, SPEC §22.4), then correct the
+ * shebang.
  *
  * The UI half is not optional. `serve` resolves its static root as
  * `dist/ui` and refuses to serve anything outside it, so a tarball built
@@ -47,6 +49,9 @@ const localBin = (...segments) => join(PACKAGE_ROOT, 'node_modules', ...segments
 
 run(process.execPath, [localBin('typescript', 'bin', 'tsc'), '-p', 'tsconfig.build.json'])
 run(process.execPath, [localBin('vite', 'bin', 'vite.js'), 'build', '--config', 'ui/vite.config.ts'])
+// `tsc` emits no CSS, and the tab's index imports its stylesheet.
+run(process.execPath, [localBin('typescript', 'bin', 'tsc'), '-p', 'prototype-lab/tsconfig.build.json'])
+copyFileSync(join(PACKAGE_ROOT, 'prototype-lab', 'src', 'tab.css'), join(PACKAGE_ROOT, 'dist', 'prototype-lab', 'tab.css'))
 
 // `tsc` emits code and nothing else, and the Settings view (§18.6) validates
 // `.vinta-ai-workflows.yaml` against this schema at runtime. A tarball without
@@ -80,4 +85,10 @@ for (const page of ['index.html', 'interview.html']) {
   }
 }
 
-process.stdout.write(`built dist/ + dist/ui, and set ${BUILT_SHEBANG} on dist/cli/bin.js\n`)
+for (const file of ['index.js', 'index.d.ts', 'tab.css']) {
+  if (!existsSync(join(PACKAGE_ROOT, 'dist', 'prototype-lab', file))) {
+    throw new Error(`dist/prototype-lab/${file} is missing — the vinta-ai-maestro/prototype-lab export would not resolve`)
+  }
+}
+
+process.stdout.write(`built dist/ + dist/ui + dist/prototype-lab, and set ${BUILT_SHEBANG} on dist/cli/bin.js\n`)

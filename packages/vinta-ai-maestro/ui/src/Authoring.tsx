@@ -107,8 +107,10 @@ const PROTOTYPE_SETUP: Readonly<Record<string, ReactNode>> = {
   ),
   prototype_tab_missing: (
     <>
-      Install <code className="font-mono">vinta-ai-maestro-prototype-lab</code> and add it to the tabs module that{' '}
-      <code className="font-mono">prototype-lab.config.ts</code> names with <code className="font-mono">tabs</code>.
+      Add <code className="font-mono">vinta-ai-maestro</code> to the project’s devDependencies, and add{' '}
+      <code className="font-mono">maestroTabs(import.meta.env)</code> from <code className="font-mono">vinta-ai-maestro/prototype-lab</code>{' '}
+      to the tabs module that <code className="font-mono">prototype-lab.config.ts</code> names with{' '}
+      <code className="font-mono">tabs</code>.
     </>
   ),
 }

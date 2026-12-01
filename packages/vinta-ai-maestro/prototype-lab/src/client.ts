@@ -1,7 +1,7 @@
 /**
  * The tab's half of the wire: read the session, follow it, send, approve.
  *
- * Every request carries the scoped token and the protocol this package
+ * Every request carries the scoped token and the protocol this tab
  * speaks. The event stream is an `EventSource`, which cannot set a header, so
  * it carries both in its query; the daemon logs a request's path, never its
  * query. When the stream drops, the tab polls until it comes back.

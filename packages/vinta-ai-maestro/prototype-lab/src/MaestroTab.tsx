@@ -109,8 +109,8 @@ export function ConnectedTab({ api, config, client: injected }: ConnectedTabProp
       <div className="mpl" data-maestro="mismatch">
         <p className="mpl-note" data-tone="error">
           This tab and the running maestro speak different versions. Update{' '}
-          <code>{PACKAGE_NAME}</code> in this project to the version that matches your maestro, then
-          restart the prototype server from maestro.
+          <code>{PACKAGE_NAME}</code> in this project’s devDependencies to the maestro release you run,
+          then restart the prototype server from maestro.
         </p>
       </div>
     )
