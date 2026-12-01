@@ -9,6 +9,21 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`vinta-ai-workflows install` in a bootstrapped project keeps the
+  builder skills out of commits.** After bootstrap, `.claude/skills` and the
+  other vendor skills dirs are symlinks to `ai-tools/skills/`, so a later
+  install (for example to run `vinta-sync-ai-tools`) wrote the `vinta-*`
+  skills into the project's canonical skills dir, four times over with
+  `--tool all`, where `git add ai-tools/` committed them. The CLI now
+  follows the link: it installs once per real directory, lists each entry
+  in the clone's `.git/info/exclude`, and never replaces an entry it did
+  not install. `uninstall` removes the entries and their exclude lines, and
+  keeps the vendor links and `ai-tools/skills/`. It also recognizes links an
+  earlier `npx` run made from a different cache dir. Symlinks are now
+  computed from real paths, so a target reached through a symlinked path
+  (macOS `/var` → `/private/var`) no longer gets broken links. The README's
+  sync flow now says to install and uninstall the builder skills around
+  `/vinta-sync-ai-tools`, and the sync skills skip `vinta-*` entries.
 - **`.vinta-ai-workflows.yaml` with `project.design_md` validates.**
   Bootstrap wrote the key, but the config schema didn't allow it, so every
   freshly bootstrapped config failed validation. The schema now accepts

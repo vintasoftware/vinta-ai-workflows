@@ -34,11 +34,12 @@
 // pulled with new versions and you copied rather than symlinked). See
 // README.md for invocation per tool.
 
+import { execFileSync } from 'node:child_process';
 import {
-  readdirSync, lstatSync, mkdirSync, rmSync, rmdirSync,
+  readdirSync, readFileSync, lstatSync, mkdirSync, rmSync, rmdirSync,
   symlinkSync, unlinkSync, cpSync, writeFileSync, existsSync, realpathSync,
 } from 'node:fs';
-import { join, resolve, dirname, relative } from 'node:path';
+import { join, resolve, dirname, relative, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -174,38 +175,115 @@ function targetDir(tool, target) {
 
 // ── Install ──────────────────────────────────────────────────────────────
 
+// After bootstrap, `setup-ai-tools.mjs` turns each vendor skills dir into a symlink to
+// the project's canonical `ai-tools/skills/`. Writing "into .claude/skills" then writes
+// into that canonical dir, which every vendor reads and the team commits. So resolve the
+// link: install where the entries really land (several vendors share one real dir), and
+// keep them out of commits with `.git/info/exclude`, which is local to this clone.
+function resolveBaseDir(tool, target) {
+  const baseDir = targetDir(tool, target);
+  try {
+    if (lstatSync(baseDir).isSymbolicLink()) {
+      return { baseDir, realDir: realpathSync(baseDir), linked: true };
+    }
+  } catch { /* missing: install creates it */ }
+  return { baseDir, realDir: baseDir, linked: false };
+}
+
+function gitExcludeFor(dir) {
+  const git = (...args) =>
+    execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    const top = realpathSync(git('rev-parse', '--show-toplevel'));
+    return { top, file: resolve(dir, git('rev-parse', '--git-path', 'info/exclude')) };
+  } catch {
+    return null;
+  }
+}
+
+const EXCLUDE_HEADER =
+  '# vinta-ai-workflows: bootstrap skills installed through a linked skills dir (local only; `uninstall` removes these lines)';
+
+function excludePattern(top, path) {
+  return `/${relative(top, path).split(sep).join('/')}`;
+}
+
+function readLines(file) {
+  try { return readFileSync(file, 'utf8').split('\n').filter((l, i, all) => l || i < all.length - 1); } catch { return []; }
+}
+
+function addExcludes(git, paths) {
+  const lines = readLines(git.file);
+  const missing = paths.map((p) => excludePattern(git.top, p)).filter((p) => !lines.includes(p));
+  if (!missing.length) return;
+  if (!lines.includes(EXCLUDE_HEADER)) lines.push(EXCLUDE_HEADER);
+  lines.push(...missing);
+  mkdirSync(dirname(git.file), { recursive: true });
+  writeFileSync(git.file, `${lines.join('\n')}\n`);
+}
+
+function removeExcludes(git, paths) {
+  const drop = new Set(paths.map((p) => excludePattern(git.top, p)));
+  const before = readLines(git.file);
+  let lines = before.filter((l) => !drop.has(l));
+  if (lines.length === before.length) return;
+  const headerAt = lines.indexOf(EXCLUDE_HEADER);
+  if (headerAt !== -1 && !lines.slice(headerAt + 1).some((l) => /\/vinta-[^/]+$/.test(l))) {
+    lines = lines.filter((l) => l !== EXCLUDE_HEADER);
+  }
+  writeFileSync(git.file, lines.length ? `${lines.join('\n')}\n` : '');
+}
+
 function install(opts) {
   const tools = resolveTools(opts.tool);
   const skills = resolveSkillSet(opts.skills);
 
-  // Dedupe by destination directory so `--tool all` + `agents` overlap
-  // doesn't double-install (codex and agents both write to .agents/skills/).
-  const seenBaseDirs = new Set();
+  // Dedupe by the directory the entries really land in, so `--tool all` + `agents`
+  // overlap (codex and agents both write to .agents/skills/) and vendor dirs linked to
+  // the same ai-tools/skills/ install once.
+  const seenDirs = new Set();
 
   for (const tool of tools) {
-    const baseDir = targetDir(tool, opts.target);
-    if (seenBaseDirs.has(baseDir)) {
+    const { baseDir, realDir, linked } = resolveBaseDir(tool, opts.target);
+    if (seenDirs.has(realDir)) {
       console.log(`[${tool}] ${baseDir} already covered — skipping`);
       continue;
     }
-    seenBaseDirs.add(baseDir);
+    seenDirs.add(realDir);
 
-    if (!opts.dryRun) mkdirSync(baseDir, { recursive: true });
+    let git = null;
+    if (linked) {
+      git = gitExcludeFor(realDir);
+      console.log(`[${tool}] ${baseDir} links to ${realDir} — installing there`);
+      if (git) {
+        console.log(`[${tool}] ${opts.dryRun ? "would list" : "listing"} the installed skills in ${git.file} so they stay out of commits`);
+      } else {
+        console.warn(`[${tool}] not a git checkout: nothing keeps these skills out of ${realDir}; run uninstall when done`);
+      }
+    }
 
+    if (!opts.dryRun) mkdirSync(realDir, { recursive: true });
+
+    const installed = [];
     for (const skill of skills) {
       const src = join(SKILLS_SRC, skill);
-      const dest = join(baseDir, skill);
+      const dest = join(realDir, skill);
 
       if (opts.dryRun) {
         console.log(`[${tool}] would ${opts.copy ? 'copy' : 'symlink'} ${skill} → ${dest}`);
         continue;
       }
 
-      try {
-        const st = lstatSync(dest);
-        if (st.isSymbolicLink() || st.isFile()) unlinkSync(dest);
-        else if (st.isDirectory()) rmSync(dest, { recursive: true, force: true });
-      } catch { /* not present */ }
+      let st = null;
+      try { st = lstatSync(dest); } catch { /* not present */ }
+      // In a linked dir the entry sits among the project's own skills: replace only
+      // what this CLI put there.
+      if (st && linked && !ownedByInstaller(dest, st)) {
+        console.warn(`[${tool}] ${dest} exists and was not installed by vinta-ai-workflows — leaving`);
+        continue;
+      }
+      if (st?.isSymbolicLink() || st?.isFile()) unlinkSync(dest);
+      else if (st?.isDirectory()) rmSync(dest, { recursive: true, force: true });
 
       if (opts.copy) {
         cpSync(src, dest, { recursive: true });
@@ -214,12 +292,31 @@ function install(opts) {
           `Installed by vinta-ai-workflows (vinta-ai-workflows.mjs)\nsource: ${src}\n`,
         );
       } else {
-        const rel = relative(dirname(dest), src);
+        // Relative to where the link really lives: a target reached through a symlinked
+        // path (macOS /var → /private/var) would otherwise get a link one level off.
+        const rel = relative(realpathSync(realDir), realpathSync(src));
         symlinkSync(rel, dest, 'dir');
       }
+      installed.push(dest);
       console.log(`[${tool}] installed ${skill} → ${dest}`);
     }
+    if (git && installed.length) addExcludes(git, installed);
   }
+}
+
+function ownedByInstaller(dest, st) {
+  if (st.isSymbolicLink()) return isInstallerLink(dest);
+  return st.isDirectory() && existsSync(join(dest, MARKER));
+}
+
+// A link this CLI made points at `<package>/skills/<same name>`: this copy of the package,
+// or another one (an earlier `npx` run resolves to a different cache dir). A dangling link
+// counts too, since its package is gone.
+function isInstallerLink(dest) {
+  let real;
+  try { real = realpathSync(dest); } catch { return true; }
+  if (real.startsWith(SKILLS_SRC)) return true;
+  return basename(real) === basename(dest) && existsSync(join(dirname(dirname(real)), 'vinta-ai-workflows.mjs'));
 }
 
 // ── Uninstall ────────────────────────────────────────────────────────────
@@ -233,27 +330,25 @@ function uninstall(opts) {
   const tools = resolveTools(opts.tool);
   const skills = resolveSkillSet(opts.skills);
 
-  const seenBaseDirs = new Set();
+  const seenDirs = new Set();
 
   for (const tool of tools) {
-    const baseDir = targetDir(tool, opts.target);
-    if (seenBaseDirs.has(baseDir)) continue;
-    seenBaseDirs.add(baseDir);
+    const { baseDir, realDir, linked } = resolveBaseDir(tool, opts.target);
+    if (seenDirs.has(realDir)) continue;
+    seenDirs.add(realDir);
 
-    if (!existsSync(baseDir)) {
+    if (!existsSync(realDir)) {
       console.log(`[${tool}] ${baseDir} not present — nothing to do`);
       continue;
     }
 
     for (const skill of skills) {
-      const dest = join(baseDir, skill);
+      const dest = join(realDir, skill);
       let st;
       try { st = lstatSync(dest); } catch { continue; }
 
       if (st.isSymbolicLink()) {
-        let real;
-        try { real = realpathSync(dest); } catch { real = null; }
-        if (real === null || real.startsWith(SKILLS_SRC)) {
+        if (isInstallerLink(dest)) {
           if (opts.dryRun) console.log(`[${tool}] would remove symlink ${dest}`);
           else { unlinkSync(dest); console.log(`[${tool}] uninstalled ${skill}`); }
         } else {
@@ -269,6 +364,17 @@ function uninstall(opts) {
       } else {
         console.warn(`[${tool}] ${dest} unexpected entry type — leaving`);
       }
+    }
+
+    if (linked) {
+      // The canonical skills dir stays, even when empty. Drop the exclude lines of
+      // entries that are gone now.
+      const git = gitExcludeFor(realDir);
+      const gone = skills.map((s) => join(realDir, s)).filter((p) => {
+        try { lstatSync(p); return false; } catch { return true; }
+      });
+      if (git && !opts.dryRun) removeExcludes(git, gone);
+      continue;
     }
 
     try {

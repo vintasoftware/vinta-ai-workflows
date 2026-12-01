@@ -50,7 +50,7 @@ The clone is locatable (per "Locating the source"). If not → ask, then continu
 
 ### 2. Inventory the project skills
 
-For each subdirectory under `<project>/ai-tools/skills/`, record:
+For each subdirectory under `<project>/ai-tools/skills/`, record what follows. Skip the `vinta-*` entries: they are this package's builder skills, which `vinta-ai-workflows install` puts there through the vendor skills link while a sync runs, and never project skills.
 
 - Skill name (= directory name).
 - The file paths inside (`SKILL.md` always; sometimes `resources/`, `scripts/`, etc.).
