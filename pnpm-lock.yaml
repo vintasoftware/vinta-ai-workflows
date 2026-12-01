@@ -188,8 +188,8 @@ importers:
         specifier: workspace:*
         version: link:../design-system
       vinta-prototype-lab:
-        specifier: ^0.6.0
-        version: 0.6.0(@types/node@22.20.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(jiti@2.7.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(yaml@2.9.0)
+        specifier: ^0.6.1
+        version: 0.6.1(@types/node@22.20.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(jiti@2.7.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(yaml@2.9.0)
       vinta-state-machine-editor:
         specifier: ^0.11.0
         version: 0.11.0
@@ -2837,8 +2837,8 @@ packages:
   vfile@6.0.3:
     resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
 
-  vinta-prototype-lab@0.6.0:
-    resolution: {integrity: sha512-XGZYgxy0qC+BV+vYlz0Sd1HgBHryhwaxPgcqjBgwGG6jP8Df0wsgirBdaN9DXpUo+zv47bMFxSiHZDyYPXhJhQ==}
+  vinta-prototype-lab@0.6.1:
+    resolution: {integrity: sha512-0wvN7zpUCkcRxH3SUivOxkKXvcS63hP5SH15Q5lbPx/a2KaJFIEd4mP18vVg2NAfEMM6w6gpFpks2/8v3GvdNw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -5873,7 +5873,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vinta-prototype-lab@0.6.0(@types/node@22.20.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(jiti@2.7.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(yaml@2.9.0):
+  vinta-prototype-lab@0.6.1(@types/node@22.20.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(jiti@2.7.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(yaml@2.9.0):
     dependencies:
       '@babel/parser': 7.29.15
       '@tailwindcss/vite': 4.3.3(vite@8.2.2(@types/node@22.20.2)(jiti@2.7.0)(yaml@2.9.0))

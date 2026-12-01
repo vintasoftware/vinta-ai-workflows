@@ -58,7 +58,7 @@ interface ProjectOptions {
 /** A project set up for prototyping (§22.6), with a spec to prototype. */
 function project(options: ProjectOptions = {}): { readonly repo: string; readonly store: string } {
   const repo = makeTemp()
-  const lab = options.lab === undefined ? '0.6.0' : options.lab
+  const lab = options.lab === undefined ? '0.6.1' : options.lab
   if (lab !== null) {
     write(join(repo, 'node_modules', 'vinta-prototype-lab', 'package.json'), JSON.stringify({ name: 'vinta-prototype-lab', version: lab }))
   }
@@ -226,7 +226,8 @@ describe('prototype setup (§22.6)', () => {
     expect(rig(repo, store, []).host.prototypeSetup()).toBeNull()
     expect(checkSetup(project({ lab: null }).repo)).toBe('prototype_lab_missing')
     expect(checkSetup(project({ lab: '0.5.0' }).repo)).toBe('prototype_lab_missing')
-    expect(checkSetup(project({ lab: '0.6.0-alpha1' }).repo)).toBeNull()
+    expect(checkSetup(project({ lab: '0.6.0' }).repo)).toBe('prototype_lab_missing')
+    expect(checkSetup(project({ lab: '0.6.1-alpha1' }).repo)).toBeNull()
     expect(checkSetup(project({ skillRoot: null }).repo)).toBe('skill_missing')
     expect(checkSetup(project({ skillRoot: 'ai-tools/skills' }).repo)).toBeNull()
     expect(checkSetup(project({ tab: false }).repo)).toBe('prototype_tab_missing')

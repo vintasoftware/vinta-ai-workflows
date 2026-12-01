@@ -149,7 +149,7 @@ On `SKILL_DIR_EXISTS` (exit 1), a hand-made `ai-tools/skills/pr-review-canvas/` 
 
 Prototype Lab is a project devDependency, not a global CLI. So is `vinta-ai-maestro` here: the Maestro tab ships inside it, as the `vinta-ai-maestro/prototype-lab` export, so the project installs maestro even if it otherwise runs it with `npx`. Both belong in the `package.json` of the package that holds the React components the prototypes are built from: the repo root, or that workspace package in a monorepo. Run the commands below from that package's directory. When it is not the repo root, point `--target` at the repo root's `ai-tools/skills/` with a relative path (for example `--target ../../ai-tools/skills`).
 
-1. Check for the package by reading `node_modules/vinta-prototype-lab/package.json` in that directory. If the file is missing, or its `version` is older than `0.6.0`, print the install command in the project's package manager and skip the rest of this integration. **Do not install it yourself.** Adding dependencies to the project is the team's decision:
+1. Check for the package by reading `node_modules/vinta-prototype-lab/package.json` in that directory. If the file is missing, or its `version` is older than `0.6.1`, print the install command in the project's package manager and skip the rest of this integration. **Do not install it yourself.** Adding dependencies to the project is the team's decision:
 
    ```bash
    npm install --save-dev vinta-prototype-lab vinta-ai-maestro

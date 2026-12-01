@@ -125,7 +125,7 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   joins the conversation, and an approval ends the session. The viewer's tab
   gets a token scoped to that one session's `/prototype` routes, and the
   daemon allows cross-origin requests only from that prototype server.
-  Starting a session needs `vinta-prototype-lab` ≥ 0.6.0, its
+  Starting a session needs `vinta-prototype-lab` ≥ 0.6.1, its
   `build-prototype` skill, and the Maestro tab in the project's tabs module.
 - **Build prototype, and a Maestro tab to talk to the agent from the
   prototype.** A finished spec offers **Build prototype** next to **Generate
@@ -144,9 +144,11 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     comments.
   - The agent's `prototype:` links move the viewer, and a link to something
     the prototype lacks is struck through.
-  - The tab needs React 19 and vinta-prototype-lab 0.6.0 or later, which
+  - The tab needs React 19 and vinta-prototype-lab 0.6.1 or later, which
     maestro declares as optional peer dependencies, so a project that runs
-    maestro with `npx` and never prototypes installs neither.
+    maestro with `npx` and never prototypes installs neither. 0.6.0 is not
+    enough: when an agent adds screens, its viewer reloads the page and
+    closes the doc panel, hiding the tab and its Approve button.
 - **`integrations.prototype-lab`, and plans built from an agreed
   prototype.** The bootstrap asks about prototype-lab in projects on React 19
   or later and records the answer as `integrations.prototype-lab: enabled |

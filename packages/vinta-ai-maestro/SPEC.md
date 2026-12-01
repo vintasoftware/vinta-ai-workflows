@@ -1527,7 +1527,7 @@ export default definePanelTabs([...maestroTabs(import.meta.env) /*, the project'
 
 The project's module reads the environment, not the tab. Vite pre-bundles a dependency once, and the browser caches that bundle as immutable. An `import.meta.env` read inside the tab would keep the first server's token after maestro restarted the server with a new one, and every request would then be refused. The project's own module is transformed afresh by each server, so it always carries the running server's token.
 
-It is a native React tab written against prototype-lab's `PrototypeLabApi`, and imports nothing but React and prototype-lab. Maestro declares `react` ≥ 19 and `vinta-prototype-lab` ≥ 0.6.0 as **optional** peer dependencies, so a project that runs maestro with `npx` and never prototypes installs neither. The sources are under `packages/vinta-ai-maestro/prototype-lab/`, compiled with their own tsconfig into `dist/prototype-lab/`, apart from the daemon and the `ui`, so neither can import the other. Installing maestro as a devDependency does bring its native modules (`node-pty`, `better-sqlite3`) into the project's install: one package and one version to keep in step, rather than a second package to publish. The tab's styles ship compiled under their own class prefix and read prototype-lab's shadcn tokens, so the tab matches the viewer's chrome without the project's Tailwind having to scan `node_modules`.
+It is a native React tab written against prototype-lab's `PrototypeLabApi`, and imports nothing but React and prototype-lab. Maestro declares `react` ≥ 19 and `vinta-prototype-lab` ≥ 0.6.1 as **optional** peer dependencies, so a project that runs maestro with `npx` and never prototypes installs neither. The sources are under `packages/vinta-ai-maestro/prototype-lab/`, compiled with their own tsconfig into `dist/prototype-lab/`, apart from the daemon and the `ui`, so neither can import the other. Installing maestro as a devDependency does bring its native modules (`node-pty`, `better-sqlite3`) into the project's install: one package and one version to keep in step, rather than a second package to publish. The tab's styles ship compiled under their own class prefix and read prototype-lab's shadcn tokens, so the tab matches the viewer's chrome without the project's Tailwind having to scan `node_modules`.
 
 The daemon a tab talks to may still be another release than the project's devDependency, when the person runs maestro with `npx`. So the tab declares the protocol version it speaks, and the daemon refuses a mismatch with `protocol_mismatch`, naming `vinta-ai-maestro` as the package to update.
 
@@ -1578,7 +1578,7 @@ npx prototype-lab install-skill --target ai-tools/skills
 
 It also prints the tabs module above, for the team to add. The index the page reads carries the flag. With it off, **Build prototype** is not shown, and a create request for a prototype session is refused `prototyping_disabled`. With it on, starting a session checks the setup and refuses with what to fix:
 
-- `prototype_lab_missing`: `vinta-prototype-lab` does not resolve from the project root, or it is older than 0.6.0.
+- `prototype_lab_missing`: `vinta-prototype-lab` does not resolve from the project root, or it is older than 0.6.1.
 - `skill_missing`: the `build-prototype` skill is in none of the three places (§22.2).
 - `prototype_tab_missing`: the config names no tabs module, or that module does not import `vinta-ai-maestro/prototype-lab`.
 
