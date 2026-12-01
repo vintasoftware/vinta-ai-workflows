@@ -58,6 +58,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - The review standard in `thermo-nuclear-review-loop` raises a finding when
     a reachable change is tested only below its entry point.
   - Re-run `vinta-update-project-skills` to pick these up.
+- **`thermo-nuclear-review-loop` is updated to upstream v6** (from
+  pr-review-canvas). Every agent the loop starts runs at `high` effort. The
+  acpx host notes are fuller. Iteration commits are written for readers of
+  `git log` and carry `Settled-decision:` trailers, which pr-review shows as
+  resolved points. The vinta copy keeps its two local additions:
+  `disable-model-invocation: true` and the **Under an orchestrator**
+  section.
 - **`plan-feature`'s examples no longer assume Django.** The tier rubric, the
   crew example and `resources/ai-models.yaml` described the tiers in DRF and
   Postgres terms (viewsets, `__init__.py`, `vw_*` views). They now use terms
