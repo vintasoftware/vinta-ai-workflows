@@ -32,7 +32,7 @@
  * and the agent's text about the codebase (§11), and live only in the
  * session's directory.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { parseProjectConfig, PROJECT_CONFIG_FILE, type ProjectConfig } from '../config/project-config.ts'
@@ -143,6 +143,8 @@ export interface CreateInput {
   readonly prompt: string
   /** Repo-relative, for a plan session. */
   readonly spec?: string
+  /** Repo-relative: a plan session's agreed prototype folder (§22.7). */
+  readonly prototype?: string
   readonly origin?: string
 }
 
@@ -167,6 +169,8 @@ export type HostRefusal =
   | 'review_attended'
   | 'prototype_lab_missing'
   | 'prototype_tab_missing'
+  | 'prototyping_disabled'
+  | 'prototype_missing'
   | 'not_prototype'
   | 'server_failed'
 
@@ -189,6 +193,11 @@ export function plansDirOf(repoDir: string): string {
   const rel = relative(repoDir, resolve(repoDir, declared))
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return DEFAULT_PLANS_DIR
   return rel.split(sep).join('/')
+}
+
+/** Whether the project opted in to §22 with `integrations.prototype-lab: enabled`. */
+export function prototypingEnabledOf(repoDir: string): boolean {
+  return readConfig(repoDir)?.integrations?.['prototype-lab'] === 'enabled'
 }
 
 function fallbacksOf(repoDir: string): ModelFallbacks | undefined {
@@ -306,6 +315,11 @@ export class AuthoringHost {
     return prototypeSkillFile(this.#options.repoDir) !== null
   }
 
+  /** Whether the project opted in to prototyping (§22.6). */
+  prototypingEnabled(): boolean {
+    return prototypingEnabledOf(this.#options.repoDir)
+  }
+
   /** The first piece of §22.6's setup the project lacks, or null. */
   prototypeSetup(): SetupRefusal | null {
     return checkSetup(this.#options.repoDir)
@@ -324,12 +338,16 @@ export class AuthoringHost {
   create(input: CreateInput): HostResult<AuthoringRecord> {
     const { repoDir } = this.#options
     if (input.skill === 'build-prototype') {
+      if (!this.prototypingEnabled()) return { ok: false, code: 'prototyping_disabled' }
       const missing = checkSetup(repoDir)
       if (missing !== null) return { ok: false, code: missing }
     } else if (!existsSync(join(repoDir, ...skillFile(input.skill).split('/')))) {
       return { ok: false, code: 'skill_missing' }
     }
     if (input.spec !== undefined && !this.#insidePlans(input.spec)) return { ok: false, code: 'spec_missing' }
+    if (input.prototype !== undefined && !this.#isPrototypeFolder(input.prototype)) {
+      return { ok: false, code: 'prototype_missing' }
+    }
 
     return { ok: true, value: this.#start(input, null) }
   }
@@ -384,7 +402,10 @@ export class AuthoringHost {
       vendor_session: null,
       interview_dir: interviewDirFor(id),
       prompt: input.prompt,
-      inputs: input.spec === undefined ? {} : { spec: input.spec },
+      inputs: {
+        ...(input.spec === undefined ? {} : { spec: input.spec }),
+        ...(input.prototype === undefined ? {} : { prototype: input.prototype }),
+      },
       artifacts: [],
       origin: input.origin ?? null,
       review,
@@ -960,6 +981,18 @@ export class AuthoringHost {
 
   async #snapshot(): Promise<Snapshot | null> {
     return await (this.#options.snapshot ?? gitSnapshot)(this.#options.repoDir)
+  }
+
+  /** A folder inside the prototypes directory, after symlinks, that holds a `prototype.md` (§22.7). */
+  #isPrototypeFolder(path: string): boolean {
+    const { repoDir } = this.#options
+    try {
+      const real = realpathSync(resolve(repoDir, path))
+      const root = realpathSync(join(repoDir, ...this.prototypesDir().split('/')))
+      return real.startsWith(root + sep) && statSync(join(real, 'prototype.md')).isFile()
+    } catch {
+      return false
+    }
   }
 
   #insidePlans(path: string): boolean {

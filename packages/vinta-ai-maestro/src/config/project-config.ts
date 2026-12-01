@@ -151,6 +151,8 @@ export const ProjectConfigSchema = z.looseObject({
     })
     .optional(),
   maestro: MaestroConfigSchema.optional(),
+  /** External tools the project opted in to; maestro reads `prototype-lab` (§22.6). */
+  integrations: z.record(z.string(), z.unknown()).optional(),
 })
 
 export type ProjectConfig = z.input<typeof ProjectConfigSchema>

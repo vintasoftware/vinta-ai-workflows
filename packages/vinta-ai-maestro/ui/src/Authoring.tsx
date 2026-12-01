@@ -29,6 +29,7 @@ import {
 } from 'vinta-design-system/layout'
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
 import { Button } from 'vinta-design-system/ui/button'
+import { Checkbox } from 'vinta-design-system/ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from 'vinta-design-system/ui/field'
 import { Textarea } from 'vinta-design-system/ui/textarea'
 import type { PrototypeReference, PrototypeView } from '../../src/authoring/prototype-wire.ts'
@@ -302,7 +303,7 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [prototype, setPrototype] = useState<PrototypeView | null>(null)
-  const [prototyping, setPrototyping] = useState<AuthoringIndex['prototyping'] | null>(null)
+  const [index, setIndex] = useState<AuthoringIndex | null>(null)
   const interview = useMemo(() => authoring.interview(sessionId), [authoring, sessionId])
 
   const load = useCallback(async () => {
@@ -316,11 +317,12 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
     }
   }, [authoring, sessionId])
 
-  // §22.6: whether Build prototype can start here. Read once; setup does not change under a page.
+  // §22.6–22.7: whether Build prototype can start here, and the prototypes a
+  // finished spec already has. Read once a visit; neither moves under a page.
   useEffect(() => {
     let cancelled = false
     authoring.index().then(
-      (index) => !cancelled && setPrototyping(index.prototyping),
+      (next) => !cancelled && setIndex(next),
       () => undefined,
     )
     return () => {
@@ -379,6 +381,18 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
   const closed = FINAL.has(session.status)
   const spec =
     session.skill === 'create-spec' && session.status === 'done' ? session.artifacts.find((path) => path.endsWith('.md')) : undefined
+  // §22.7: the spec's latest approved prototype, ticked by default on Generate plan.
+  const specPrototype =
+    spec === undefined
+      ? null
+      : (index?.sessions
+          .filter((other) => other.skill === 'build-prototype' && other.origin === session.id)
+          .filter((other) => other.approved_at !== null && other.prototype !== null)
+          .sort((a, b) => (b.approved_at ?? '').localeCompare(a.approved_at ?? ''))[0] ?? null)
+  const approvedPrototype =
+    session.skill === 'build-prototype' && session.approved_at !== null && session.prototype !== null
+      ? session.inputs.spec
+      : undefined
   // A reviewer started on a written plan has no interview to show.
   const interviewed = !(session.review !== null && session.inputs.spec === undefined)
 
@@ -481,7 +495,18 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
         <div className="flex min-w-0 flex-col gap-5">
           {spec !== undefined && <SpecPanel authoring={authoring} sessionId={session.id} path={spec} />}
-          {spec !== undefined && <NextFromSpec authoring={authoring} session={session} spec={spec} prototyping={prototyping} />}
+          {spec !== undefined && (
+            <NextFromSpec
+              authoring={authoring}
+              session={session}
+              spec={spec}
+              prototype={specPrototype?.prototype ?? null}
+              prototyping={index?.prototyping ?? null}
+            />
+          )}
+          {approvedPrototype !== undefined && (
+            <NextFromSpec authoring={authoring} session={session} spec={approvedPrototype} prototype={session.prototype} prototyping={null} />
+          )}
           {prototype !== null && prototype.prototype !== null && (
             <PrototypePanel
               authoring={authoring}
@@ -648,28 +673,37 @@ const NEXT: Readonly<
 
 /**
  * What a finished spec leads to: **Generate plan** (§21.3), and, in a project
- * set up for it, **Build prototype** (§22.1). Harness and model start from the
- * spec session's.
+ * that opted in and is set up for it, **Build prototype** (§22.1). An approved
+ * prototype session leads to **Generate plan** alone, with its prototype as
+ * the plan's second input (§22.7). Harness and model start from `session`'s,
+ * which is also the plan's origin.
  */
 function NextFromSpec({
   authoring,
   session,
   spec,
+  prototype,
   prototyping,
 }: {
   readonly authoring: AuthoringClient
   readonly session: AuthoringRecord
   readonly spec: string
+  /** The approved prototype folder the plan can take, repo-relative. */
+  readonly prototype: string | null
+  /** Null where Build prototype is not on offer. */
   readonly prototyping: AuthoringIndex['prototyping'] | null
 }) {
   const [open, setOpen] = useState<NextKind | null>(null)
   const [choice, setChoice] = useState<Choice>({ harness: session.harness, model: session.model, effort: session.effort })
   const [notes, setNotes] = useState('')
+  const [withPrototype, setWithPrototype] = useState(true)
   const [starting, setStarting] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
-  const canPrototype = prototyping?.missing === null
-  const missing = prototyping?.missing ?? null
+  const enabled = prototyping?.enabled === true
+  const canPrototype = enabled && prototyping?.missing === null
+  const missing = enabled ? (prototyping?.missing ?? null) : null
   const setupHint = missing === null ? undefined : PROTOTYPE_SETUP[missing]
+  const planPrototype = withPrototype ? prototype : null
 
   const start = async (kind: NextKind): Promise<void> => {
     setStarting(true)
@@ -682,6 +716,7 @@ function NextFromSpec({
         effort: choice.effort,
         prompt: notes,
         spec,
+        ...(kind === 'plan' && planPrototype !== null ? { prototype: planPrototype } : {}),
         origin: session.id,
       })
       location.hash = `#/authoring/${encodeURIComponent(next.id)}`
@@ -723,6 +758,19 @@ function NextFromSpec({
         }}
       >
         <p className="text-sm text-muted-foreground">{next.about}</p>
+        {open === 'plan' && prototype !== null && (
+          <Field orientation="horizontal">
+            <Checkbox
+              id="next-plan-prototype"
+              data-field="prototype"
+              checked={withPrototype}
+              onCheckedChange={(next) => setWithPrototype(next === true)}
+            />
+            <FieldLabel htmlFor="next-plan-prototype" className="font-normal">
+              Build the UI the approved prototype shows: <code className="font-mono">{prototype}</code>
+            </FieldLabel>
+          </Field>
+        )}
         <AgentChoiceFields choice={choice} onChange={setChoice} idPrefix={`next-${open}`} />
         <Field>
           <FieldLabel htmlFor={`next-${open}-notes`}>{next.notes}</FieldLabel>

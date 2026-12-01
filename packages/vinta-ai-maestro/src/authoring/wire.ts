@@ -55,7 +55,8 @@ export const AuthoringRecordSchema = z.strictObject({
   interview_dir: z.string().min(1),
   /** The person's feature text. Never logged (§11). */
   prompt: z.string(),
-  inputs: z.strictObject({ spec: z.string().optional() }),
+  /** A plan session's prototype is the agreed UI it builds (§22.7): the folder, repo-relative. */
+  inputs: z.strictObject({ spec: z.string().optional(), prototype: z.string().optional() }),
   /** Repo-relative paths the last checked `DONE` listed. */
   artifacts: z.array(z.string()),
   /** The session this one was started from (a plan session's spec session). */
@@ -115,6 +116,8 @@ export const CreateSessionRequestSchema = z
     ...AgentChoice,
     prompt: z.string().max(MAX_PROMPT_CHARS),
     spec: z.string().min(1).max(1000).optional(),
+    /** A plan session's agreed prototype folder (§22.7), inside the prototypes directory. */
+    prototype: z.string().min(1).max(1000).optional(),
     origin: z.string().regex(SESSION_ID).optional(),
   })
   .superRefine((request, context) => {
@@ -126,6 +129,9 @@ export const CreateSessionRequestSchema = z
     }
     if (request.skill === 'build-prototype' && request.spec === undefined) {
       context.addIssue({ code: 'custom', path: ['spec'], message: 'A prototype session needs the spec it shows' })
+    }
+    if (request.prototype !== undefined && request.skill !== 'plan-feature') {
+      context.addIssue({ code: 'custom', path: ['prototype'], message: 'Only a plan session takes a prototype' })
     }
   })
 export type CreateSessionRequest = z.input<typeof CreateSessionRequestSchema>
@@ -155,8 +161,15 @@ export const AuthoringIndexSchema = z.strictObject({
   bootstrap: z.string(),
   /** The `ui`'s `--permission`, which every session runs under. */
   permission: z.enum(AGENT_PERMISSIONS),
-  /** §22.6: whether **Build prototype** can start, and where prototypes go. */
-  prototyping: z.strictObject({ missing: z.enum(PROTOTYPE_SETUP_REFUSALS).nullable(), prototypesDir: z.string() }),
+  /**
+   * §22.6: whether the project opted in (`integrations.prototype-lab: enabled`),
+   * whether **Build prototype** can start, and where prototypes go.
+   */
+  prototyping: z.strictObject({
+    enabled: z.boolean(),
+    missing: z.enum(PROTOTYPE_SETUP_REFUSALS).nullable(),
+    prototypesDir: z.string(),
+  }),
 })
 export type AuthoringIndex = z.infer<typeof AuthoringIndexSchema>
 

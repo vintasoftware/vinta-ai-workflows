@@ -101,6 +101,25 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     the prototype lacks is struck through.
   - The tab needs React 19 and vinta-prototype-lab 0.6.0 or later, and has no
     runtime dependencies of its own.
+- **`integrations.prototype-lab`, and plans built from an agreed
+  prototype.** The bootstrap asks about prototype-lab in projects on React 19
+  or later and records the answer as `integrations.prototype-lab: enabled |
+  disabled`. When enabled, `vinta-install-ai-tools-setup` runs
+  `npx prototype-lab install-skill --target ai-tools/skills` if
+  `vinta-prototype-lab` is installed, and otherwise prints the install command
+  for it and `vinta-ai-maestro-prototype-lab`. It never installs packages, and
+  it prints the Maestro tab's tabs module rather than writing it. The
+  `build-prototype` and `build-guided-tour` skills it installs carry no
+  marker, so the bootstrap, `vinta-analyze-codebase` and
+  `vinta-update-project-skills` recognise them by name and never edit them.
+  Maestro shows **Build prototype** only in a project that opted in.
+  **Generate plan** on an approved prototype session, or on a spec that has
+  one (ticked by default), gives the plan session the prototype folder as a
+  second input. `plan-feature` gains a **When a prototype is given** section:
+  it reads the prototype before the interview, asks its open questions,
+  turns its shared-component notes into phase changes, and has each UI phase
+  name the screens and anchors it builds. Run `vinta-sync-ai-tools` to be
+  offered the integration in an existing project.
 
 ## [0.10.0] — 2026-11-26
 

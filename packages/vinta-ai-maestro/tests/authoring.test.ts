@@ -519,7 +519,7 @@ describe('routes', () => {
       plansDir: 'ai-plans',
       skills: { 'create-spec': true, 'build-prototype': false },
       permission: 'auto',
-      prototyping: { missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
+      prototyping: { enabled: false, missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
     })
 
     expect((await call('POST', '/api/authoring', { skill: 'create-spec' })).status).toBe(400)
@@ -528,6 +528,18 @@ describe('routes', () => {
     ).toBe(400)
     expect(
       (await call('POST', '/api/authoring', { skill: 'plan-feature', harness: 'claude-code', model: 'opus', prompt: '' })).status,
+    ).toBe(400)
+    // §22.7: only a plan session takes a prototype.
+    expect(
+      (
+        await call('POST', '/api/authoring', {
+          skill: 'create-spec',
+          harness: 'claude-code',
+          model: 'opus',
+          prompt: 'Tags.',
+          prototype: 'prototypes/order-tags',
+        })
+      ).status,
     ).toBe(400)
     const created = await call('POST', '/api/authoring', {
       skill: 'create-spec',
