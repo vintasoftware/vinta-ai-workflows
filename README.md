@@ -316,9 +316,17 @@ Bootstrap is a snapshot. `vinta-ai-workflows` keeps shipping — new foundation 
 # 1. Pull the new package version.
 npm update vinta-ai-workflows
 
-# 2. Run the sync skill from your AI tool.
+# 2. Install the builder skills again if you uninstalled them after bootstrap.
+npx vinta-ai-workflows install --tool all
+
+# 3. Run the sync skill from your AI tool.
 #    Claude Code → /vinta-sync-ai-tools
+
+# 4. Remove the builder skills again.
+npx vinta-ai-workflows uninstall --tool all
 ```
+
+Step 2 writes into `ai-tools/skills/`, because the vendor skills dirs link there after bootstrap. See [Installing into a bootstrapped project](#installing-into-a-bootstrapped-project) for how the CLI keeps those entries out of commits.
 
 That's it. The sync skill walks every release between the project's recorded version and the new one, proposes per-change updates, and bumps the project's version stamp at the end.
 
@@ -470,6 +478,15 @@ npx vinta-ai-workflows install --tool all --dry-run
 
 Prints planned actions, touches nothing.
 
+### Installing into a bootstrapped project
+
+After bootstrap, `setup-ai-tools.mjs` makes each vendor skills dir (`.claude/skills`, `.agents/skills`, `.cursor/skills`, `.github/skills`) a symlink to the project's `ai-tools/skills/`. The CLI follows that link:
+
+- It installs each `vinta-*` skill once into `ai-tools/skills/`, however many vendors point there, and every vendor sees it.
+- It lists each installed entry in the clone's `.git/info/exclude`, so `git add ai-tools/` never picks it up. That file is local to the clone and never committed. Outside a git checkout it warns instead.
+- It never replaces an entry it did not install, such as a team skill that happens to start with `vinta-`.
+- `uninstall` removes the entries and their exclude lines, and keeps `ai-tools/skills/` and the vendor links.
+
 ## Update
 
 > **Looking to bring a bootstrapped project up to date with the latest skills, templates, and best practices?** That's [Staying in sync with upstream](#staying-in-sync-with-upstream) — `vinta-sync-ai-tools`, invoked from the AI tool. The CLI `update` command described here is narrower: it only refreshes the builder skills (the `vinta-*` set under `.<vendor>/skills/`) and is mostly only relevant for `--copy` installs.
@@ -513,11 +530,13 @@ pnpm remove    vinta-ai-workflows
 
 The uninstaller is conservative on purpose:
 
-- **Symlinks** are removed only if their target points back into the package's `skills/` directory (or the link is dangling).
+- **Symlinks** are removed only if their target points back into a `vinta-ai-workflows` package's `skills/` directory (or the link is dangling).
 - **Copied directories** are removed only if they contain the `.installed-by-vinta-ai-workflows` marker file.
 - **Anything else** (hand-authored skills, third-party skills, files lacking the marker) is left in place with a warning.
 
-Empty `.<vendor>/skills/` directories are removed after the last managed entry leaves; the parent `.claude/`, `.agents/`, etc. are left alone since they likely hold other content.
+Empty `.<vendor>/skills/` directories are removed after the last managed entry leaves; the parent `.claude/`, `.agents/`, etc. are left alone since they likely hold other content. A vendor skills dir that links to `ai-tools/skills/` is never removed; see [Installing into a bootstrapped project](#installing-into-a-bootstrapped-project).
+
+A symlink counts as the CLI's when it points at `skills/<same name>` inside any copy of this package, so links made by an earlier `npx` run (a different cache dir) are removed too.
 
 ### Manual uninstall (no Node available)
 

@@ -231,6 +231,7 @@ Then re-enter step 1 of the main flow.
 
 ## Pitfalls
 
+- **Builder skills inside `ai-tools/skills/`.** After bootstrap the vendor skills dirs link to `ai-tools/skills/`, so `vinta-ai-workflows install` puts this skill and its siblings there (listed in `.git/info/exclude`). Never treat a `vinta-*` entry as a project skill, and never stage one. When the sync is done, tell the user to run `npx vinta-ai-workflows uninstall --tool all`.
 - **Hand-edited rendered skill bodies.** `vinta-sync-ai-tools` re-renders templates from the config — any inline edits the user made to the rendered `ai-tools/skills/<name>/SKILL.md` will be overwritten on `Apply`. Surface a warning when re-rendering would clobber a body the user touched (heuristic: file modified after the bootstrap commit). Default action: ask before overwriting.
 - **`OLD_VERSION` lower than the oldest changelog entry.** Some projects predate the changelog. Treat anything before the earliest documented version as "best-effort sync" and rely on file diff entirely.
 - **Multiple package versions in the clone.** If the user has both `node_modules/vinta-ai-workflows/` and a separate `git clone`, they may diverge. Pick one source and pin to it for the run; surface the choice up front.
