@@ -1561,14 +1561,14 @@ The tab shows the conversation, the session's state (working, waiting for you, s
 
 ### 22.6 Setup and refusals
 
-**A project opts in with `integrations.prototype-lab: true`** in `.vinta-ai-workflows.yaml`. It is an integration in AGENTS.md's sense: an external tool whose CLI installs its own skill. So it gets a bootstrap question (group D.2), its Step 0.5 emission, and a CHANGELOG entry, and no content of the tool's is bundled here. Bootstrap prints the setup and never runs it:
+**A project opts in with `integrations.prototype-lab: enabled`** in `.vinta-ai-workflows.yaml`. It is an integration in AGENTS.md's sense: an external tool whose CLI installs its own skills. So it gets a bootstrap question (group D.2), its Step 0.5 emission, and a CHANGELOG entry, and no content of the tool's is bundled here. Bootstrap never installs the packages. It prints the install command when `vinta-prototype-lab` is missing, and once it is there runs the tool's own `install-skill`, which copies `build-prototype` and `build-guided-tour` and keeps a copy that is already there:
 
 ```bash
 npm install --save-dev vinta-prototype-lab vinta-ai-maestro-prototype-lab
 npx prototype-lab install-skill --target ai-tools/skills
 ```
 
-It also prints the tabs module above. With the flag off, **Build prototype** is not shown. With the flag on, starting a session checks the setup and refuses with what to fix:
+It also prints the tabs module above, for the team to add. The index the page reads carries the flag. With it off, **Build prototype** is not shown, and a create request for a prototype session is refused `prototyping_disabled`. With it on, starting a session checks the setup and refuses with what to fix:
 
 - `prototype_lab_missing`: `vinta-prototype-lab` does not resolve from the project root, or it is older than 0.6.0.
 - `skill_missing`: the `build-prototype` skill is in none of the three places (§22.2).
@@ -1576,7 +1576,7 @@ It also prints the tabs module above. With the flag off, **Build prototype** is 
 
 ### 22.7 Into the plan
 
-**Generate plan** on an approved prototype session starts a `plan-feature` session with two inputs, the spec and the prototype folder, and with the prototype session as its origin. A spec session with an approved prototype offers the same button, with the prototype ticked by default. The create request's `prototype` field takes the folder's path, which must be inside the prototypes directory.
+**Generate plan** on an approved prototype session starts a `plan-feature` session with two inputs, the spec and the prototype folder, and with the prototype session as its origin. A spec session with an approved prototype offers the same button, with its latest approved prototype ticked by default. The create request's `prototype` field takes the folder's path. Only a plan session takes one, and the folder must be inside the prototypes directory, after following symlinks, and hold a `prototype.md`; otherwise the request is refused `prototype_missing`. The record keeps it as `inputs.prototype`. The plan's write scope is unchanged, so the prototype is read-only to it.
 
 The plan brief names the folder as the agreed UI:
 

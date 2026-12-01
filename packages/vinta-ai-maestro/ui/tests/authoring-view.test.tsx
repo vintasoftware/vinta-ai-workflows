@@ -22,6 +22,14 @@ import { ReviewChat } from '../src/ReviewChat.tsx'
 import { AuthoringRefused, type AuthoringClient } from '../src/authoring-client.ts'
 import type { InterviewClient } from '../src/interview-client.ts'
 
+// Radix's checkbox measures itself with ResizeObserver when it sits in a form,
+// and jsdom has none.
+globalThis.ResizeObserver ??= class {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+} as unknown as typeof ResizeObserver
+
 afterEach(() => {
   cleanup()
   location.hash = ''
@@ -101,7 +109,7 @@ function double(
       skills: { 'create-spec': true, 'plan-feature': true, 'build-prototype': false },
       bootstrap: 'npx vinta-ai-workflows install',
       permission: 'auto',
-      prototyping: { missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
+      prototyping: { enabled: false, missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
       ...options.index,
     }),
     create: async (request) => {
@@ -349,7 +357,7 @@ test('a done spec offers Build prototype only in a project set up for it, and sa
   const ready = double({
     session: doneSpec(),
     artifact: '# Order tags',
-    index: { prototyping: { missing: null, prototypesDir: 'prototypes' } },
+    index: { prototyping: { enabled: true, missing: null, prototypesDir: 'prototypes' } },
   })
   const page = render(<AuthoringView authoring={ready} sessionId="spec-20261129-abcdef" />)
   await waitFor(() => expect(page.container.querySelector('[data-action="build-prototype"]')).not.toBeNull())
@@ -369,7 +377,7 @@ test('a done spec offers Build prototype only in a project set up for it, and sa
   const halfway = double({
     session: doneSpec(),
     artifact: '# Order tags',
-    index: { prototyping: { missing: 'prototype_tab_missing', prototypesDir: 'prototypes' } },
+    index: { prototyping: { enabled: true, missing: 'prototype_tab_missing', prototypesDir: 'prototypes' } },
   })
   const second = render(<AuthoringView authoring={halfway} sessionId="spec-20261129-abcdef" />)
   await waitFor(() => expect(second.container.querySelector('[data-authoring="prototype-setup"]')).not.toBeNull())
@@ -377,11 +385,105 @@ test('a done spec offers Build prototype only in a project set up for it, and sa
   expect(second.container.querySelector('[data-action="build-prototype"]')).toBeNull()
   cleanup()
 
-  // A project without prototype-lab hears nothing of it.
-  const none = render(<AuthoringView authoring={double({ session: doneSpec(), artifact: '# Order tags' })} sessionId="spec-20261129-abcdef" />)
-  await waitFor(() => expect(none.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
-  expect(none.container.querySelector('[data-authoring="prototype-setup"]')).toBeNull()
-  expect(none.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+  // A project that did not opt in hears nothing of it, set up or not.
+  for (const missing of ['prototype_lab_missing', null] as const) {
+    const off = double({
+      session: doneSpec(),
+      artifact: '# Order tags',
+      index: { prototyping: { enabled: false, missing, prototypesDir: 'prototypes' } },
+    })
+    const none = render(<AuthoringView authoring={off} sessionId="spec-20261129-abcdef" />)
+    await waitFor(() => expect(none.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+    expect(none.container.querySelector('[data-authoring="prototype-setup"]')).toBeNull()
+    expect(none.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+    cleanup()
+  }
+})
+
+// §22.7: an approved prototype is the plan's second input.
+
+const approvedPrototype = () =>
+  record({
+    id: 'proto-20261130-abcdef',
+    skill: 'build-prototype',
+    status: 'done',
+    prompt: '',
+    round: null,
+    origin: 'spec-20261129-abcdef',
+    inputs: { spec: 'ai-plans/tags-spec.md' },
+    prototype: 'prototypes/order-tags',
+    approved_at: '2026-11-30T01:00:00.000Z',
+    artifacts: ['prototypes/order-tags/prototype.md'],
+  })
+
+test('Generate plan on a spec with an approved prototype takes it, ticked by default', async () => {
+  const ticked = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { sessions: [doneSpec(), approvedPrototype()] },
+  })
+  const page = render(<AuthoringView authoring={ticked} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  await waitFor(() => expect(form.querySelector('[data-field="prototype"]')).not.toBeNull())
+  expect(form.textContent).toContain('prototypes/order-tags')
+  fireEvent.change(form.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(ticked.created).toHaveLength(1))
+  expect(ticked.created[0]).toMatchObject({
+    skill: 'plan-feature',
+    spec: 'ai-plans/tags-spec.md',
+    prototype: 'prototypes/order-tags',
+    origin: 'spec-20261129-abcdef',
+  })
+  cleanup()
+
+  const unticked = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { sessions: [doneSpec(), approvedPrototype()] },
+  })
+  const second = render(<AuthoringView authoring={unticked} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(second.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(second.container.querySelector('[data-action="generate-plan"]') as Element)
+  const plain = second.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  await waitFor(() => expect(plain.querySelector('[data-field="prototype"]')).not.toBeNull())
+  fireEvent.click(plain.querySelector('[data-field="prototype"]') as Element)
+  fireEvent.change(plain.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(plain.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(unticked.created).toHaveLength(1))
+  expect(unticked.created[0]).not.toHaveProperty('prototype')
+  cleanup()
+
+  // A prototype not yet approved is not offered.
+  const pending = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { sessions: [doneSpec(), { ...approvedPrototype(), status: 'awaiting_feedback', approved_at: null }] },
+  })
+  const third = render(<AuthoringView authoring={pending} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(third.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(third.container.querySelector('[data-action="generate-plan"]') as Element)
+  expect(third.container.querySelector('[data-field="prototype"]')).toBeNull()
+})
+
+test('an approved prototype session offers Generate plan from itself', async () => {
+  const done = double({ session: approvedPrototype(), prototype: { ...feedback(), status: 'done', approved_at: '2026-11-30T01:00:00.000Z', server: null } })
+  const page = render(<AuthoringView authoring={done} sessionId="proto-20261130-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  fireEvent.change(form.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(done.created).toHaveLength(1))
+  expect(done.created[0]).toMatchObject({
+    skill: 'plan-feature',
+    spec: 'ai-plans/tags-spec.md',
+    prototype: 'prototypes/order-tags',
+    origin: 'proto-20261130-abcdef',
+  })
 })
 
 const prototypeSession = (overrides: Partial<AuthoringRecord> = {}) =>

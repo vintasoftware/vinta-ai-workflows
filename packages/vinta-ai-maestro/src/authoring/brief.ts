@@ -66,9 +66,25 @@ function hostedContract(record: AuthoringRecord, context: BriefContext): string[
 }
 
 function inputsOf(record: AuthoringRecord): string[] {
-  return record.inputs.spec === undefined
-    ? []
-    : ['', `The spec this plan is built from: \`${record.inputs.spec}\`. Read it first.`]
+  const { spec, prototype } = record.inputs
+  return [
+    ...(spec === undefined ? [] : ['', `The spec this plan is built from: \`${spec}\`. Read it first.`]),
+    ...(prototype === undefined
+      ? []
+      : [
+          '',
+          `**The agreed UI is the prototype in \`${prototype}/\`.** Follow the "When a prototype is`,
+          'given" section of the skill. In short:',
+          '',
+          '- Read its `prototype.md` and every file under `screens/` before the interview. What the',
+          '  prototype settles is not asked again.',
+          '- A phase that builds UI names the screen ids and anchor ids it builds, so its review can',
+          '  open the prototype on what it checks.',
+          '- The open questions and the shared-component notes in `prototype.md` become decisions',
+          '  in the plan, asked in a round when the prototype does not settle them.',
+          '- The prototype is read-only here. Do not edit it.',
+        ]),
+  ]
 }
 
 /** The first turn's prompt, and a cold one's after the vendor forgot the session. */

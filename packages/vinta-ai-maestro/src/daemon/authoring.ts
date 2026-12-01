@@ -106,6 +106,8 @@ const REFUSAL_STATUS: Record<HostRefusal, 404 | 409> = {
   review_attended: 409,
   prototype_lab_missing: 409,
   prototype_tab_missing: 409,
+  prototyping_disabled: 409,
+  prototype_missing: 404,
   not_prototype: 409,
   server_failed: 409,
 }
@@ -129,7 +131,11 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
       skills: { 'create-spec': has('create-spec'), 'plan-feature': has('plan-feature'), 'build-prototype': host.hasPrototypeSkill() },
       bootstrap: BOOTSTRAP_COMMAND,
       permission: host.permission,
-      prototyping: { missing: host.prototypeSetup(), prototypesDir: host.prototypesDir() },
+      prototyping: {
+        enabled: host.prototypingEnabled(),
+        missing: host.prototypeSetup(),
+        prototypesDir: host.prototypesDir(),
+      },
     } satisfies AuthoringIndex)
   })
 
@@ -137,10 +143,11 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
     const body = await readJson(c)
     const parsed = CreateSessionRequestSchema.safeParse(body)
     if (!parsed.success) return fail(c, 400, 'invalid_request')
-    const { spec, origin, ...rest } = parsed.data
+    const { spec, prototype, origin, ...rest } = parsed.data
     const made = host.create({
       ...rest,
       ...(spec === undefined ? {} : { spec }),
+      ...(prototype === undefined ? {} : { prototype }),
       ...(origin === undefined ? {} : { origin }),
     })
     if (!made.ok) return fail(c, REFUSAL_STATUS[made.code], made.code)

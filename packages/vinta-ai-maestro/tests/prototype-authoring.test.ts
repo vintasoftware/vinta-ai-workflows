@@ -50,6 +50,8 @@ interface ProjectOptions {
   readonly skillRoot?: string | null
   readonly tab?: boolean
   readonly config?: string
+  /** `integrations.prototype-lab` in `.vinta-ai-workflows.yaml`; `enabled` unless set. */
+  readonly integration?: 'enabled' | 'disabled' | null
 }
 
 /** A project set up for prototyping (§22.6), with a spec to prototype. */
@@ -60,6 +62,8 @@ function project(options: ProjectOptions = {}): { readonly repo: string; readonl
     write(join(repo, 'node_modules', 'vinta-prototype-lab', 'package.json'), JSON.stringify({ name: 'vinta-prototype-lab', version: lab }))
   }
   write(join(repo, 'package.json'), '{"name":"app"}')
+  const integration = options.integration === undefined ? 'enabled' : options.integration
+  if (integration !== null) write(join(repo, '.vinta-ai-workflows.yaml'), `integrations:\n  prototype-lab: ${integration}\n`)
   const skillRoot = options.skillRoot === undefined ? '.claude/skills' : options.skillRoot
   if (skillRoot !== null) write(join(repo, ...skillRoot.split('/'), 'build-prototype', 'SKILL.md'), '---\nname: build-prototype\n---\n')
   write(join(repo, 'ai-tools', 'skills', 'interview-ui', 'SKILL.md'), '---\nname: interview-ui\n---\n')
@@ -448,6 +452,8 @@ describe('prototype sessions (§22.1–22.5)', () => {
 
   it('refuses a session in a project that is not set up, and messages before the prototype exists', async () => {
     for (const [options, code] of [
+      [{ integration: null }, 'prototyping_disabled'],
+      [{ integration: 'disabled' }, 'prototyping_disabled'],
       [{ lab: null }, 'prototype_lab_missing'],
       [{ skillRoot: null }, 'skill_missing'],
       [{ tab: false }, 'prototype_tab_missing'],
@@ -469,6 +475,39 @@ describe('prototype sessions (§22.1–22.5)', () => {
     expect(r.host.prototypeMessage(session.id, { text: 'hi' })).toEqual({ ok: false, code: 'not_prototype' })
     expect(r.host.approvePrototype(session.id)).toEqual({ ok: false, code: 'not_prototype' })
     expect(readRecord(store, session.id)).toMatchObject({ status: 'stalled', reason: 'vinta-prototype-lab is not installed' })
+  })
+
+  it('gives a plan session the agreed prototype as its second input (§22.7)', async () => {
+    const { repo, store } = project()
+    buildFolder(repo)
+    write(join(repo, 'ai-tools', 'skills', 'plan-feature', 'SKILL.md'), '---\nname: plan-feature\n---\n')
+    mkdirSync(join(repo, 'prototypes', 'no-doc', 'screens'), { recursive: true })
+    const r = rig(repo, store, [{ text: 'status: BLOCKED\nreason: scripted' }])
+    const plan = (prototype: string) =>
+      r.host.create({
+        skill: 'plan-feature',
+        harness: 'claude-code',
+        model: 'opus',
+        effort: null,
+        prompt: '',
+        spec: 'ai-plans/order-tags.md',
+        prototype,
+        origin: 'proto-20261130-abcdef',
+      })
+
+    for (const outside of ['ai-plans', 'prototypes/missing', 'prototypes/no-doc', '../elsewhere']) {
+      expect(plan(outside)).toEqual({ ok: false, code: 'prototype_missing' })
+    }
+    const made = plan('prototypes/order-tags')
+    expect(made.ok && made.value.inputs).toEqual({ spec: 'ai-plans/order-tags.md', prototype: 'prototypes/order-tags' })
+    expect(made.ok && made.value.origin).toBe('proto-20261130-abcdef')
+    await r.host.idle()
+    const brief = r.tasks[0]?.prompt ?? ''
+    expect(brief).toContain('The spec this plan is built from: `ai-plans/order-tags.md`')
+    expect(brief).toContain('**The agreed UI is the prototype in `prototypes/order-tags/`.**')
+    expect(brief).toContain('"When a prototype is\ngiven"')
+    // The plan's scope is the plans directory; the prototype stays read-only.
+    expect(r.scopes[0]?.some((scope) => scope.includes('prototypes'))).toBe(false)
   })
 
   it('stops the server on Discard, and starts one again on request after a restart', async () => {
