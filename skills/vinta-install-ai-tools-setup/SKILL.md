@@ -140,7 +140,10 @@ Read `integrations` from `.vinta-ai-workflows.yaml`. Skip this step when nothing
 4. Run `pr-review doctor`. Its `skill` check must pass, and it reads the copy through `.agents/skills/`, which step 6 always links. Show any other failed checks to the user with the hints the tool prints, most often `gh auth login` / `glab auth login` or a missing `origin` remote. These do not block the bootstrap.
 5. Do not write `pr-review.config.yml`. Every key in it is optional, and the defaults are correct. Mention that the team can copy the tool's example config to change sharing or mark high-risk paths.
 
-On `SKILL_DIR_EXISTS` (exit 1), a hand-made `ai-tools/skills/pr-review-canvas/` without the tool's marker is in the way. Show it to the user and ask before re-running with `--force`. `--force` replaces that directory.
+On `SKILL_DIR_EXISTS` (exit 1), a hand-made `ai-tools/skills/pr-review-canvas/` without the tool's marker is in the way. Show the user its path, its `SKILL.md` frontmatter and whether git tracks it (`git ls-files ai-tools/skills/pr-review-canvas`), then ask with `AskUserQuestion`:
+
+- `Keep it and skip the install` (recommended) — leave the directory as it is and skip steps 3–5. The integration stays `enabled`, so agents run the team's copy, and `pr-review doctor` reports its `skill` check failing. Print the `--force` command below so the team can replace the copy later.
+- `Replace with the tool's copy` — re-run step 2 with `--force` added. This deletes the hand-made directory and writes the tool's copy in its place. Say first whether git tracks the old copy, since an untracked one cannot be recovered. Then carry on with step 3.
 
 **`prototype-lab` = enabled:**
 
