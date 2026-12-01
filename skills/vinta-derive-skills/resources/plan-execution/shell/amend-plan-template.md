@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Amend Plan
 
-Revise a plan in [`{{PLAN_DIR}}/`]({{PLAN_DIR}}/) after work has begun. Companion conductor to [implement-plan](../implement-plan/SKILL.md): it reuses the same sub-skills ([implement-phase](../implement-phase/SKILL.md) for the body change, [review-phase](../review-phase/SKILL.md) for the gates) — but the orchestrator's job here is **history rewriting** instead of forward execution.
+Revise a plan in [`{{PLAN_DIR}}/`](../../../{{PLAN_DIR}}/) after work has begun. Companion conductor to [implement-plan](../implement-plan/SKILL.md): it reuses the same sub-skills ([implement-phase](../implement-phase/SKILL.md) for the body change, [review-phase](../review-phase/SKILL.md) for the gates) — but the orchestrator's job here is **history rewriting** instead of forward execution.
 
 The flow is destructive (force-push). Every modification is gated on user confirmation. Default disposition for any ambiguous case is "stop and ask" — never force-push without an explicit per-branch `Confirm` from the user.{{COMMIT_STRATEGY_REFUSAL_BLOCK}}
 
@@ -15,7 +15,7 @@ The flow is destructive (force-push). Every modification is gated on user confir
 ## Working assumptions
 
 - Repo: {{PROJECT_NAME}} ({{STACK_SUMMARY}}). Conventions: [AGENTS.md](../../../AGENTS.md).
-- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_PLAN.md`]({{PLAN_DIR}}/).
+- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_PLAN.md`](../../../{{PLAN_DIR}}/).
 - Lint: `{{LINT_CMD}}`. Format: `{{FORMAT_CMD}}`.
 - Type / build gate: `{{BUILD_CMD}}`{{TYPECHECK_NOTE}}.
 - Unit / integration tests: `{{TEST_CMD}}`{{SCOPED_TEST_NOTE}}.
@@ -304,7 +304,7 @@ If `--force-with-lease` rejects: another developer pushed. Stop. Re-fetch, re-ap
 For the rewritten branch, look for `.vinta-ai-workflows/prs-context/{feature-kebab}/phase-{phase.id}.md`:
 
 - **File missing** — skip; nothing to refresh.
-- **File `status: pending`** — rewrite the file to reflect new title / description / comments per the [prs-context-template](../../prs-context-template.md). Status stays `pending`. The user will publish later via [open-pr-from-context](../open-pr-from-context/SKILL.md).
+- **File `status: pending`** — rewrite the file to reflect new title / description / comments per the [prs-context-template](../open-pr-from-context/resources/prs-context-template.md). Status stays `pending`. The user will publish later via [open-pr-from-context](../open-pr-from-context/SKILL.md).
 - **File `status: published`** — the existing PR is auto-updated by the force-push (GitHub/GitLab pick up the new tip). But:
   - Inline comments may now reference SHAs that no longer exist. They'll appear as "outdated" in the PR UI.
   - If the new diff has materially different comment-worthy spots, regenerate the `# Comments` block, set `status: pending`, and re-run [open-pr.sh](../open-pr-from-context/scripts/open-pr.sh) on the file. The script reuses the existing PR, posts new comments. Old "outdated" comments stay visible in the PR for audit; that's the platform's behavior.
@@ -361,7 +361,7 @@ After every queue entry processes:
 - **Subagents commit; they never branch, push, {{PR_RULE_TAIL}}.** The orchestrator owns force-push.
 {{COAUTHOR_RULE_LINE}}
 {{DEPENDENCY_LICENSE_RULE_LINE}}
-- **Stop when escalation runs out** — at Tier 3, or at Tier 4 for a phase the plan put there (model escalation, same rules as [implement-phase](../implement-phase/SKILL.md#pick-the-model-from-the-plans-per-phase-suggestion)).
+- **Stop when escalation runs out** — at Tier 3, or at Tier 4 for a phase the plan put there (model escalation, same rules as [implement-phase](../implement-phase/SKILL.md#pick-the-model-from-the-phases-crew-assignment)).
 - **Stop on rebase failure** the fixer can't resolve in one retry. Don't ship half-rebased branches.
 
 ## Quick checklist (orchestrator, per amendment run)

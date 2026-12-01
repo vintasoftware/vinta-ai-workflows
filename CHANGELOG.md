@@ -58,6 +58,23 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   same "never branch, push, or …" form as `implement-plan`, and the table
   spells out its values. The table also listed the stacked and modular
   checklists as empty and 3 items; both have 5.
+- **Links in the shipped skills resolve.** `prs-context-template.md` now
+  ships inside `open-pr-from-context` (`resources/prs-context-template.md`),
+  and `open-pr-from-context`, `integrate-phase` and `amend-plan` link to it
+  there; before, they linked a file `vinta-derive-skills` never copied.
+  Links from `implement-plan` / `amend-plan` to the plan directory,
+  `implement-phase` and `thermo-nuclear-code-quality-review` to
+  `ai-tools/agents/` (`fixer.yaml`, not `fixer.md`), `review-phase` to
+  `thermo-nuclear-review-loop`, and two section anchors in the
+  plan-execution unit pointed at paths that don't exist in a target
+  project; they are fixed. Links to bootstrap-only skills
+  (`vinta-sync-ai-tools`, `vinta-install-ai-tools-setup`) and to this repo's
+  `schemas/` are gone or point at the published package. `vinta-derive-skills`
+  gains a verification step that checks every relative link in the rendered
+  skills and turns a link to a skill the project doesn't ship
+  (`prepare-worktree` with a worktree command, `systematic-debugging` when
+  off) into the plain skill name. Re-run `vinta-derive-skills` (or
+  `vinta-sync-ai-tools`) to pick these up.
 
 ## [0.10.0] — 2026-11-26
 

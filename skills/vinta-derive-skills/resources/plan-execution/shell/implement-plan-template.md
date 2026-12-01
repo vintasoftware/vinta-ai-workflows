@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Implement Plan
 
-Drive a phased plan in [`{{PLAN_DIR}}/`]({{PLAN_DIR}}/) to completion. This skill is a **thin conductor**: it parses the plan once, builds the phase dependency graph, resolves a `WORKROOT` per lane, then runs a fixed three-step pipeline per phase — **several phases at a time when the graph allows it** — delegating the real work to focused sub-skills:
+Drive a phased plan in [`{{PLAN_DIR}}/`](../../../{{PLAN_DIR}}/) to completion. This skill is a **thin conductor**: it parses the plan once, builds the phase dependency graph, resolves a `WORKROOT` per lane, then runs a fixed three-step pipeline per phase — **several phases at a time when the graph allows it** — delegating the real work to focused sub-skills:
 
 1. [implement-phase](../implement-phase/SKILL.md) — compose prompt, pick model, spawn the implementer.
 2. [review-phase](../review-phase/SKILL.md) — the thermo-nuclear review loop over the phase diff.
@@ -23,7 +23,7 @@ Execution counterpart to [plan-feature](../plan-feature/SKILL.md). Plan = contra
 ## Working assumptions
 
 - Repo: {{PROJECT_NAME}} ({{STACK_SUMMARY}}). Conventions: [AGENTS.md](../../../AGENTS.md).
-- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_IMPLEMENTATION_PLAN.md`]({{PLAN_DIR}}/).
+- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_IMPLEMENTATION_PLAN.md`](../../../{{PLAN_DIR}}/).
 - Lint: `{{LINT_CMD}}`. Format: `{{FORMAT_CMD}}`.
 - Type / build gate: `{{BUILD_CMD}}`{{TYPECHECK_NOTE}}.
 - Unit / integration tests: `{{TEST_CMD}}` (everything){{SCOPED_TEST_NOTE}}.
@@ -58,7 +58,7 @@ Parse once, reuse for every phase:
 
       When `Yes` **and the run is sequential**: one worktree serves every executable phase — all phase branches live inside it. When `Yes` **and the run is parallel**: the conductor provisions a **pool** of worktrees, one per lane, plus one integration worktree — see [Provision the lane worktree pool](#provision-the-lane-worktree-pool). Either way the pool is sized once, at Step 0.5, and never grown mid-run.
 
-      Skip this question entirely when worktrees are unavailable — `foundation_skills.prepare-worktree` is `disabled` **and** `commands.worktree_prepare` is unset in `.vinta-ai-workflows.yaml`: record `run_options.use_worktree = false`; surface a one-line note that worktree isolation is available if the team enables the skill via [vinta-sync-ai-tools](../../skills/vinta-sync-ai-tools/SKILL.md) or sets `commands.worktree_prepare` to its own provisioning script. When worktrees are unavailable, question (e) below is also skipped and the run is sequential — parallel execution has a hard worktree requirement.
+      Skip this question entirely when worktrees are unavailable — `foundation_skills.prepare-worktree` is `disabled` **and** `commands.worktree_prepare` is unset in `.vinta-ai-workflows.yaml`: record `run_options.use_worktree = false`; surface a one-line note that worktree isolation is available if the team enables the skill via `vinta-sync-ai-tools` (from the `vinta-ai-workflows` package) or sets `commands.worktree_prepare` to its own provisioning script. When worktrees are unavailable, question (e) below is also skipped and the run is sequential — parallel execution has a hard worktree requirement.
 
    d. **Full test suite each phase?** *"Each phase's outer gate always runs the repo-wide type/build gate. For tests, do you want the quick path (the scoped suite covering the apps/files that phase touched while it is implemented and reviewed, then the full suite once before it is integrated) or the full repo test suite on every gate run (slower, but catches a regression in untouched code on the first round instead of the last)? New tests still pass individually in the inner loop either way, and every merged tree runs the full suite whichever you pick."* Options: `Quick — scoped tests until review approves, full once (default)`, `Full — run the whole test suite on every gate run`. Default = value of `run_options.implement-plan.full_test_suite` in `.vinta-ai-workflows.yaml` (`Quick`/false when unset). Records `run_options.full_test_suite` (`true` only for the `Full` answer).
 
