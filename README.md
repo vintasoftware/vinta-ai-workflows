@@ -297,7 +297,7 @@ Integrations are external tools that ship their own skill. The bootstrap asks ab
 | Integration | What it adds |
 |---|---|
 | [`pr-review-canvas`](https://github.com/vintasoftware/pr-review-canvas) | A review canvas for every PR an agent opens: the diff grouped by topic, with attention points for the reviewer, shared as a PR comment and read in a local app (`pr-review serve`). `integrate-phase` runs `/pr-review-canvas <n>` after `open-pr.sh` publishes the PR. `plan-feature` adds an `after_pr` `review-canvas` chore so that [vinta-ai-maestro](packages/vinta-ai-maestro/README.md#chores-about-the-pr--when-after_pr) does the same on each phase PR. Offered only for GitHub / GitLab projects where agents open PRs. |
-| [`prototype-lab`](https://github.com/vintasoftware/vinta-prototype-lab) | Clickable UI prototypes built from the project's own React components under `prototypes/<slug>/`: one file per screen state, the links between screens, a document that explains the intent, and designers' comments pinned to elements, shown in a local viewer (`prototype-lab dev`). Its `build-prototype` skill writes one, and `build-guided-tour` writes guided tours of them. [vinta-ai-maestro](packages/vinta-ai-maestro/README.md) offers **Build prototype** between a finished spec and its plan, and `plan-feature` reads the agreed prototype as the UI the plan builds. Offered only for projects on React 19 or later. |
+| [`prototype-lab`](https://github.com/vintasoftware/vinta-prototype-lab) | Clickable UI prototypes built from the project's own React components under `prototypes/<slug>/`: one file per screen state, the links between screens, a document that explains the intent, and designers' comments pinned to elements, shown in a local viewer (`prototype-lab dev`). Its `build-prototype` skill writes one, and `build-guided-tour` writes guided tours of them. [vinta-ai-maestro](packages/vinta-ai-maestro/README.md#prototyping-between-the-spec-and-the-plan) offers **Build prototype** between a finished spec and its plan, and `plan-feature` reads the agreed prototype as the UI the plan builds. Offered only for projects on React 19 or later. |
 
 **`pr-review-canvas`.** The tool itself is a machine-level install, like `gh`, and the bootstrap never installs it:
 
@@ -307,10 +307,10 @@ npm install -g @vintasoftware/pr-review-canvas
 
 When the CLI is present, the bootstrap runs `pr-review install-skill --claude-dir ai-tools/skills --codex-dir ai-tools/skills`, so one copy in `ai-tools/skills/pr-review-canvas/` serves every vendor. Refresh it with `pr-review upgrade`, and check it with `pr-review doctor`. Do not edit the copy: the tool stamps a hash into it and reports an edited copy as stale. Sharing and other settings live in the tool's own `pr-review.config.yml`.
 
-**`prototype-lab`.** The tool is a project devDependency, together with the Maestro tab that lets maestro's prototype session talk to the person from inside the viewer. The bootstrap never installs them:
+**`prototype-lab`.** The tool is a project devDependency, and so is `vinta-ai-maestro`, whose `vinta-ai-maestro/prototype-lab` export is the Maestro tab that lets maestro's prototype session talk to the person from inside the viewer. The bootstrap never installs them:
 
 ```bash
-npm install --save-dev vinta-prototype-lab vinta-ai-maestro-prototype-lab
+npm install --save-dev vinta-prototype-lab vinta-ai-maestro
 ```
 
 When `vinta-prototype-lab` 0.6.0 or later is installed, the bootstrap runs `npx prototype-lab install-skill --target ai-tools/skills`, so one copy each of `build-prototype` and `build-guided-tour` in `ai-tools/skills/` serves every vendor. The tool writes no marker, so these two skills are recognised by name, and the team may edit them. Refresh them with `npx prototype-lab install-skill --target ai-tools/skills --force`, which overwrites those edits. The bootstrap also prints the `prototype-lab.tabs.tsx` module and the `tabs` option that add the Maestro tab to the viewer; the team adds them to its own `prototype-lab.config.ts`.

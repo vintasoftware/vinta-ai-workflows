@@ -23,7 +23,7 @@ import {
   replyOf,
 } from '../src/authoring/prototype.ts'
 import { PrototypeServers, type ServeOptions, TAB_ENV } from '../src/authoring/prototype-server.ts'
-import { PROTOCOL_HEADER, TAB_PACKAGE } from '../src/authoring/prototype-wire.ts'
+import { PROTOCOL_HEADER, TAB_IMPORT, TAB_PACKAGE } from '../src/authoring/prototype-wire.ts'
 import { AUTHORING_SESSION_ENV, readRecord } from '../src/authoring/record.ts'
 import { startDaemon } from '../src/daemon/index.ts'
 import type { AgentEvent, AgentSession, AgentTask, HarnessAdapter, SpawnOutcome } from '../src/harness/adapter.ts'
@@ -74,7 +74,7 @@ function project(options: ProjectOptions = {}): { readonly repo: string; readonl
   if (options.tab !== false) {
     write(
       join(repo, 'prototype-lab.tabs.tsx'),
-      `import { maestroTabs } from '${TAB_PACKAGE}'\nexport default definePanelTabs([...maestroTabs(import.meta.env)])\n`,
+      `import { maestroTabs } from '${TAB_IMPORT}'\nexport default definePanelTabs([...maestroTabs(import.meta.env)])\n`,
     )
   }
   write(join(repo, 'ai-plans', 'order-tags.md'), '# Order tags')

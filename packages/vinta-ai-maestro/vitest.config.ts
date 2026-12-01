@@ -74,6 +74,17 @@ export default defineConfig({
           ...TIMEOUTS,
         },
       },
+      {
+        plugins: [react()],
+        test: {
+          // The Maestro tab (§22.4), which runs in prototype-lab's viewer.
+          name: 'prototype-lab',
+          include: ['prototype-lab/tests/**/*.test.ts', 'prototype-lab/tests/**/*.test.tsx'],
+          exclude: IGNORED,
+          environment: 'jsdom',
+          ...TIMEOUTS,
+        },
+      },
     ],
   },
 })

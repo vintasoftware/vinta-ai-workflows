@@ -10,14 +10,16 @@ import {
   PROTOTYPE_PROTOCOL as MAESTRO_PROTOCOL,
   PrototypeMessageRequestSchema,
   PrototypeViewSchema,
+  TAB_IMPORT as MAESTRO_TAB_IMPORT,
   TAB_PACKAGE,
-} from '../../vinta-ai-maestro/src/authoring/prototype-wire.ts'
-import { MAX_MESSAGE_CHARS as MAESTRO_MAX_MESSAGE } from '../../vinta-ai-maestro/src/authoring/wire.ts'
+} from '../../src/authoring/prototype-wire.ts'
+import { MAX_MESSAGE_CHARS as MAESTRO_MAX_MESSAGE } from '../../src/authoring/wire.ts'
 import {
   MAX_MESSAGE_CHARS,
   PACKAGE_NAME,
   PROTOCOL_HEADER,
   PROTOTYPE_PROTOCOL,
+  TAB_IMPORT,
 } from '../src/protocol.ts'
 import { mentionCandidates, stageReferences } from '../src/references.ts'
 import { fakeApi } from './fake-api.ts'
@@ -27,6 +29,7 @@ describe('the protocol matches maestro’s', () => {
     expect(PROTOTYPE_PROTOCOL).toBe(MAESTRO_PROTOCOL)
     expect(PROTOCOL_HEADER).toBe(MAESTRO_HEADER)
     expect(PACKAGE_NAME).toBe(TAB_PACKAGE)
+    expect(TAB_IMPORT).toBe(MAESTRO_TAB_IMPORT)
     expect(MAX_MESSAGE_CHARS).toBe(MAESTRO_MAX_MESSAGE)
   })
 

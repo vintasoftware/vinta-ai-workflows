@@ -205,7 +205,7 @@ describe('the Maestro tab (§22.4)', () => {
     const { container } = mount(fakeApi(), d.client)
     d.fail(new MaestroRefused('protocol_mismatch', 409))
     expect(container.querySelector('[data-maestro="mismatch"]')?.textContent).toContain(
-      'vinta-ai-maestro-prototype-lab',
+      'vinta-ai-maestro',
     )
   })
 

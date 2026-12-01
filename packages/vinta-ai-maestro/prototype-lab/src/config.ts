@@ -2,7 +2,7 @@
  * Where maestro is, read from the variables it starts `prototype-lab dev` with
  * (SPEC §22.3).
  *
- * **The project's tabs module reads them, not this package.** Vite pre-bundles
+ * **The project's tabs module reads them, not this tab.** Vite pre-bundles
  * a dependency once and the browser caches that bundle as immutable, so an
  * `import.meta.env` read in here would keep the first server's token after
  * maestro restarted the server with a new one, and every request would be

@@ -117,7 +117,9 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   A `build-prototype` session runs vinta-prototype-lab's skill on a spec. It
   asks what the spec leaves open as interview rounds, builds
   `prototypes/<slug>/`, and must pass `prototype-lab build` before maestro
-  accepts it. Maestro then runs `prototype-lab dev` for it. Messages from the
+  accepts it. Maestro then runs `prototype-lab dev` for it, listening on
+  loopback only; a server the project's config puts on the network is
+  stopped rather than used. Messages from the
   viewer reach the agent as turns, each carrying references to the screen,
   component, comment and frame the person was looking at. The agent's reply
   joins the conversation, and an approval ends the session. The viewer's tab
@@ -125,34 +127,33 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   daemon allows cross-origin requests only from that prototype server.
   Starting a session needs `vinta-prototype-lab` ≥ 0.6.0, its
   `build-prototype` skill, and the Maestro tab in the project's tabs module.
-  The routes and the session exist now; the tab and the page's buttons are
-  coming next.
 - **Build prototype, and a Maestro tab to talk to the agent from the
   prototype.** A finished spec offers **Build prototype** next to **Generate
   plan** in a project set up for it. If the project has prototype-lab but is
   missing the skill or the tab, the page says what to install. A prototype
   session's page has **Open prototype**, **Start prototype server** (after a
   `ui` restart) and **Approve prototype**, and shows the conversation with
-  the references each message carried. The new package
-  `vinta-ai-maestro-prototype-lab` is the tab itself. Add it to the
-  project's prototype-lab tabs module as
-  `definePanelTabs([...maestroTabs(import.meta.env)])`, and it shows the
-  conversation in the viewer's side panel.
+  the references each message carried. The tab ships inside maestro, as the
+  `vinta-ai-maestro/prototype-lab` export: add `vinta-ai-maestro` to the
+  project's devDependencies, then add the tab to its prototype-lab tabs
+  module as `definePanelTabs([...maestroTabs(import.meta.env)])`, and it
+  shows the conversation in the viewer's side panel.
   - Each message carries what is on stage (screen, picked component with its
     source `file:line`, picked comment, frame size); **Add** keeps those
     references while you pick more, and `@` points at screens, anchors and
     comments.
   - The agent's `prototype:` links move the viewer, and a link to something
     the prototype lacks is struck through.
-  - The tab needs React 19 and vinta-prototype-lab 0.6.0 or later, and has no
-    runtime dependencies of its own.
+  - The tab needs React 19 and vinta-prototype-lab 0.6.0 or later, which
+    maestro declares as optional peer dependencies, so a project that runs
+    maestro with `npx` and never prototypes installs neither.
 - **`integrations.prototype-lab`, and plans built from an agreed
   prototype.** The bootstrap asks about prototype-lab in projects on React 19
   or later and records the answer as `integrations.prototype-lab: enabled |
   disabled`. When enabled, `vinta-install-ai-tools-setup` runs
   `npx prototype-lab install-skill --target ai-tools/skills` if
   `vinta-prototype-lab` is installed, and otherwise prints the install command
-  for it and `vinta-ai-maestro-prototype-lab`. It never installs packages, and
+  for it and `vinta-ai-maestro`. It never installs packages, and
   it prints the Maestro tab's tabs module rather than writing it. The
   `build-prototype` and `build-guided-tour` skills it installs carry no
   marker, so the bootstrap, `vinta-analyze-codebase` and
