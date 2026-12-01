@@ -5,6 +5,19 @@ All notable changes to `vinta-ai-workflows` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`.vinta-ai-workflows.yaml` with `project.design_md` validates.**
+  Bootstrap wrote the key, but the config schema didn't allow it, so every
+  freshly bootstrapped config failed validation. The schema now accepts
+  `design_md: wired | kept-unreferenced | absent` (missing means `absent`).
+  The two consumers bootstrap promised now act on it: `vinta-write-agents-md`
+  renders a **Design system** section when it is `wired`, and
+  `vinta-install-ai-tools-setup` writes `.cursor/rules/design.mdc` when it is
+  `wired` and `cursor` is a selected vendor.
+
 ## [0.10.0] — 2026-11-26
 
 ### Changed

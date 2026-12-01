@@ -90,6 +90,12 @@ pnpm setup:ai-tools
 
 Expected output: list of symlinks ensured, list of generated per-vendor files, list of agents with their access class. No errors.
 
+### 6b. Cursor design rule
+
+Only when `project.design_md` in `.vinta-ai-workflows.yaml` is `wired` **and** `cursor` is in `vendors`. Otherwise skip, and never create the file.
+
+Write `.cursor/rules/design.mdc` with the exact body (and any glob changes the user confirmed) from [vinta-bootstrap-ai-tools → Design system doc](../vinta-bootstrap-ai-tools/SKILL.md#f-design-system-doc-designmd). The setup script does not generate it and never deletes it, so a re-run leaves it in place. Never touch `DESIGN.md` itself.
+
 ### 7. Verify each selected vendor
 
 For each vendor in the user's selection:

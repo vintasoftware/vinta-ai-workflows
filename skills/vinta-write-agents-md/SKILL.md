@@ -24,7 +24,8 @@ Write the doc's internal links as **repo-root-relative paths** (`ai-tools/rules/
    - **Replace from scratch** — discard the old content; draft fresh from inventory + interview. Note the discarded files in the run summary so the user can verify nothing important was lost.
 3. Interview answers (Step 0 below).
 4. `.vinta-ai-workflows.yaml` (`policies.dependency_licenses`) — drives the **Dependency licenses** section. The bootstrap interview captures enforcement + forbidden SPDX list + per-package overrides + free-form notes; this skill only reads and renders. Don't re-interview the user about license policy — if the config block is missing, route the user back to [vinta-bootstrap-ai-tools](../vinta-bootstrap-ai-tools/SKILL.md) Step 0 (Project conventions → license policy).
-5. [resources/asking-the-human.md](resources/asking-the-human.md) — the canonical **Asking the human** section. Copied verbatim, not interviewed.
+5. `.vinta-ai-workflows.yaml` (`project.design_md`) — drives the **Design system** section. `wired` → render it. `kept-unreferenced`, `absent` or a missing key → omit the section; don't mention `DESIGN.md` anywhere else in the doc either.
+6. [resources/asking-the-human.md](resources/asking-the-human.md) — the canonical **Asking the human** section. Copied verbatim, not interviewed.
 
 ## Step 0 — Interview before drafting
 
@@ -178,6 +179,12 @@ VAR_TWO
 | Production | ... | ... |
 
 {Manual deploy steps if any: bullet list.}
+
+## Design system
+
+{Only when `project.design_md` is `wired`. One short paragraph, never a copy of the file's contents:}
+
+Before generating or changing UI (components, pages, styles), read [DESIGN.md](DESIGN.md). Use only the colors, typography, spacing and components it defines; when it doesn't cover a case, ask instead of inventing a value.
 
 ## Key Documentation
 
