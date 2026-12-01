@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/vintasoftware/vinta-ai-workflows/schemas/ai-models.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/ai-models.v1.schema.json
 #
 # Per-tier AI model recommendations consumed by the `plan-feature` skill's
 # "AI model selection per phase" section. This file is the single source of

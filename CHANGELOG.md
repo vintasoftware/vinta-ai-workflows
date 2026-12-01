@@ -82,6 +82,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to add an agent) and fills its agent table with the agents it emitted. Its
   schema recap now lists the required `schema_version: 1`, which the setup
   script refuses to run without.
+- **Editor schema hints resolve.** The `# yaml-language-server: $schema=`
+  line in `.vinta-ai-workflows.yaml`, agent YAMLs, prs-context files and
+  `ai-models.yaml` pointed at `./node_modules/vinta-ai-workflows/…` (missing
+  when the CLI ran through `npx` or a git URL) or at a `github.com` path
+  that serves no JSON. They now use
+  `https://unpkg.com/vinta-ai-workflows/schemas/<file>`, which serves the
+  published package. Existing projects can swap the URL in place.
 
 ## [0.10.0] — 2026-11-26
 
