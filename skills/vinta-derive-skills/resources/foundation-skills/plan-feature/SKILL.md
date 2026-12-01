@@ -12,6 +12,25 @@ Every plan ships **two** files: the markdown above, and its executable sibling `
 
 Once both are written, the workflow is validated ("Validate the workflow with vinta-ai-maestro", when it is installed) and the plan goes to the human for review ("Review the plan with the human"). A review on maestro's page adds a third file, `ai-plans/{TODAY}-<feature-kebab>.review.json`, which holds the comments and the conversation.
 
+## When a prototype is given
+
+A prototype is a folder under the project's prototypes directory (`prototypes/` unless `prototype-lab.config.ts` says otherwise) built with vinta-prototype-lab: a `prototype.md`, one React file per screen state under `screens/`, and `annotations.json` with the comments pinned to elements. When the person agreed it before planning, it is the **UI the plan has to build**, as binding as the spec.
+
+It reaches you in one of three ways:
+
+- Maestro's first message names it ("The agreed UI is the prototype in …").
+- The person names the folder.
+- `.vinta-ai-workflows.yaml` has `integrations.prototype-lab: enabled`, and a folder under the prototypes directory has a `prototype.md` whose title or flow matches the spec. Ask once via `AskUserQuestion`: *"`<folder>` looks like the prototype of this spec. Plan from it?"*, with `Plan from this prototype (Recommended)` and `Plan from the spec alone`. With the integration off or no such folder, say nothing about prototypes.
+
+With a prototype:
+
+- **Read it before Step 0.** Read `prototype.md` (front matter, **The flow**, **Rules the screens do not show**, **Open questions**, **Out of scope**, any `version-<id>` lines), every file under `screens/`, and `annotations.json`. A decision the prototype settles is not asked again. Quote it in the round's `intro` (or the batch's preamble) as "settled by the prototype", the same way the spec's are.
+- **Its open questions are decisions.** Each **Open questions** line and each `question` or `todo` note in `annotations.json` is asked in Step 0, with the option the prototype shows as the recommended default, and its answer lands in **Guiding Decisions**. None of them goes into the plan as an assumption.
+- **Shared-component notes become phases or phase changes.** When `prototype.md` says a screen needs something a shared component does not do yet (a new variant, a prop, a state), that change is a line under the phase that builds the screen, or its own foundation phase when several phases need it. A prototype never edits shared components, so nothing it needs is already done.
+- **UI phases name what they build.** A phase that builds UI carries a **Prototype** line naming the screen ids (and states) and the `anchor()` ids it builds, such as `choose-time` (`default`, `no-slots`), `#book-follow-up`. Its review can then open the prototype on exactly what it checks. `spec` notes on those anchors are acceptance material: carry them into the phase's Changes or Acceptance.
+- **Versions map to phases.** When `prototype.md` declares versions (`version-v1`, `version-v2`, …), a phase builds one version's slice. A later version's screens and `<Since>` parts are out of the earlier phases' scope.
+- **The prototype is read-only.** Do not edit it while planning. A change it needs is an Open Question for the person, who changes the prototype in its own session.
+
 ## Step 0 — Interrogate before drafting (NON-NEGOTIABLE)
 
 **Never assume requester want.** *"Plan bookmarks feature"* hide ≥dozen decisions cheaper to surface now than unwind in Phase 4.
@@ -373,6 +392,8 @@ Changes:
 3. ...
 
 Spec use-case: {SPEC **Decisions → Use-cases** id/name(s) this phase implements, or "shared scaffolding — no use-case yet"}.
+
+**Prototype** (only when planning from a prototype, and only on a phase that builds UI): `{prototype folder}` — screens {screen id (states)}, anchors {`#anchor-id`, …}. See "When a prototype is given".
 
 Tests:
 - **Unit**: {file path} — {what it covers}.
@@ -1294,6 +1315,7 @@ When in doubt, model the plan after a recent example in `ai-plans/` — look for
 ## Checklist
 
 - [ ] Step 0 questions answered (or explicitly waived); decisions echoed back.
+- [ ] **When planning from a prototype:** its open questions and `question` / `todo` notes are answered in **Guiding Decisions**, its shared-component notes are in a phase's Changes, every UI phase carries a **Prototype** line, and the prototype folder is unchanged.
 - [ ] Filename: `ai-plans/{TODAY}-{FEATURE_NAME}_IMPLEMENTATION_PLAN.md`.
 - [ ] **Goals + Non-goals** section present.
 - [ ] **Guiding Decisions** table — each row has *why*.
