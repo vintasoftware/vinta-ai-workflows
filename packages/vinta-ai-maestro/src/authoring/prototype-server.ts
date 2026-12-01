@@ -33,6 +33,10 @@ export const FIRST_PORT = 6007
 const PORT_SPAN = 100
 const START_TIMEOUT_MS = 60_000
 const ADDRESS = /(https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+)/
+/** Vite's line for a server reachable from other machines; a loopback-only one prints a hint instead. */
+const EXPOSED = /Network:\s+https?:\/\//
+/** Vite prints its Network line right after the Local one; this is how long to wait for it. */
+const NETWORK_LINE_MS = 1_000
 
 export interface ServeOptions {
   readonly repoDir: string
@@ -77,12 +81,19 @@ function killTree(child: ChildProcess): void {
   }
 }
 
-/** The project's own `npx prototype-lab dev`, never fetched from the network. */
+/**
+ * The project's own `npx prototype-lab dev`, never fetched from the network.
+ *
+ * Loopback only. prototype-lab's `--host` is a switch that *adds* the network,
+ * so it is never passed, and a server the project's own config put on the
+ * network anyway is stopped rather than used: its pages carry the tab's
+ * token, and its screens the project's code.
+ */
 export const serveDev: PrototypeServe = (options) =>
   new Promise((done) => {
     mkdirSync(dirname(options.logFile), { recursive: true })
     writeFileSync(options.logFile, '', { mode: 0o600 })
-    const child = spawn('npx', ['--no', 'prototype-lab', 'dev', '--host', '127.0.0.1', '--port', String(options.port)], {
+    const child = spawn('npx', ['--no', 'prototype-lab', 'dev', '--port', String(options.port)], {
       cwd: options.repoDir,
       detached: process.platform !== 'win32',
       shell: process.platform === 'win32',
@@ -91,10 +102,13 @@ export const serveDev: PrototypeServe = (options) =>
     })
     let settled = false
     let seen = ''
+    let local: string | null = null
+    let grace: ReturnType<typeof setTimeout> | undefined
     const settle = (handle: ServerHandle | null): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      clearTimeout(grace)
       if (handle === null) killTree(child)
       done(handle)
     }
@@ -109,8 +123,15 @@ export const serveDev: PrototypeServe = (options) =>
       appendFileSync(options.logFile, text)
       if (settled) return
       seen = (seen + text).slice(-4000)
+      if (EXPOSED.test(seen)) {
+        appendFileSync(options.logFile, '\nmaestro stopped this server: it listened on the network, not on loopback only.\n')
+        return settle(null)
+      }
       const match = ADDRESS.exec(seen)
-      if (match !== null) settle({ url: (match[1] as string).replace(/\/$/, ''), stop })
+      if (match === null || local !== null) return
+      const url = (match[1] as string).replace(/\/$/, '')
+      local = url
+      grace = setTimeout(() => settle({ url, stop }), NETWORK_LINE_MS)
     }
     child.stdout?.on('data', take)
     child.stderr?.on('data', take)
