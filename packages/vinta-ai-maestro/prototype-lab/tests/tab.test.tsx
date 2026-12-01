@@ -233,6 +233,24 @@ describe('the Maestro tab (§22.4)', () => {
     expect(api.setViewport).toHaveBeenCalledWith('mobile')
   })
 
+  it('renders bold inside a link’s text instead of its asterisks', async () => {
+    const api = fakeApi()
+    // The shape an agent wrote in the e2e run, aimed at what the fake prototype has.
+    const reply = 'Added [**New list**](prototype:?screen=list&component=tag-filter) to the sidebar.'
+    const { container } = mount(api, double({ ...baseView, chat: [agent('m-1', reply)] }).client)
+    const link = await waitFor(() => {
+      const found = container.querySelector('[data-from="agent"] a')
+      if (found === null) throw new Error('no link yet')
+      return found as HTMLAnchorElement
+    })
+    await waitFor(() => expect(link.querySelector('strong')?.textContent).toBe('New list'))
+    expect(link.textContent).toBe('New list')
+    expect(container.querySelector('[data-from="agent"]')?.textContent ?? '').not.toContain('*')
+
+    fireEvent.click(link.querySelector('strong') as HTMLElement)
+    expect(api.pickComponent).toHaveBeenCalledWith('tag-filter')
+  })
+
   it('keeps the viewer’s single-key shortcuts out of the box', () => {
     const api = fakeApi()
     const onKey = vi.fn()
