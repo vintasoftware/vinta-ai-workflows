@@ -313,7 +313,7 @@ When the CLI is present, the bootstrap runs `pr-review install-skill --claude-di
 npm install --save-dev vinta-prototype-lab vinta-ai-maestro
 ```
 
-When `vinta-prototype-lab` 0.6.0 or later is installed, the bootstrap runs `npx prototype-lab install-skill --target ai-tools/skills`, so one copy each of `build-prototype` and `build-guided-tour` in `ai-tools/skills/` serves every vendor. The tool writes no marker, so these two skills are recognised by name, and the team may edit them. Refresh them with `npx prototype-lab install-skill --target ai-tools/skills --force`, which overwrites those edits. The bootstrap also prints the `prototype-lab.tabs.tsx` module and the `tabs` option that add the Maestro tab to the viewer; the team adds them to its own `prototype-lab.config.ts`.
+When `vinta-prototype-lab` 0.6.1 or later is installed, the bootstrap runs `npx prototype-lab install-skill --target ai-tools/skills`, so one copy each of `build-prototype` and `build-guided-tour` in `ai-tools/skills/` serves every vendor. The tool writes no marker, so these two skills are recognised by name, and the team may edit them. Refresh them with `npx prototype-lab install-skill --target ai-tools/skills --force`, which overwrites those edits. The bootstrap also prints the `prototype-lab.tabs.tsx` module and the `tabs` option that add the Maestro tab to the viewer; the team adds them to its own `prototype-lab.config.ts`.
 
 ## Staying in sync with upstream
 

@@ -31,7 +31,7 @@ export const SKILL_ROOTS = ['ai-tools/skills', '.claude/skills', '.agents/skills
 export const INSTALL_SKILL_COMMAND = 'npx prototype-lab install-skill --target ai-tools/skills'
 
 /** The oldest prototype-lab with custom panel tabs. */
-export const MIN_PROTOTYPE_LAB = [0, 6, 0] as const
+export const MIN_PROTOTYPE_LAB = [0, 6, 1] as const
 
 const CONFIG_FILES = ['prototype-lab.config.ts', 'prototype-lab.config.mts', 'prototype-lab.config.js', 'prototype-lab.config.mjs']
 
@@ -110,7 +110,7 @@ export function prototypeLabVersion(repoDir: string): string | null {
   }
 }
 
-/** `0.6.0`, `0.6.0-alpha1` and later pass; the pre-release tag is not compared. */
+/** `0.6.1`, `0.6.1-alpha1` and later pass; the pre-release tag is not compared. */
 export function atLeast(version: string, minimum: readonly [number, number, number]): boolean {
   const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version)
   if (parts === null) return false

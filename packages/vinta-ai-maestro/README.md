@@ -995,7 +995,7 @@ prototypeLab({ tabs: './prototype-lab.tabs.tsx' })
 
 Pass `import.meta.env` from that module, as shown. Vite caches a dependency's code across server restarts but transforms the project's own module afresh each time, so the tab always gets the token of the server maestro is running now. `react` and `vinta-prototype-lab` are optional peer dependencies of maestro, so a project that never prototypes installs neither.
 
-Until every piece is there, a finished spec shows only **Generate plan**. In a project that opted in, the page names the missing piece: prototype-lab older than 0.6.0, the `build-prototype` skill, or the tab.
+Until every piece is there, a finished spec shows only **Generate plan**. In a project that opted in, the page names the missing piece: prototype-lab older than 0.6.1, the `build-prototype` skill, or the tab.
 
 **The session.** On a finished spec, **Build prototype** starts a hosted session that runs prototype-lab's `build-prototype` skill on the spec. It has the same harness and model choice as **Generate plan**, plus optional notes such as "phone first".
 

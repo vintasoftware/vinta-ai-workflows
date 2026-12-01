@@ -93,7 +93,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   not_waiting: 'There is nothing to retry: the session is not stalled or interrupted.',
   invalid_request: 'The daemon refused the request as malformed.',
   coordinator_forbidden: 'Only the operator can start or steer authoring sessions.',
-  prototype_lab_missing: 'This project has no vinta-prototype-lab 0.6.0 or later installed.',
+  prototype_lab_missing: 'This project has no vinta-prototype-lab 0.6.1 or later installed.',
   prototype_tab_missing: 'The project’s prototype-lab tabs module does not include the Maestro tab.',
   not_prototype: 'This session has no prototype to talk about yet.',
   server_failed: 'The prototype server did not start. Its log is prototype-lab.log in the session’s directory.',
