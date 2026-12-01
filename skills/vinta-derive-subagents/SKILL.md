@@ -185,7 +185,7 @@ The setup script ([vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup
 ## Adding a new agent later
 
 1. Create `ai-tools/agents/<new-name>.yaml`.
-2. Run `pnpm setup:ai-tools` (or `node ai-tools/scripts/setup-ai-tools.mjs`) to materialize per-vendor copies.
+2. Run `setup:ai-tools` with the project's package manager (or `node ai-tools/scripts/setup-ai-tools.mjs`) to materialize per-vendor copies.
 3. Commit YAML + generated vendor files.
 
 If the new agent applies to a stack that other projects share, contribute it back to [bootstrap-ai-tools/resources/stacks/<stack>/agents/](../vinta-bootstrap-ai-tools/resources/stacks/) so the next bootstrap picks it up.

@@ -138,7 +138,7 @@ After each write, log: `[updated] ai-tools/skills/<name>/SKILL.md`.
 The project's `ai-tools/scripts/setup-ai-tools.mjs` (installed by [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md)) materializes vendor-specific copies. After updating canonical skills, run it so each vendor's `<vendor>/skills/` symlink/copy resolves to the new content:
 
 ```bash
-pnpm setup:ai-tools
+npm run setup:ai-tools   # or pnpm / yarn / bun run setup:ai-tools — whichever the project uses
 # or: node ai-tools/scripts/setup-ai-tools.mjs
 ```
 

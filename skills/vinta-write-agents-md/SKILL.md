@@ -232,7 +232,7 @@ After writing:
    done
    ```
 
-6. `pnpm setup:ai-tools` (or whichever vendors selected) re-runs cleanly after the file is in place — confirms the vendor aliases point at it. The script throws if `AGENTS.md` is missing from the root.
+6. `setup:ai-tools` (run with the project's package manager) re-runs cleanly after the file is in place — confirms the vendor aliases point at it. The script throws if `AGENTS.md` is missing from the root.
 
 ## Pitfalls
 

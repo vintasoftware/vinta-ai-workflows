@@ -17,6 +17,21 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   renders a **Design system** section when it is `wired`, and
   `vinta-install-ai-tools-setup` writes `.cursor/rules/design.mdc` when it is
   `wired` and `cursor` is a selected vendor.
+- **`setup-ai-tools.mjs` links `.claude/skills` (and the other vendor skill
+  dirs) after `vinta-ai-workflows install`.** The installer leaves those
+  paths as real directories holding the `vinta-*` bootstrap skills, so the
+  script warned "exists and is not a symlink" and never linked them to
+  `ai-tools/skills/`. It now replaces a directory that holds only the
+  installer's entries (`vinta-*` symlinks, or copies with the installer's
+  marker) and says so. A directory with anything else in it is still left
+  alone, and `vinta-install-ai-tools-setup` step 6 now says what to do about
+  it. Re-run `setup:ai-tools` in a project that hit this.
+- **`setup-ai-tools.mjs` names the project's package manager.** Generated
+  agent headers and the closing message said `pnpm setup:ai-tools` even in
+  npm, yarn and bun projects. They now say `<manager> run setup:ai-tools`,
+  picked from `package.json`'s `packageManager` field or the lockfile, or
+  `node ai-tools/scripts/setup-ai-tools.mjs` when there is no alias. The
+  bootstrap skills no longer hardcode `pnpm` either.
 
 ## [0.10.0] — 2026-11-26
 
