@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { serveDev } from '../src/authoring/prototype-server.ts'
-import { fakeCliFromSource } from './support/fake-cli.ts'
+import { fakeCliFromSource, renderPosixLauncher } from './support/fake-cli.ts'
 
 const temps: string[] = []
 afterAll(() => {
@@ -33,6 +33,10 @@ function project(): string {
       'setTimeout(() => {}, 60_000)',
     ].join('\n'),
   )
+  // npm installs a bare `prototype-lab` beside the `.cmd` on Windows, and `npx` looks for
+  // that name to decide the bin is local; without it, `npx --no` asks the registry instead.
+  if (process.platform === 'win32')
+    writeFileSync(join(bin, 'prototype-lab'), renderPosixLauncher(join(bin, 'prototype-lab.mjs')))
   return repo
 }
 
