@@ -1004,7 +1004,7 @@ A repository with two phases that depend on nothing, so both belong to wave 1 an
 
 **2. Prepare the project.** Two things, both one-time and both easy to discover the hard way:
 
-- Add `.vinta-ai-maestro/` to the project's `.gitignore`. Nothing adds it for you, and what lands there holds your repository's contents verbatim — see [What `.vinta-ai-maestro/` holds](#what-vinta-ai-maestro-holds). Add `.vinta-ai-workflows/worktrees/` too: a run writes one summary per lane there, and every one of them is absolute paths and machine-local state.
+- Add `.vinta-ai-maestro/` to the project's `.gitignore`. A project bootstrapped with `vinta-bootstrap-ai-tools` has it already (`setup-ai-tools.mjs` adds it on every run); the daemon never adds it, and what lands there holds your repository's contents verbatim — see [What `.vinta-ai-maestro/` holds](#what-vinta-ai-maestro-holds). Add `.vinta-ai-workflows/worktrees/` too: a run writes one summary per lane there, and every one of them is absolute paths and machine-local state.
 - Commit the harness permissions a phase needs. A lane is a worktree of your repository, so committed settings travel into it; without them the agents run headless with nothing able to approve a prompt, and each phase ends its turn asking for permission it will never get. For `claude-code` that is a `.claude/settings.json`:
 
   ```json
@@ -1144,7 +1144,7 @@ Everything a run writes lives inside the project, never in a global cache direct
 
 **Transcripts and gate logs contain repository contents verbatim** — files the agent read, diffs it produced, test output. Treat that directory as a copy of your source, because it is one. `flow.db` is different by design: structured log fields carry only run, node and session identifiers, never file contents or record data.
 
-Two things follow. **Add `.vinta-ai-maestro/` to `.gitignore`** — the daemon does not do it for you, and an unignored store commits your transcripts. And **purge on a schedule if the repository carries a data-handling obligation.**
+Two things follow. **Add `.vinta-ai-maestro/` to `.gitignore`** — the daemon does not do it for you (a bootstrapped project's `setup-ai-tools.mjs` does), and an unignored store commits your transcripts. And **purge on a schedule if the repository carries a data-handling obligation.**
 
 One directory sits outside the store: a run writes a per-lane summary to `.vinta-ai-workflows/worktrees/<lane>.yaml`, in the layout `prepare-worktree` defines. Those hold absolute paths and lane state rather than repository contents, but they are machine-local and belong in `.gitignore` as well.
 

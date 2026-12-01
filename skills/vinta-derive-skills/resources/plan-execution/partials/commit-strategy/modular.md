@@ -40,7 +40,7 @@ git -C <integ.workroot> push origin plan/{plan-id-kebab}   # skip without a remo
    b. Commit with the repo's commit_style — see the **Commit Boundaries** + **Commit Message Format** tables below.
    c. Don't bundle two units in one commit. If the commit message needs the word "and" to cover the diff, **split** — see **Red Flags** below.
 9. {{COAUTHOR_INSTRUCTION_LINE}}
-10. {{PUSH_INSTRUCTION_LINE}} — push all unit commits at once at end of phase.
+10. {{PUSH_INSTRUCTION_LINE}} All of this phase's unit commits go out together in that push.
 
 ### Modular-commits discipline (load-bearing — re-read every phase)
 

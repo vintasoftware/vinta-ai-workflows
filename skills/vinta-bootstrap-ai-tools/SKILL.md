@@ -56,7 +56,7 @@ Every question goes through `AskUserQuestion` — the harness's structured quest
 
 1. **Existing setup?** `ai-tools/` already present → confirm: refresh in place, or stop and route to specific sub-skill (e.g. just re-run install-ai-tools-setup). `AskUserQuestion` options: `Fresh bootstrap`, `Refresh in place`, `Stop, run a specific sub-skill instead`.
 2. **Which sub-skills to run?** Default = all six in order. `AskUserQuestion` options: `All six`, `Skip analyze-codebase (use prior inventory)`, `Skip derive-skills (foundation only)`, `Skip migrate-plans-specs (no prior planning docs)`, `Custom selection (ask me)`.
-3. **Vendor coverage.** Which AI tools does the team use? `AskUserQuestion` multi-select: `Claude Code`, `Cursor`, `VS Code Copilot`, `Codex`. Maps to the setup script's `--only` flag at the install step.
+3. **Vendor coverage.** Which AI tools does the team use? `AskUserQuestion` multi-select: `Claude Code`, `Cursor`, `VS Code Copilot`, `Codex`. Record the answer as the schema's `vendors` values: `Claude Code` → `claude`, `Cursor` → `cursor`, `VS Code Copilot` → `copilot`, `Codex` → `codex`. Never write `claude-code` in `.vinta-ai-workflows.yaml`: the schema rejects it. The install step passes the same values to the setup script's `--only` flag.
 
 ### B. Stack detection
 
@@ -67,6 +67,7 @@ Don't ask yet — let `vinta-analyze-codebase` do its scan first, then echo back
 These bleed across sub-skills, so capture once now:
 
 1. **Source of truth for code style** — Biome, Prettier, ruff, black, gofmt, etc. (`AskUserQuestion` with the common options + `Other (I'll list)`).
+   - **Lint command.** `AskUserQuestion` (header `Lint`): the lint commands the analysis found (a `lint` script, `ruff check`, `pre-commit run`, …), the most specific first and marked ` (Recommended)`, plus `No linter — leave commands.lint unset`. When the analysis found no lint script and no linter config, put `No linter` first as the recommendation, and keep one option for the command the team says it uses. On `No linter`, write no `commands.lint` line. Never stand the type check or the build in for it: that runs the same check twice in every gate, and tells agents the project lints when it does not. The plan-execution skills then skip their lint step and say why, and the maestro gate question below offers no `lint`.
 2. **Test framework(s)** — Vitest, Jest, pytest, Go test, etc. Multi-select.
 3. **Code host** — GitHub, GitLab, Bitbucket, self-hosted, other. Read it from the `origin` remote; a repo with no remote yet is `other`. Drives the `implement-plan` template's PR-creation block.
 4. **PR creation policy** — agents open PRs, or only push branches and humans open PRs?
@@ -101,7 +102,7 @@ These bleed across sub-skills, so capture once now:
 11. **`vinta-ai-maestro` defaults (optional).** Every plan `plan-feature` writes ships a `.workflow.json` that [vinta-ai-maestro](https://github.com/vintasoftware/vinta-ai-workflows/tree/main/packages/vinta-ai-maestro) executes, and most of what is in it repeats from plan to plan: which gates every phase runs, the pool the test suite contends for, the review and comment-hygiene chores. A `maestro:` section here holds those once, and each plan states only what is different. `AskUserQuestion` (header `Maestro`): `Set project defaults (Recommended)`, `Skip — plans carry everything themselves`. Recommend skipping only when the team does not run maestro.
 
    On `Set project defaults`, capture:
-   - **Gates every phase runs.** Multi-select `AskUserQuestion` over the types the commands above give a command for: `typecheck` (from `commands.typecheck`, else `commands.build`), `lint`, `test` (from `commands.test_unit`), and `e2e` only when `add-e2e-test` is enabled. → `maestro.defaults.gates`.
+   - **Gates every phase runs.** Multi-select `AskUserQuestion` over the types the commands above give a command for: `typecheck` (from `commands.typecheck`, else `commands.build`), `lint` (only when `commands.lint` is set), `test` (from `commands.test_unit`), and `e2e` only when `add-e2e-test` is enabled. → `maestro.defaults.gates`.
    - **The type-check command.** Only when `typecheck` is selected. Maestro's `typecheck` gate, and the `project.commands.typecheck` line it hands to agents, run `commands.typecheck` when it is set and `commands.build` otherwise, so a project whose build is not its type check needs `commands.typecheck`. `AskUserQuestion` (header `Type check`): the type-check command [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md) found (`npm run typecheck`, `tsc --noEmit`, `mypy .`) marked ` (Recommended)` when it differs from `commands.build`, then `The build is the type check (<commands.build>)`. The first lands in `commands.typecheck`; the second emits nothing. Ask this before the next question, so its `Same as commands.*` option names the right line.
    - **A different command for maestro.** `AskUserQuestion` per selected type: `Same as commands.* (Recommended)` (naming the line, e.g. `commands.typecheck`), `Different for maestro (I'll give it)`. Teams pick a different one when lanes need a flag the inner loop does not, e.g. `pytest --reuse-db -n auto`. → `maestro.gates.<type>.cmd`. `implement-plan` keeps running `commands.*`.
    - **Scoped gates.** Only when `test` (or `lint`) is selected: should a phase's gate run narrowed to the files the phase changed until its review approves, with the full command run after the review and on every merged tree? `AskUserQuestion`: `Yes — scoped until review, full after (Recommended)`, `No — full command every time`. On `Yes`, propose a template with `{changed_files}` for the detected runner (`vitest related {changed_files} --run`, `jest --findRelatedTests {changed_files}`, `pytest --testmon {changed_files}`, `ruff check {changed_files}`) and confirm it. It lands in `commands.test_unit_scoped` / `commands.lint_scoped`, where `implement-plan` reads it too. `No` sets `maestro.defaults.gate_scope: full`.
@@ -125,6 +126,8 @@ These bleed across sub-skills, so capture once now:
    Everything here is a default under every plan. A plan's own `.workflow.json` overrides any of it, and a commit to this file on a running plan's branch (`plan/<workflow-id>/base`) is applied to that run.
 
 ### D. Optional foundation skills
+
+**Not asked here: the skills that always ship.** `plan-feature`, `create-spec`, `open-pr-from-context`, the plan-execution unit (`implement-plan`, `implement-phase`, `review-phase`, `integrate-phase`, `amend-plan`), `thermo-nuclear-review-loop`, `deslop-comments` and `handoff` ship in every project, and `write-unit-test` ships whenever a unit-test framework was found. The others depend on all but `handoff` and `write-unit-test`, so none of those is an opt-out. `handoff` depends on nothing and nothing depends on it, but it still ships by default and stays `enabled` in the config, even when the user turns down every question below: a "skip the rest" answer covers this list of eight, never the always-on set. When you show the user which skills will ship, list the always-on ones as already included. A team that wants `handoff` gone sets `foundation_skills.handoff: disabled` in `.vinta-ai-workflows.yaml` by hand; `vinta-derive-skills` then leaves it out.
 
 Eight skills are part of the foundation set but aren't always needed. Ask explicitly:
 
@@ -293,7 +296,7 @@ project:
   design_md: <Step 0.F → wired | kept-unreferenced | absent>
 
 commands:
-  lint: <Project conventions → Source of truth for code style>
+  lint: <Project conventions → Lint command; omit the line on "No linter" — never the type check or the build in its place>
   format: <derived; omit when the project has no formatter apart from lint>
   build: <derived>
   typecheck: <C.11 "The type-check command" → only when it differs from build; omit otherwise>
@@ -325,7 +328,7 @@ policies:
         reason: <one-line justification>
     notes: <free-form prose, omit when blank>
 
-vendors: <Scope → Vendor coverage list>
+vendors: <Scope → Vendor coverage, as schema values — any of claude | cursor | copilot | codex; never claude-code>
 
 foundation_skills:
   plan-feature: enabled
@@ -467,7 +470,7 @@ skills:
 
 Validate the file against the schema before writing — if any required field is unresolved, route back to the relevant interview question. Don't write a partial config.
 
-**Then gitignore an in-repo worktree root.** When `skills.prepare-worktree.worktree_root` is set and is inside the repo (it does not start with `../` or `/`), check it with `git check-ignore -q <root>/`. When that fails, append the root as an anchored directory pattern (`/.claude/worktrees/`) to `.gitignore`, under a `# git worktrees (skills.prepare-worktree.worktree_root)` comment. Do it now, not later: the [Generate the worktree command](#optional-step--generate-the-worktree-command) smoke test makes a worktree there before the install step runs. The setup script that [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) installs repeats this check on every run, so a root changed later is covered too.
+**Then gitignore an in-repo worktree root.** When `skills.prepare-worktree.worktree_root` is set and is inside the repo (it does not start with `../` or `/`), check it with `git check-ignore -q <root>/`. When that fails, append the root as an anchored directory pattern (`/.claude/worktrees/`) to `.gitignore`, under a `# git worktrees (skills.prepare-worktree.worktree_root)` comment. Do it now, not later: the [Generate the worktree command](#optional-step--generate-the-worktree-command) smoke test makes a worktree there before the install step runs. The setup script that [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) installs repeats this check on every run, so a root changed later is covered too. The same script adds `.vinta-ai-workflows/` and `.vinta-ai-maestro/` (vinta-ai-maestro's store of run journals, agent transcripts and gate logs, which hold repository contents verbatim) in every project. Nothing else ignores maestro's store: the daemon does not, and the first `vinta-ai-maestro ui` would otherwise leave it untracked in the main checkout.
 
 Existing-project case: `.vinta-ai-workflows.yaml` already present → that's a re-bootstrap. Show the existing config, ask via `AskUserQuestion`: `Keep existing config and refresh sub-skills only`, `Re-interview and overwrite`, `Stop`. The `Refresh sub-skills only` path is the common case for older projects whose config was written by an earlier `vinta-bootstrap-ai-tools`.
 
@@ -521,6 +524,8 @@ AGENTS.md                                   ← project conventions, at the repo
                                               schema: schemas/vinta-ai-workflows-config.v1.schema.json
 .vinta-ai-workflows/                        ← gitignored local state (only when systematic-debugging enabled)
 └── cache.yaml                              ← MCP preflight cache, schema: mcp-preflight-cache.v1.schema.json
+.vinta-ai-maestro/                          ← gitignored vinta-ai-maestro store (run journal, transcripts, gate logs);
+                                              the `.gitignore` entry is added in every project, by setup-ai-tools.mjs
 ai-tools/
 ├── skills/
 │   ├── plan-feature/SKILL.md            ← always (copied verbatim from derive-skills resources)

@@ -178,3 +178,22 @@ test('an in-repo worktree root is gitignored once, and a sibling root is left al
     }
   }
 });
+
+test('the maestro store and the working-notes dir are gitignored once each', () => {
+  const fixtureRoot = makeFixture();
+  try {
+    writeFileSync(join(fixtureRoot, '.gitignore'), 'node_modules/\n.vinta-ai-maestro\n');
+    runSetup(fixtureRoot, 'claude');
+    runSetup(fixtureRoot, 'claude');
+    const lines = readFileSync(join(fixtureRoot, '.gitignore'), 'utf8').split('\n');
+    assert.equal(lines.filter((l) => l === '.vinta-ai-workflows/').length, 1);
+    assert.equal(lines.filter((l) => l.replace(/\/$/, '') === '.vinta-ai-maestro').length, 1);
+
+    writeFileSync(join(fixtureRoot, '.gitignore'), '');
+    runSetup(fixtureRoot, 'claude');
+    const fresh = readFileSync(join(fixtureRoot, '.gitignore'), 'utf8').split('\n');
+    assert.ok(fresh.includes('.vinta-ai-maestro/'));
+  } finally {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});

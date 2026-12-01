@@ -23,7 +23,7 @@
 // Usage:
 //   <npm|pnpm|yarn|bun> run setup:ai-tools           # all four vendors, via the package alias
 //   node ai-tools/scripts/setup-ai-tools.mjs
-//   node ai-tools/scripts/setup-ai-tools.mjs --only claude-code,cursor
+//   node ai-tools/scripts/setup-ai-tools.mjs --only claude,cursor
 //   node ai-tools/scripts/setup-ai-tools.mjs --only codex
 //
 // `--only` accepts a comma-separated list of vendor ids or aliases:
@@ -109,7 +109,7 @@ function parseOnly(argv) {
     ? argv[idx].slice('--only='.length)
     : argv[idx + 1];
   if (!raw) {
-    console.error('--only requires a comma-separated value, e.g. --only claude-code,cursor');
+    console.error('--only requires a comma-separated value, e.g. --only claude,cursor');
     process.exit(2);
   }
   const requested = raw.split(',').map((s) => s.trim()).filter(Boolean);
@@ -239,6 +239,12 @@ function escapeTomlMultiline(body) {
 // A worktree root inside the repo (`skills.prepare-worktree.worktree_root`, e.g.
 // `.claude/worktrees`) is ignored too: otherwise the main checkout's `git status`
 // lists every lane as untracked, and implement-plan's clean-main check fails.
+//
+// `.vinta-ai-maestro/` is vinta-ai-maestro's store: run journal, agent
+// transcripts and gate logs, which hold repository contents verbatim. Every
+// plan `plan-feature` writes ships a workflow maestro can run, and
+// `interview-ui` serves through `vinta-ai-maestro`, so it is ignored in every
+// bootstrapped project. The daemon never adds the entry itself.
 
 function ensureGitignoreEntries(entries, comment = 'vinta-ai-workflows / implement-plan working notes') {
   const path = '.gitignore';
@@ -373,6 +379,9 @@ function emitCodex(name, doc, body) {
 // ── Stage 0: gitignore ───────────────────────────────────────────────────
 
 const gitignoreAdded = ensureGitignoreEntries(['.vinta-ai-workflows/']);
+gitignoreAdded.push(
+  ...ensureGitignoreEntries(['.vinta-ai-maestro/'], 'vinta-ai-maestro local state (run journal, transcripts, gate logs)')
+);
 const worktreeRoot = worktreeRootPattern();
 if (worktreeRoot && gitIgnores(worktreeRoot.probe) !== true) {
   gitignoreAdded.push(
@@ -508,4 +517,4 @@ for (const { name, access } of generated) {
 }
 console.log('');
 console.log(`Re-run \`${RERUN_CMD}\` after editing ai-tools/agents/*.yaml.`);
-console.log('Limit to specific vendors: --only claude-code,cursor,copilot,codex');
+console.log('Limit to specific vendors: --only claude,cursor,copilot,codex');

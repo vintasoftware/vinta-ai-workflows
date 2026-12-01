@@ -70,10 +70,13 @@
     "commands": {
       "description": "Commands consumed by `implement-plan` / `amend-plan` / project foundation skills at runtime.",
       "type": "object",
-      "required": ["lint", "build", "test_unit"],
+      "required": ["build", "test_unit"],
       "additionalProperties": true,
       "properties": {
-        "lint": { "type": "string" },
+        "lint": {
+          "description": "Lint command. Omit when the project has no linter; never stand the type check or the build in for it. The rendered plan-execution skills and `systematic-debugging` then skip the lint step and say so, and `vinta-ai-maestro` offers no `lint` gate unless `maestro.gates.lint.cmd` names one.",
+          "type": "string"
+        },
         "format": {
           "description": "Formatter command. Omit when the project has no formatter separate from `lint`; the rendered plan-execution skills then say so instead of naming a command.",
           "type": "string"

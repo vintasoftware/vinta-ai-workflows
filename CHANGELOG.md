@@ -18,6 +18,22 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`commands.lint` is optional in `.vinta-ai-workflows.yaml`.** A project
+  with no linter had no valid config: the schema required `commands.lint`,
+  and the bootstrap interview had no answer for "no linter", so a bootstrap
+  filled it with the type check and every gate ran that check twice. The
+  bootstrap now asks for the lint command with a `No linter` option and
+  leaves the line out on that answer. `vinta-derive-skills` then renders the
+  plan-execution skills and `systematic-debugging` without a lint step, and
+  says so in their working assumptions. The maestro gate question offers
+  `lint` only when the command is set. Existing configs are unchanged.
+- **The bootstrap says which foundation skills it never asks about.** The
+  optional-skills group now opens with the always-on set: `plan-feature`,
+  `create-spec`, `open-pr-from-context`, the plan-execution unit,
+  `thermo-nuclear-review-loop`, `deslop-comments` and `handoff`. A "skip
+  the rest" answer no longer reads as turning `handoff` off. A team that
+  wants `handoff` gone sets `foundation_skills.handoff: disabled` by hand,
+  and `vinta-derive-skills` leaves it out.
 - **Plans are named `YYYY-MM-DD-FEATURE_NAME_PLAN.md` everywhere.**
   `plan-feature`, `create-spec`, `handoff` and `implement-plan` said
   `_IMPLEMENTATION_PLAN.md`, while `amend-plan`, `vinta-migrate-plans-specs`
@@ -28,6 +44,39 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`vinta-derive-skills` gives every `{{PR_*}}` and `{{COAUTHOR_*}}`
+  placeholder its text.** Placeholders such as `PR_REMINDER_LINE`,
+  `PR_LINK_NOTE`, `FINAL_REPORT_PR_NOTE`, `PR_CHECKLIST_NOTE`,
+  `FINAL_CHECKLIST_PR_NOTE` and `PUSH_INSTRUCTION_LINE` were described but
+  had no values, so each bootstrap invented its own wording. A new table
+  gives the rendered text for each `policies.pr_creation` and
+  `policies.ai_coauthor` value. The values don't depend on the commit
+  strategy or on whether the repository has a remote. A local-only project
+  renders the values of its `pr_creation`, and the shipped **No remote**
+  section handles the missing remote at run time. The modular-commits
+  implementer prompt no longer tells the phase agent to push.
+- **`{{E2E_BLOCK}}` has a value.** It pointed at a section that never
+  defined it. It now renders as one `- E2E: <commands.e2e> …` list item, or
+  disappears for a project without e2e. A placeholder that renders empty
+  now removes its whole line, so it leaves no blank line inside a list.
+  `{{E2E_OUTER_GATE_CHECKLIST}}` now says that only `systematic-debugging`
+  uses it.
+- **The rendered `integrate-phase` skill no longer ships a note for the
+  renderer.** The template carried a `<!-- derive-skills note -->` comment
+  with a `{{INTEGRATE_PHASE_NAME}}` in it, and nothing removed it. The note
+  is gone; its content was already in `vinta-derive-skills`.
+- **The bootstrap writes the schema's vendor names.** The vendor question's
+  labels (`Claude Code`, …) map to the `vendors` values `claude`, `cursor`,
+  `copilot` and `codex`, never `claude-code`, which the schema rejects. The
+  `--only` examples in `vinta-install-ai-tools-setup` use the same names.
+  The setup script still accepts `claude-code`.
+- **`.vinta-ai-maestro/` is gitignored in every bootstrapped project.**
+  `vinta-ai-maestro` keeps its run journal, agent transcripts and gate logs
+  there, and the daemon never ignores the directory itself. The first
+  `vinta-ai-maestro ui` left it untracked in the main checkout, one
+  `git add -A` away from a commit of repository contents. `setup-ai-tools.mjs`
+  now adds it on every run, beside `.vinta-ai-workflows/` and the worktree
+  root.
 - **`vinta-ai-workflows install` in a bootstrapped project keeps the
   builder skills out of commits.** After bootstrap, `.claude/skills` and the
   other vendor skills dirs are symlinks to `ai-tools/skills/`, so a later
