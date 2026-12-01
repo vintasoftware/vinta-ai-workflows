@@ -30,6 +30,7 @@ function project(): string {
       "console.log(`  ➜  Local:   http://localhost:${port}/`)",
       "console.log(process.env.FAKE_EXPOSED === '1' ? `  ➜  Network: http://192.168.0.2:${port}/` : '  ➜  Network: use --host to expose')",
       "console.log(`argv ${JSON.stringify(process.argv.slice(2))}`)",
+      "if (process.env.FAKE_TICK === '1') setInterval(() => console.log('tick'), 20)",
       'setTimeout(() => {}, 60_000)',
     ].join('\n'),
   )
@@ -58,5 +59,17 @@ describe('serveDev', () => {
     const handle = await serveDev({ repoDir: repo, port: 6124, env: { FAKE_EXPOSED: '1' }, logFile })
     expect(handle).toBeNull()
     expect(readFileSync(logFile, 'utf8')).toContain('it listened on the network')
+  })
+
+  it('keeps running when its log directory is removed under it', async () => {
+    const repo = project()
+    const logs = mkdtempSync(join(tmpdir(), 'maestro-proto-logs-'))
+    temps.push(logs)
+    const handle = await serveDev({ repoDir: repo, port: 6125, env: { FAKE_TICK: '1' }, logFile: join(logs, 'server.log') })
+    expect(handle?.url).toBe('http://localhost:6125')
+    rmSync(logs, { recursive: true, force: true })
+    // A throwing append would surface as Vitest's unhandled error and fail the run.
+    await new Promise((wait) => setTimeout(wait, 200))
+    await handle?.stop()
   })
 })
