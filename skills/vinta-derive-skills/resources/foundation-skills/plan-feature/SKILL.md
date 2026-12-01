@@ -308,7 +308,18 @@ Reviewer should read ≤4000 LoC + understand in isolation. Guidelines:
 - **One coherent concern per phase.** "Add field + write migration + wire into the 4 use cases that read it" is one concern, so one phase. "…+ rewrite 3 unrelated SQL views" adds a second concern a reviewer has to load separately, so that part is its own phase.
 - **Independently mergeable.** Phase N merged + Phase N+1 stalled → system still working. No half-finished features behind flag with no flag-on path.
 - **Own tests.** Every phase ships unit/integration tests. No "tests come in Phase 8."
-- **Acceptance criterion.** Each phase ends with one-line "Acceptance:" — literally testable.
+- **Test through the entry point.** A phase that adds or changes something a person or a client reaches ships at least one test that enters through the framework's own request or command entry point, not through the internal function the entry point calls. That covers a page, a form, a route, an endpoint, a CLI command and a webhook. Examples of such a test:
+  - a request through React Router's or Remix's request handler, or against the built server;
+  - Django's or Flask's test client;
+  - a Rails request spec;
+  - Phoenix's `ConnTest`;
+  - `supertest` against an Express or Nest app;
+  - the CLI's `main` run with real arguments.
+
+  Unit tests of the helpers stay. The reason is that wiring bugs live in the routing layer: a form that posts to a route with no action, an index route reached without its marker, a method the route does not accept, middleware that turns the request away. A test that calls the helper directly passes straight by every one of them.
+  - **Cover every state that changes which route answers.** The empty or first-run screen often renders the same control from a different route than the populated screen, so test both when they differ.
+  - **This holds whether or not e2e coverage was opted into.** With it, the phase's e2e spec can be that test. Without it, nothing else will start the app and press the button.
+- **Acceptance criterion.** Each phase ends with one-line "Acceptance:" — literally testable. For a phase a person or client reaches, the line names how they reach the change (the URL and method, or the screen and the control) and holds when checked through that entry point. "Through the action layer", "through the service" or any other internal seam does not satisfy it.
 
 ### Phase granularity (confirm in Step 0)
 
@@ -324,7 +335,7 @@ Cross-cutting infra (shared types, migration, scaffolding) lands in a foundation
 <!-- e2e:start -->
 ### Phases creating a new UI flow ship happy-path E2E — only when e2e coverage was opted into
 
-**Gated on the Step 0 group I "E2E coverage" answer, which defaults to NO.** When e2e coverage was **not** opted in (the default), skip this section entirely: phases ship unit + integration tests only, name no e2e spec, and add no `QA_USE_CASES.md` / `pr-screenshots/` machinery. E2E specs make the implementation run take a lot longer, so they are opt-in per plan, not automatic.
+**Gated on the Step 0 group I "E2E coverage" answer, which defaults to NO.** When e2e coverage was **not** opted in (the default), skip this section entirely: phases ship unit, integration and entry-point tests (see "Test through the entry point"), name no e2e spec, and add no `QA_USE_CASES.md` / `pr-screenshots/` machinery. E2E specs make the implementation run take a lot longer, so they are opt-in per plan, not automatic.
 
 **When e2e coverage was opted in:** every phase that introduces or substantially changes a user-facing flow (new page, new modal, new wizard step, new gated action) ships a Playwright e2e test covering at least the happy path in the same MR. Follow the [add-e2e-test](../add-e2e-test/SKILL.md) skill: pick the next free `PA###` / `PR###` id, update `QA_USE_CASES.md` at the repo root, add the page object + spec. **No `QA_USE_CASES.md` in the project yet?** Run [create-qa-use-cases](../create-qa-use-cases/SKILL.md) first to bootstrap the doc from this plan + spec — add-e2e-test appends, it doesn't create.
 
@@ -358,6 +369,7 @@ Spec use-case: {SPEC **Decisions → Use-cases** id/name(s) this phase implement
 Tests:
 - **Unit**: {file path} — {what it covers}.
 - **Integration**: {file path} — {what it covers, including edge cases user flagged in Step 0, AND flag-off test proving existing callers see no behavior change}.
+- **Entry point** (every phase a person or client reaches): {file path} — {the request or command it sends through the framework's entry point, and from which states: the empty or first-run state too when a different route answers it}. See "Test through the entry point".
 <!-- e2e:start -->
 - **E2E** (only when e2e coverage was opted into at Step 0 AND this phase reaches the browser): {e2e/tests/<app>/<id>-<slug>.spec.ts} — happy path covering the new flow. Spec writes screenshots to the Playwright default output dir via `testInfo.outputPath(...)`; post-run copy step moves them into `pr-screenshots/<id>-<step>.png`. Follow [add-e2e-test](../add-e2e-test/SKILL.md).
 <!-- e2e:end -->
@@ -368,7 +380,7 @@ Tests:
 
 **Reusable skills**: {invoke `Skill(name)` — see "Project skills"}.
 
-Acceptance: {one literal statement true after merge + deploy of this phase, only this phase}.
+Acceptance: {one literal statement true after merge + deploy of this phase, only this phase. For a change a person or client reaches, name the URL and method, or the screen and the control, it is checked through}.
 ```
 
 ### Gate behavior changes behind feature flag by default
@@ -1283,6 +1295,7 @@ When in doubt, model the plan after a recent example in `ai-plans/` — look for
 - [ ] Every phase is assigned to a member whose tier is **at or above** the rubric tier its work implies — no phase handed down a tier to save money.
 - [ ] Every phase carries an `**Effort**:` line. The level starts from its tier's starting effort and moves at most one step, with a reason. There is no `max`, `low` only where the plan dictates every change and the gates prove it, no Tier 3 or 4 phase below `high`, and every `xhigh` names what `high` would miss. Every workflow node carries the same level as `effort`.
 - [ ] **Execution graph** carries the Agent column, and an **Idle** note naming who has nothing to do in which wave. A wave that serializes because the roster is smaller than it is called out rather than left to be discovered at run time.
+- [ ] Every phase a person or client reaches has an **Entry point** test that goes through the framework's request or command entry point, from every state that changes which route answers (empty or first-run included). Its `Acceptance:` names how the change is reached. No phase relies on a later check, or on someone else's browser run, to prove its routes work.
 <!-- e2e:start -->
 - [ ] **If e2e coverage was opted into at Step 0:** every phase introducing a new UI flow has an **E2E happy-path test** in its Tests block, with screenshot output to `pr-screenshots/`. If it was not opted into (default), **no phase carries an e2e spec** and there is no `QA_USE_CASES.md` / `pr-screenshots/` reference.
 <!-- e2e:end -->

@@ -41,6 +41,23 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `implement-plan` still finds an older `_IMPLEMENTATION_PLAN.md` plan,
   because its `*_PLAN.md` glob matches both. Existing plans need no rename;
   `vinta-migrate-plans-specs` offers one.
+- **Plans test a user-facing change the way the user reaches it.** In an
+  end-to-end run, agents shipped an app whose first-run "New list" form
+  answered 405. The form posted to a route with no action. The app's tests
+  and every review passed, because each test called the action's internal
+  helper directly and never went through the router.
+  - `plan-feature` now requires every phase a person or client reaches to
+    ship an **Entry point** test. The test goes through the framework's own
+    request or command entry point (React Router's request handler, Django's
+    test client, a Rails request spec, `supertest` and the like). It covers
+    every state in which a different route answers, the empty or first-run
+    state included, with or without e2e coverage.
+  - Such a phase's `Acceptance:` line names the URL and method, or the screen
+    and control, it is checked through. "Through the action layer" no longer
+    counts.
+  - The review standard in `thermo-nuclear-review-loop` raises a finding when
+    a reachable change is tested only below its entry point.
+  - Re-run `vinta-update-project-skills` to pick these up.
 
 ### Fixed
 
