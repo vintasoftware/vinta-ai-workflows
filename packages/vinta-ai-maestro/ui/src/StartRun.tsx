@@ -6,9 +6,16 @@
  * reports the run under way; the page then moves to that run's monitor. The
  * button asks once before it does, because a run is hours of agents working
  * and one stray click beside Approve or Save should not start one.
+ *
+ * **The wait is the lanes being built**, and the button says so with the
+ * seconds it has waited. The job checks the environment, cuts the plan branch
+ * and provisions a worktree per lane before the run exists for the monitor to
+ * show, and a refusal there (`environment`, `provision`) is only reported to a
+ * request still waiting for it. A bare "Starting the run…" for fifteen seconds
+ * read as a page that had stopped.
  */
 import { PlayIcon } from 'lucide-react'
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { Button } from 'vinta-design-system/ui/button'
 import { WorkflowRefused, type WorkflowClient } from './editor-client.ts'
 
@@ -34,6 +41,15 @@ export function StartRun({
   const [confirming, setConfirming] = useState(false)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [waited, setWaited] = useState(0)
+
+  useEffect(() => {
+    if (!starting) return
+    setWaited(0)
+    const began = Date.now()
+    const tick = setInterval(() => setWaited(Math.floor((Date.now() - began) / 1000)), 1000)
+    return () => clearInterval(tick)
+  }, [starting])
 
   async function start(): Promise<void> {
     setStarting(true)
@@ -56,7 +72,14 @@ export function StartRun({
     <span className="flex flex-wrap items-center gap-1.5 text-[13px]" data-start-run>
       {confirming ? (
         <>
-          <span>{starting ? 'Starting the run…' : 'Start a run with the default flags?'}</span>
+          {starting ? (
+            <span data-start-run-waiting>
+              Starting the run ({waited}s): checking the environment, cutting the plan branch and
+              provisioning a worktree per lane. Its monitor opens once the run is under way.
+            </span>
+          ) : (
+            <span>Start a run with the default flags?</span>
+          )}
           <Button
             type="button"
             size="sm"
