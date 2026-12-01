@@ -81,5 +81,6 @@ Set `commands.worktree_prepare: <dir>/prepare.sh` and `commands.worktree_teardow
 - **Hard-coding the main checkout's path, a branch or a DB name.** Everything per-worktree derives from `$NAME` through `forked_db_name` / `COMPOSE_PROJECT`, so lanes never collide.
 - **Writing outside `$WT_PATH`.** The conductor fails provisioning when main's `git status` changes. The only out-of-tree writes allowed are forked databases, compose volumes, and files under the summary dir.
 - **Forgetting `run`.** A bare command executes under `--dry-run` too. Wrap pipes and redirections as `run sh -c '…'`.
+- **`(cd "$WT_PATH" && run …)`.** Under `--dry-run` the worktree was never created, so the `cd` fails and the step aborts. Pass the path in instead: `run sh -c 'cd "$1" && uv sync' sh "$WT_PATH"`.
 - **A partial summary.** `prepare.sh` writes every key. When you add state, add it to the variables at the top rather than appending keys to the heredoc.
 - **Logging secrets.** Connection strings carry passwords. `require_local_url` never prints the URL; keep it that way in any message you add.

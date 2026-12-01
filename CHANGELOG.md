@@ -32,6 +32,15 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   picked from `package.json`'s `packageManager` field or the lockfile, or
   `node ai-tools/scripts/setup-ai-tools.mjs` when there is no alias. The
   bootstrap skills no longer hardcode `pnpm` either.
+- **Generated `scripts/worktree/prepare.sh` works in a repo with no
+  remote.** Its default base was always `origin/<default-branch>`, which
+  doesn't exist there, so a hand-run `prepare.sh <name>` failed. It now uses
+  `origin/<default-branch>` only when that ref exists, and the local branch
+  otherwise. The commented dependency-install example in the template is now
+  written as `run sh -c 'cd "$1" && uv sync' sh "$WT_PATH"`; the old
+  `(cd "$WT_PATH" && run uv sync)` form aborted under `--dry-run`, before
+  the worktree exists. Projects that already generated the scripts can make
+  the same two edits by hand.
 
 ## [0.10.0] — 2026-11-26
 
