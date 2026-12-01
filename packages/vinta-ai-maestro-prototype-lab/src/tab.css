@@ -1,0 +1,248 @@
+/*
+ * The Maestro tab's own styles, under the `mpl-` prefix. They read the shadcn
+ * tokens prototype-lab's viewer defines (and a project's stylesheet may
+ * override), so the tab matches the chrome around it without the project's
+ * Tailwind having to scan this package.
+ */
+.mpl {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 100%;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--foreground, #111);
+}
+
+.mpl-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted-foreground, #666);
+}
+
+.mpl-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: var(--muted-foreground, #999);
+}
+.mpl-dot[data-tone="active"] {
+  background: var(--primary, #2563eb);
+  animation: mpl-pulse 1.2s ease-in-out infinite;
+}
+.mpl-dot[data-tone="attention"] {
+  background: #d97706;
+}
+.mpl-dot[data-tone="ok"] {
+  background: #16a34a;
+}
+.mpl-dot[data-tone="error"] {
+  background: var(--destructive, #dc2626);
+}
+@keyframes mpl-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mpl-dot[data-tone="active"] {
+    animation: none;
+  }
+}
+
+.mpl-note {
+  border: 1px solid var(--border, #ddd);
+  border-radius: var(--radius-md, 0.375rem);
+  background: var(--muted, #f4f4f5);
+  padding: 0.5rem 0.625rem;
+}
+.mpl-note[data-tone="error"] {
+  border-color: var(--destructive, #dc2626);
+}
+.mpl-note code,
+.mpl-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+}
+
+.mpl-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.mpl-entry {
+  border-radius: var(--radius-md, 0.375rem);
+  padding: 0.5rem 0.625rem;
+  overflow-wrap: anywhere;
+}
+.mpl-entry[data-from="person"] {
+  background: var(--muted, #f4f4f5);
+  margin-left: 1.25rem;
+}
+.mpl-entry[data-from="agent"] {
+  border: 1px solid var(--border, #ddd);
+  margin-right: 1.25rem;
+}
+.mpl-who {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground, #666);
+  margin-bottom: 0.25rem;
+}
+.mpl-text {
+  white-space: pre-wrap;
+}
+
+.mpl-reply a[href^="prototype:"] {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 9999px;
+  padding: 0 0.5rem;
+  background: var(--background, #fff);
+  color: var(--primary, #2563eb);
+  text-decoration: none;
+  cursor: pointer;
+}
+.mpl-reply a[href^="prototype:"]:hover {
+  background: var(--accent, #f4f4f5);
+}
+.mpl-reply a[data-missing] {
+  color: var(--muted-foreground, #666);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.mpl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.375rem;
+}
+.mpl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 9999px;
+  padding: 0.0625rem 0.5rem;
+  background: var(--background, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.mpl-chip[data-stage] {
+  border-style: dashed;
+  color: var(--muted-foreground, #666);
+}
+.mpl-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mpl-chip-remove {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mpl-composer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: auto;
+  padding-top: 0.5rem;
+  background: var(--background, #fff);
+}
+.mpl-textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+  border: 1px solid var(--input, var(--border, #ddd));
+  border-radius: var(--radius-md, 0.375rem);
+  padding: 0.375rem 0.5rem;
+  background: var(--background, #fff);
+  color: inherit;
+  font: inherit;
+}
+.mpl-textarea:focus-visible,
+.mpl-button:focus-visible,
+.mpl-chip:focus-visible {
+  outline: 2px solid var(--ring, #2563eb);
+  outline-offset: 1px;
+}
+.mpl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.mpl-spacer {
+  flex: 1;
+}
+.mpl-button {
+  border: 1px solid var(--border, #ddd);
+  border-radius: var(--radius-md, 0.375rem);
+  padding: 0.25rem 0.625rem;
+  background: var(--background, #fff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.mpl-button[data-variant="primary"] {
+  border-color: var(--primary, #2563eb);
+  background: var(--primary, #2563eb);
+  color: var(--primary-foreground, #fff);
+}
+.mpl-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.mpl-mentions {
+  border: 1px solid var(--border, #ddd);
+  border-radius: var(--radius-md, 0.375rem);
+  background: var(--popover, #fff);
+  color: var(--popover-foreground, inherit);
+  max-height: 12rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+  list-style: none;
+  margin: 0;
+}
+.mpl-mention {
+  display: flex;
+  gap: 0.375rem;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-sm, 0.25rem);
+  padding: 0.25rem 0.375rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mpl-mention[aria-selected="true"] {
+  background: var(--accent, #f4f4f5);
+}
+.mpl-mention-kind {
+  color: var(--muted-foreground, #666);
+  min-width: 4.5rem;
+}
+.mpl-hint {
+  color: var(--muted-foreground, #666);
+  font-size: 0.75rem;
+}
