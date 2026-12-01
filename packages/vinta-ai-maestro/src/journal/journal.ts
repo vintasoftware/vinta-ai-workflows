@@ -10,7 +10,14 @@
  *
  * `leases` is neither derived nor replayed. A lease records that a live process
  * holds a pool slot; after a restart no such process exists, so carrying leases
- * across a boot would leak capacity permanently. The table is cleared on open.
+ * across a boot would leak capacity permanently. Each row names the process
+ * that wrote it, and an open clears the rows of processes that are gone.
+ *
+ * **Not the whole table.** It was, and every process shares this file: the
+ * `ui`, `status`, and each `vinta-ai-maestro` command an agent runs in its lane
+ * open it while a run's job holds its lanes. Each open wiped the job's rows,
+ * so its pools still counted three lanes held while the snapshot named no
+ * holder, and the run view read `3 / 3` captioned `idle`.
  *
  * Because it is not derived, nothing about a lease reaches a watching client on
  * its own. Writing the row is only half of taking one: the browser re-reads the
@@ -151,6 +158,8 @@ export interface LeaseRow {
   readonly lease_id: string
   readonly acquired_at: number
   readonly expires_at: number | null
+  /** The process that holds it. */
+  readonly pid: number
 }
 
 /** `transcript.jsonl` is the normalized AgentEvent stream; `raw.jsonl` is harness-native. */
@@ -217,9 +226,10 @@ CREATE TABLE IF NOT EXISTS questions (
 
 `
 
-// Leases describe live processes and are intentionally rebuilt empty on every
-// open. Keeping their DDL separate means an alpha with the old two-column key
-// migrates safely by replacement: there is no durable row to preserve.
+// Leases describe live processes: an open keeps the rows of processes still
+// running and drops the rest. Keeping their DDL separate means a table from an
+// older release (no `pid`, or the old two-column key) migrates by replacement:
+// there is no durable row to preserve.
 const LEASE_SCHEMA = `
 CREATE TABLE leases (
   resource TEXT NOT NULL,
@@ -227,16 +237,33 @@ CREATE TABLE leases (
   lease_id TEXT NOT NULL,
   acquired_at INTEGER NOT NULL,
   expires_at INTEGER,
+  pid INTEGER NOT NULL,
   PRIMARY KEY (lease_id, resource)
 );
 `
+
+export interface JournalOptions {
+  /** Whether a lease's process is still running. Injected for tests. */
+  readonly alive?: (pid: number) => boolean
+}
+
+/** `kill(pid, 0)` signals nothing: it says whether the pid is there. `EPERM` is someone else's live process. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
 
 export class Journal {
   /** `.vinta-ai-maestro/` inside the project. */
   readonly root: string
   private readonly db: Database.Database
+  readonly #alive: (pid: number) => boolean
 
-  constructor(projectDir: string) {
+  constructor(projectDir: string, options: JournalOptions = {}) {
     this.root = join(projectDir, '.vinta-ai-maestro')
     mkdirSync(join(this.root, 'runs'), { recursive: true })
     this.db = new Database(join(this.root, 'flow.db'))
@@ -257,8 +284,21 @@ export class Journal {
     // A recovering daemon and a still-draining one can briefly want the lock.
     this.db.pragma('busy_timeout = 5000')
     this.db.exec(SCHEMA)
-    this.db.exec('DROP TABLE IF EXISTS leases')
-    this.db.exec(LEASE_SCHEMA)
+    this.#alive = options.alive ?? processAlive
+    this.#sweepLeases(this.#alive)
+  }
+
+  /** Drops the leases whose process is gone, or the whole table when it predates `pid`. */
+  #sweepLeases(alive: (pid: number) => boolean): void {
+    const columns = this.db.prepare("SELECT name FROM pragma_table_info('leases')").all() as { name: string }[]
+    if (!columns.some((column) => column.name === 'pid')) {
+      this.db.exec('DROP TABLE IF EXISTS leases')
+      this.db.exec(LEASE_SCHEMA)
+      return
+    }
+    const pids = this.db.prepare('SELECT DISTINCT pid FROM leases').all() as { pid: number }[]
+    const drop = this.db.prepare('DELETE FROM leases WHERE pid = ?')
+    for (const { pid } of pids) if (!alive(pid)) drop.run(pid)
   }
 
   /**
@@ -489,13 +529,24 @@ export class Journal {
     leaseId = `${resource}:${holderNode}`,
     expiresAt: number | null = null,
   ): void {
-    this.db
-      .prepare(
-        'INSERT INTO leases ' +
-          '(resource, holder_node, lease_id, acquired_at, expires_at) VALUES (?, ?, ?, ?, ?) ' +
-          'ON CONFLICT (lease_id, resource) DO UPDATE SET expires_at = excluded.expires_at',
-      )
-      .run(resource, holderNode, leaseId, Date.now(), expiresAt)
+    const insert = (): void => {
+      this.db
+        .prepare(
+          'INSERT INTO leases ' +
+            '(resource, holder_node, lease_id, acquired_at, expires_at, pid) VALUES (?, ?, ?, ?, ?, ?) ' +
+            'ON CONFLICT (lease_id, resource) DO UPDATE SET expires_at = excluded.expires_at, pid = excluded.pid',
+        )
+        .run(resource, holderNode, leaseId, Date.now(), expiresAt, process.pid)
+    }
+    try {
+      insert()
+    } catch (error) {
+      // An older release opened the journal mid-run and rebuilt the table
+      // without `pid`, taking every row with it. Rebuild it again and write.
+      if (!(error instanceof Error) || !/\bpid\b/.test(error.message)) throw error
+      this.#sweepLeases(this.#alive)
+      insert()
+    }
   }
 
   releaseLease(resource: string, holderNode: string, leaseId = `${resource}:${holderNode}`): void {
@@ -1173,6 +1224,6 @@ function toStoredEvent(row: EventRow): StoredEvent {
   } as StoredEvent
 }
 
-export function openJournal(projectDir: string): Journal {
-  return new Journal(projectDir)
+export function openJournal(projectDir: string, options: JournalOptions = {}): Journal {
+  return new Journal(projectDir, options)
 }

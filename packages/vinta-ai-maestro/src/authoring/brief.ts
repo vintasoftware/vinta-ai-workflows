@@ -18,7 +18,19 @@ export interface BriefContext {
   readonly prototypesDir?: string
   /** A prototype session's: where its skill was found, repo-relative. */
   readonly skillFile?: string
+  /**
+   * Where maestro wrote `interview-round.v1` and `interview-answers.v1` for
+   * this session, repo-relative when it is inside the repo. Absent, the
+   * brief names none.
+   */
+  readonly schemasDir?: string
 }
+
+/** The interview schemas' file names, in `BriefContext.schemasDir`. */
+export const INTERVIEW_SCHEMA_FILES = {
+  round: 'interview-round.v1.schema.json',
+  answers: 'interview-answers.v1.schema.json',
+} as const
 
 const skillPath = (skill: string): string => `ai-tools/skills/${skill}/SKILL.md`
 
@@ -57,8 +69,17 @@ function hostedContract(record: AuthoringRecord, context: BriefContext): string[
     '  `stop`, and do not ask where to hold the interview: the page is already open.',
     '- Ask nothing in chat or through a question tool (`AskUserQuestion` or its equivalents).',
     '  Every question for the person is a decision in a round.',
+    ...(context.schemasDir === undefined
+      ? []
+      : [
+          `- A round follows \`${context.schemasDir}/${INTERVIEW_SCHEMA_FILES.round}\`, and an answers file`,
+          `  \`${context.schemasDir}/${INTERVIEW_SCHEMA_FILES.answers}\`. They are the schemas maestro checks`,
+          '  your rounds with. Read them there; do not search the disk or the web for another copy.',
+        ]),
     `- Write only under \`${context.plansDir}/\` and the interview directory. Maestro lists any`,
     '  other file a turn changes on the page.',
+    '- Run every command in the foreground. The turn ends at your final message, and maestro',
+    '  stops anything still running then.',
     `- ${STATUS_BLOCKS.join('\n  ')}`,
     '  Maestro checks the block against the files and starts your next turn when there is',
     '  something to do.',

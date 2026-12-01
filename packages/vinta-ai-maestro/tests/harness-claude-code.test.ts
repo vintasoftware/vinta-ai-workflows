@@ -1139,7 +1139,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
 
     const spawnFake = async (
       stdout: readonly string[],
-      options: { readonly lingerMs?: number; readonly backgroundIdleMs?: number } = {},
+      options: { readonly lingerMs?: number; readonly backgroundIdleMs?: number; readonly backgroundWork?: boolean } = {},
     ): Promise<AgentEvent[]> => {
       const bin = fakeBin({
         version: VERSION,
@@ -1150,6 +1150,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
       const adapter = new ClaudeCodeAdapter({
         bin,
         ...(options.backgroundIdleMs === undefined ? {} : { backgroundIdleMs: options.backgroundIdleMs }),
+        ...(options.backgroundWork === undefined ? {} : { backgroundWork: options.backgroundWork }),
       })
       const outcome = await adapter.spawn(task())
       if (!outcome.ok) throw new Error('the fake refused')
@@ -1194,6 +1195,49 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
       ])
 
       expect(seen.find((event) => event.type === 'usage')).toMatchObject({ context: 5 + 1_250 + 40 + 70 })
+    })
+
+    /**
+     * A hosted authoring turn (§21.1). The agent ran `find /`, the CLI moved it
+     * to the background when the turn ended, and the process stayed alive for
+     * the scan: the status block sat unread for six minutes. Not holding, the
+     * first answered `result` ends the session and kills the process, and the
+     * turn the CLI would start for the scan's notification never counts.
+     */
+    it('ends at the first answered result when it does not hold for background work', async () => {
+      const started = Date.now()
+      const seen = await spawnFake(
+        [
+          INIT,
+          running('scan'),
+          text('status: AWAITING_ANSWERS\nround: 01'),
+          result({ usage: { input_tokens: 3, output_tokens: 4 }, total_cost_usd: 0.05 }),
+          notified('scan'),
+          running(),
+          INIT,
+          text('The scan found nothing.\n\nstatus: AWAITING_ANSWERS\nround: 01'),
+          result({ num_turns: 1, usage: { input_tokens: 1, output_tokens: 2 }, total_cost_usd: 0.08 }),
+        ],
+        { lingerMs: 20_000, backgroundWork: false },
+      )
+
+      expect(Date.now() - started).toBeLessThan(10_000)
+      expect(seen.filter((event) => event.type === 'session_ended')).toEqual([{ type: 'session_ended', result: 'ok' }])
+      expect(seen.filter((event) => event.type === 'usage')).toHaveLength(1)
+      expect(seen.filter((event) => event.type === 'assistant_text')).toEqual([
+        { type: 'assistant_text', text: 'status: AWAITING_ANSWERS\nround: 01' },
+      ])
+      expect(new ClaudeCodeAdapter({ backgroundWork: false }).capabilities.backgroundWork).toBe(false)
+    })
+
+    it('still waits out a resume replay when it does not hold for background work', async () => {
+      const seen = await spawnFake(
+        [INIT, notified('old'), result({ num_turns: 0 }), INIT, text('status: AWAITING_ANSWERS'), result({ num_turns: 1 })],
+        { backgroundWork: false },
+      )
+
+      expect(seen.filter((event) => event.type === 'session_ended')).toHaveLength(1)
+      expect(seen.at(-2)).toEqual({ type: 'assistant_text', text: 'status: AWAITING_ANSWERS' })
     })
 
     it('stays open until the work reports and the woken turn ends', async () => {

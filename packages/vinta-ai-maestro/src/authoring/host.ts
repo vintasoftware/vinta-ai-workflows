@@ -32,7 +32,7 @@
  * and the agent's text about the codebase (§11), and live only in the
  * session's directory.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { parseProjectConfig, PROJECT_CONFIG_FILE, type ProjectConfig } from '../config/project-config.ts'
@@ -42,6 +42,7 @@ import { CodexAdapter } from '../harness/codex.ts'
 import { type ModelFallbacks, spawnWithFallbacks } from '../harness/fallback.ts'
 import { OpencodeAdapter } from '../harness/opencode.ts'
 import type { AgentPermission } from '../harness/permissions.ts'
+import { serializeInterviewAnswersSchema, serializeInterviewRoundSchema } from '../interview/schema.ts'
 import { ensureLayout } from '../interview/store.ts'
 import { OPERATOR_ROLE } from '../journal/transcript.ts'
 import { nullLogger, type Logger } from '../log/index.ts'
@@ -54,6 +55,7 @@ import {
   claimBrief,
   contractBrief,
   firstBrief,
+  INTERVIEW_SCHEMA_FILES,
   operatorBrief,
   prototypeApprovedBrief,
   prototypeTurnBrief,
@@ -218,11 +220,19 @@ function readConfig(repoDir: string): ProjectConfig | null {
 /** The adapter the `ui` gives a session: the one its record names, scoped as §21.1 says. */
 export function defaultAdapterFor(spec: AdapterSpec): HarnessAdapter {
   const permission = spec.permission === 'judged' ? 'auto' : spec.permission
+  // A hosted turn ends at its status block: whatever the agent left running in
+  // the background is killed with it, rather than holding the turn open while
+  // a person waits on the page.
   switch (spec.harness) {
     case 'claude-code':
-      return new ClaudeCodeAdapter({ permission, settingsDir: spec.settingsDir, writeScope: spec.writeScope })
+      return new ClaudeCodeAdapter({
+        permission,
+        settingsDir: spec.settingsDir,
+        writeScope: spec.writeScope,
+        backgroundWork: false,
+      })
     case 'codex':
-      return new CodexAdapter({ permission })
+      return new CodexAdapter({ permission, backgroundWork: false })
     case 'opencode':
       return new OpencodeAdapter()
   }
@@ -811,13 +821,34 @@ export class AuthoringHost {
 
   /** What the briefs need to know about the project. */
   #briefContext(record: AuthoringRecord): BriefContext {
-    if (record.skill !== 'build-prototype') return { plansDir: this.plansDir() }
+    if (record.skill !== 'build-prototype') {
+      return { plansDir: this.plansDir(), schemasDir: this.#writeSchemas(record.id) }
+    }
     const skill = prototypeSkillFile(this.#options.repoDir)
     return {
       plansDir: this.plansDir(),
       prototypesDir: this.prototypesDir(),
       ...(skill === null ? {} : { skillFile: skill }),
     }
+  }
+
+  /**
+   * The interview schemas, in the session's own directory, for the brief to
+   * name: an agent that has no copy goes looking for one, and a `find /` held
+   * a turn open for six minutes. Serialized from the zod schemas `checkRound`
+   * validates with, so the copy is the running maestro's, whichever version
+   * that is. The repo's `schemas/` and its URL are the same text only for the
+   * version they were committed with, and the repo is private. Written every
+   * turn: the files are small and a session from an older maestro has none.
+   */
+  #writeSchemas(id: string): string {
+    const { repoDir, storeRoot } = this.#options
+    const dir = sessionDir(storeRoot, id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, INTERVIEW_SCHEMA_FILES.round), serializeInterviewRoundSchema())
+    writeFileSync(join(dir, INTERVIEW_SCHEMA_FILES.answers), serializeInterviewAnswersSchema())
+    const rel = relative(repoDir, dir)
+    return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? dir : rel.split(sep).join('/')
   }
 
   /**

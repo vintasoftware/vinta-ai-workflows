@@ -144,6 +144,32 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Picking an `@` mention in the Maestro tab leaves one space.** A space
   typed straight after the picked mention no longer makes it two, and a
   mention picked before an existing space reuses it.
+- **A hosted turn ends when the agent's turn does.** A New feature session
+  stayed `working` for minutes after writing its round when the agent had
+  left a command running, because the agent's process stayed alive for it.
+  On claude-code and codex, a hosted session now ends at the turn's result
+  and stops whatever the agent left running. The brief and `interview-ui`'s
+  **Hosted by maestro** section tell the agent to run commands in the
+  foreground.
+- **Hosted agents no longer search the disk for the interview schemas.**
+  Maestro writes `interview-round.v1` and `interview-answers.v1` into the
+  session's directory under `.vinta-ai-maestro/authoring/<id>/` and names both
+  paths in the brief. They are the copies maestro checks rounds against.
+- **Bold inside a link's text renders in the Maestro tab.** A reply link such
+  as `[**New list**](prototype:?screen=list)` showed `**New list**` with its
+  asterisks. Bold, italic and code inside link text now render, and the link
+  still moves the viewer.
+- **Start run says what it is waiting for.** While the job checks the
+  environment, cuts the plan branch and provisions the lanes, the plan review
+  page and the editor show that, with the seconds waited, instead of a bare
+  "Starting the run…". The page opens the run's monitor when the job reports
+  the run under way, as before.
+- **The run monitor's pool cards name who holds them.** A lane pool at `3 / 3`
+  read `idle` because any other maestro command (the `ui`, `status`, a command
+  an agent ran) cleared the running job's lease records when it opened the
+  journal. Opening the journal now clears only the leases of processes that
+  have exited. A card whose holders are unknown shows how many are held
+  instead of `idle`.
 
 ## [0.10.0] — 2026-11-26
 

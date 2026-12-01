@@ -1063,6 +1063,34 @@ describe('a session with background work still running', () => {
     expect(fake.sent('thread/backgroundTerminals/clean').length).toBe(1)
   })
 
+  /**
+   * A hosted authoring turn ends at its status block (§21.1): a command the
+   * agent left running must not hold it while a person waits on the page.
+   */
+  it('ends at the turn end when it does not hold for background work', async () => {
+    const fake = server({
+      terminals: [[{ itemId: 'exec-bg', processId: '5', command: 'find / -name x', cwd: '/lane' }]],
+      turns: [
+        [
+          turnStarted(),
+          itemStarted(command('exec-bg', '5', 'find / -name x')),
+          itemStarted(reasoning('r2')),
+          itemCompleted(agentMessage('m1', 'status: AWAITING_ANSWERS')),
+          turnCompleted(),
+        ],
+      ],
+    })
+    const startedAt = Date.now()
+    const session = await start(fake, { backgroundWork: false, backgroundIdleMs: 30_000 })
+    const events = await drain(session)
+    await session.kill()
+
+    expect(Date.now() - startedAt).toBeLessThan(10_000)
+    expect(events.filter((event) => event.type === 'session_ended')).toEqual([{ type: 'session_ended', result: 'ok' }])
+    expect(fake.sent('turn/start').length).toBe(1)
+    expect(new CodexAdapter({ backgroundWork: false }).capabilities.backgroundWork).toBe(false)
+  })
+
   it('interrupts the running turn, cleans the background terminals, and leaves no process', async () => {
     const fake = server({
       turns: [[turnStarted(), itemStarted(command('exec-bg', '5', BACKGROUND)), { waitFor: 'never-sent' }]],
