@@ -413,18 +413,16 @@ describe('determinism', () => {
 describe('virtual time', () => {
   it('projects a multi-hour run in milliseconds of test time', async () => {
     const nodes = Array.from({ length: 12 }, (_, i) => node(`n${i + 1}`))
-    const startedAt = Date.now()
+    // No wall-clock bound: the test's timeout is the check (a real clock would take 12 hours),
+    // and a fixed number of seconds failed on a busy Windows runner that took 11.5s for 41ms of work.
     const report = await simulate({
       workflow: makeWorkflow(nodes, { lanes: 3 }),
       estimates: { defaultAgentTurnMs: min(180) },
     })
-    const elapsedMs = Date.now() - startedAt
 
     // Twelve three-hour nodes through three lanes: four batches, 12 hours.
     expect(report.projectedMs).toBe(min(720))
     expect(poolById(report, 'lane').saturatedMs).toBe(min(720))
-    expect(elapsedMs).toBeLessThan(min(720))
-    expect(elapsedMs).toBeLessThan(10_000)
   })
 
   /**
