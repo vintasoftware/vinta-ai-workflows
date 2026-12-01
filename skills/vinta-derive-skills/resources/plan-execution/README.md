@@ -27,7 +27,7 @@ Each shell carries include directives. The derive-skills agent, per skill:
 2. **Substitute `{{PLACEHOLDER}}`** using the inventory + Step 0 interview answers (same substitution table as every other Bucket B template — see [../../SKILL.md](../../SKILL.md)).
 3. **Write** the assembled, fully-substituted body to `ai-tools/skills/<name>/SKILL.md`.
 
-Partials and shells are **not** `SKILL.md` files, so they legitimately keep `{{...}}` and `<!-- include -->` markers; `validate-skill-md` never walks them. The **shipped** SKILL.md must have every include expanded and every placeholder substituted — validate that before saving.
+Partials and shells are **not** `SKILL.md` files, so they legitimately keep `{{...}}` and `<!-- include -->` markers; `validate-skill-md` never walks them. **A shell body ships line for line**, so it holds no notes for the renderer: rendering guidance goes in `vinta-derive-skills/SKILL.md`, or in a partial's header comment or rendering-guidance appendix, which no block include reaches. The **shipped** SKILL.md must have every include expanded and every placeholder substituted — validate that before saving.
 
 ## The `WORKROOT` seam (why worktree branching is gone)
 

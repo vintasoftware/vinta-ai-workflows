@@ -275,7 +275,7 @@ commands:
   build: <e.g. pnpm build>
   test_unit: <e.g. pnpm test>
   test_e2e: <e.g. pnpm test:e2e>
-  lint: <e.g. pnpm lint>
+  lint: <e.g. pnpm lint — or null when the project has no linter>
   format: <e.g. pnpm format>
   typecheck: <e.g. pnpm build (tsc) — or null if no separate command>
   worktree_candidates:          # existing worktree-provisioning scripts; [] when none

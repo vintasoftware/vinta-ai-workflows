@@ -97,7 +97,7 @@ The skeleton is fixed. Sections that don't apply: skip with a one-line "n/a — 
 {build}
 {test_unit}
 {test_e2e}     # if applicable
-{lint}
+{lint}         # omit when the project has no linter
 {format}
 {typecheck}    # if separate from build
 {deploy_*}     # if commands surface in package.json / Makefile
