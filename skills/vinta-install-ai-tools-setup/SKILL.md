@@ -127,10 +127,51 @@ Read `integrations` from `.vinta-ai-workflows.yaml`. Skip this step when nothing
 
 On `SKILL_DIR_EXISTS` (exit 1), a hand-made `ai-tools/skills/pr-review-canvas/` without the tool's marker is in the way. Show it to the user and ask before re-running with `--force`. `--force` replaces that directory.
 
+**`prototype-lab` = enabled:**
+
+Prototype Lab is a project devDependency, not a global CLI. It belongs in the `package.json` of the package that holds the React components the prototypes are built from: the repo root, or that workspace package in a monorepo. Run the commands below from that package's directory. When it is not the repo root, point `--target` at the repo root's `ai-tools/skills/` with a relative path (for example `--target ../../ai-tools/skills`).
+
+1. Check for the package by reading `node_modules/vinta-prototype-lab/package.json` in that directory. If the file is missing, or its `version` is older than `0.6.0`, print the install command in the project's package manager and skip the rest of this integration. **Do not install it yourself.** Adding dependencies to the project is the team's decision:
+
+   ```bash
+   npm install --save-dev vinta-prototype-lab vinta-ai-maestro-prototype-lab
+   # pnpm add -D vinta-prototype-lab vinta-ai-maestro-prototype-lab
+   # yarn add -D vinta-prototype-lab vinta-ai-maestro-prototype-lab
+   ```
+
+   Tell the user to install both packages, then re-run this step (or run `npx prototype-lab install-skill --target ai-tools/skills` themselves).
+2. Install the skills into the canonical directory:
+
+   ```bash
+   npx prototype-lab install-skill --target ai-tools/skills
+   ```
+
+   The command copies two skills, `ai-tools/skills/build-prototype/` and `ai-tools/skills/build-guided-tour/`. Every vendor then reaches them through its symlink. The tool writes no marker file, so these two are recognised by name as integration-owned whenever `vinta-prototype-lab` is in a `package.json` or this integration is `enabled`.
+3. If the output has a line such as `Skipped build-prototype: it is already in ai-tools/skills. Pass --force to replace it.`, a copy is already there, and the team may have edited it. Show the user which skills were skipped, then ask with `AskUserQuestion`:
+   - `Keep the existing copy` (recommended) — leave it as it is. The team can refresh it later with the command below.
+   - `Replace with the package's copy` — run `npx prototype-lab install-skill --target ai-tools/skills --force`. This overwrites any local edits in both skills.
+4. Print the two changes that add the Maestro tab to the viewer, and tell the user to make them. **Do not write these files.** The team owns the viewer's config. The tab lets maestro's prototype session talk to the person from inside the viewer:
+
+   ```tsx
+   // prototype-lab.tabs.tsx
+   import { definePanelTabs } from 'vinta-prototype-lab'
+   import { maestroTabs } from 'vinta-ai-maestro-prototype-lab'
+
+   export default definePanelTabs([...maestroTabs(import.meta.env)])
+   ```
+
+   ```ts
+   // prototype-lab.config.ts
+   prototypeLab({ tabs: './prototype-lab.tabs.tsx' })
+   ```
+
+   The second line is the `tabs` option on the `prototypeLab()` plugin call the project's `prototype-lab.config.ts` already has. When the project has no such file yet, point the user at the tool's README for the full config. Say why the tabs module passes its own `import.meta.env`: Vite caches the package's code across restarts, so the package cannot read the project's environment itself.
+5. Do not add a `prototypes/` directory or a first prototype. The `build-prototype` skill writes one when a person asks for it, and maestro's **Build prototype** step runs it between a finished spec and its plan.
+
 ### 8. Commit
 
 Stage:
-- `ai-tools/` (canonical sources + script, plus any integration skill from step 7b)
+- `ai-tools/` (canonical sources + script, plus any integration skill from step 7b, such as `pr-review-canvas/` or `build-prototype/` + `build-guided-tour/`)
 - `.gitignore` (when step 7b's `pr-review install-skill` added `.pr-review/settings.yml`)
 - `package.json` (script alias + yaml dep)
 - `pnpm-lock.yaml` / `package-lock.json` / `yarn.lock` (after install)
