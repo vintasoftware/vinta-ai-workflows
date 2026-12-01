@@ -118,13 +118,20 @@ export const serveDev: PrototypeServe = (options) =>
         child.once('close', () => stopped())
         killTree(child)
       })
+    // Best-effort: the server outlives a removed session directory for a moment, and a
+    // throw here would be uncaught, in a stream handler, and take the `ui` down with it.
+    const log = (text: string): void => {
+      try {
+        appendFileSync(options.logFile, text)
+      } catch {}
+    }
     const take = (chunk: Buffer): void => {
       const text = chunk.toString('utf8')
-      appendFileSync(options.logFile, text)
+      log(text)
       if (settled) return
       seen = (seen + text).slice(-4000)
       if (EXPOSED.test(seen)) {
-        appendFileSync(options.logFile, '\nmaestro stopped this server: it listened on the network, not on loopback only.\n')
+        log('\nmaestro stopped this server: it listened on the network, not on loopback only.\n')
         return settle(null)
       }
       const match = ADDRESS.exec(seen)
