@@ -300,6 +300,11 @@
           "description": "PR Review Canvas (`@vintasoftware/pr-review-canvas`, CLI `pr-review`): a topic-grouped review canvas for each PR, posted as a PR comment and read in a local review app. When `enabled`: `vinta-install-ai-tools-setup` runs `pr-review install-skill` into `ai-tools/skills/` (the CLI itself is a global install the user does, never auto-installed); the `integrate-phase` PR step runs the `pr-review-canvas` skill after `open-pr.sh` publishes a PR; and `plan-feature` adds an `after_pr` `review-canvas` chore to the maestro workflow it writes. Posting the canvas comment follows the tool's own `sharing.canvasComment` setting in `pr-review.config.yml`.",
           "type": "string",
           "enum": ["enabled", "disabled"]
+        },
+        "prototype-lab": {
+          "description": "Prototype Lab (`vinta-prototype-lab`, CLI `prototype-lab`, with the Maestro tab from `vinta-ai-maestro-prototype-lab`): clickable UI prototypes built from the project's own React components under `prototypes/<slug>/`, shown in a local viewer (`prototype-lab dev`). Both packages are project devDependencies the user installs, never auto-installed. When `enabled`: `vinta-install-ai-tools-setup` runs `prototype-lab install-skill --target ai-tools/skills` (which installs the `build-prototype` and `build-guided-tour` skills) when `vinta-prototype-lab` 0.6.0 or later is installed, and prints the install command otherwise; maestro offers **Build prototype** between a finished spec and its plan; and `plan-feature` reads an agreed prototype as the UI the plan builds. The installed skills carry no marker file: they are recognised by name and refreshed with `prototype-lab install-skill --force`, which overwrites local edits.",
+          "type": "string",
+          "enum": ["enabled", "disabled"]
         }
       }
     },

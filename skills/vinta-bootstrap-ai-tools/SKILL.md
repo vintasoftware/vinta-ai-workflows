@@ -199,6 +199,12 @@ Integrations are external tools that ship their own skill. They are not foundati
 
    No follow-up config. The tool's own settings (sharing on/off, high-risk paths, prompt overrides) live in its `pr-review.config.yml` at the repo root, and the tool owns that file.
 
+2. **`prototype-lab`** ([Prototype Lab](https://github.com/vintasoftware/vinta-prototype-lab), CLI `prototype-lab`). Should agents build clickable UI prototypes from this project's own React components before planning a UI feature? A prototype is a folder under `prototypes/<slug>/`: one file per screen state, the links between screens, a document that explains the intent, and the designer's comments pinned to elements. It is shown in a local viewer (`prototype-lab dev`). When enabled, maestro offers **Build prototype** between a finished spec and its plan, and `plan-feature` reads the agreed prototype as the UI the plan builds. Ask **only when** the inventory found `react` at major version 19 or later in the repo root's `package.json` or in a workspace package's. Otherwise set `disabled` without asking: the package's screens are React components and it requires React 19, and a project without a React UI has nothing to prototype with. `AskUserQuestion` options: `Yes — enable`, `No — skip`. Recommend `Yes` when the team designs UI before building it, or hands designs from designers to engineers. Default to `Yes` when [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md) already found the tool in use: `vinta-prototype-lab` in a `package.json`, a `prototypes/` directory with `prototype.md` files, or `build-prototype` / `build-guided-tour` skills classified `integration`.
+
+   Mention the requirements in the question: React 19, Node.js 20.19+ or 22.12+, and two project devDependencies, `vinta-prototype-lab` 0.6.0 or later and `vinta-ai-maestro-prototype-lab` (the Maestro tab that lets maestro's prototype session talk to the person from inside the viewer). The project does not need to use Vite: the viewer brings its own. Do **not** install the packages. Adding dependencies to the project is the team's decision. [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) checks for the package and prints the install command when it is missing.
+
+   No follow-up config. The viewer's settings (stylesheets, path aliases, Storybook link, extra panel tabs) live in the project's `prototype-lab.config.ts`, and the team owns that file.
+
 ### E. Existing AI artifacts (per-artifact disposition)
 
 [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md#11-existing-ai-tooling-artifacts)'s **Existing AI-tooling artifacts** scan produces an inventory of **every** AI-tooling artifact already in the repo: instruction docs (AGENTS.md / CLAUDE.md / .cursorrules / .github/copilot-instructions.md / ...), skills under `.claude/skills/`, `.cursor/skills/`, `.codex/skills/`, `.github/skills/`, `.agents/skills/`, `ai-tools/skills/`, and sub-agent files under `.claude/agents/`, `.cursor/agents/`, `.codex/agents/`, `.github/agents/`, `ai-tools/agents/`.
@@ -217,7 +223,11 @@ For each artifact, read it (frontmatter + body), then ask the user via `AskUserQ
   - `Keep in current vendor path, don't touch` — leaves it where it is. AGENTS.md may reference it; downstream skill setup won't manage it.
   - `Drop` — delete (rare; usually the user wants to migrate).
 
-  **Integration-owned skills** (name matches an integration under D.2 — today `pr-review-canvas`) get no question. Leave them where they are. Their tool owns them through its own marker file (`.pr-review-install`), and its `doctor` / `upgrade` commands manage them. When the integration is `enabled` and the existing copy sits in a real `.claude/skills/` or `.agents/skills/` directory rather than in `ai-tools/skills/`, tell the user once. [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) installs a fresh copy into `ai-tools/skills/`, so the old copy becomes redundant once the vendor directory is a symlink.
+  **Integration-owned skills** get no question. Leave them where they are. There are two kinds:
+  - `pr-review-canvas`, owned by PR Review Canvas through its marker file (`.pr-review-install`). Its `doctor` / `upgrade` commands manage it.
+  - `build-prototype` and `build-guided-tour`, owned by Prototype Lab when `vinta-prototype-lab` is in a `package.json` or `integrations.prototype-lab` is `enabled`. The tool writes no marker file, so recognise them by name. Without either signal, a skill with one of those names is the team's own and gets the usual question. Never edit or replace these copies here. A team may have edited its copy, and `prototype-lab install-skill` keeps an existing copy unless it is run with `--force`.
+
+  When the integration is `enabled` and the existing copy sits in a real `.claude/skills/` or `.agents/skills/` directory rather than in `ai-tools/skills/`, tell the user once. [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) installs a fresh copy into `ai-tools/skills/`, so the old copy becomes redundant once the vendor directory is a symlink. A `build-prototype` or `build-guided-tour` copy in that position may carry the team's edits, which a fresh copy would lose. For those two, ask with `AskUserQuestion` instead: `Move into ai-tools/skills/` (recommended: keeps the team's edits, and `prototype-lab install-skill` then leaves the copy alone) or `Let the tool install a fresh copy` (the old copy goes away when the vendor directory becomes a symlink).
 
   Foundation-shape skills (name matches `plan-feature`, `create-spec`, `create-qa-use-cases`, `implement-plan`, `implement-phase`, `review-phase`, `integrate-phase`, `amend-plan`, `add-e2e-test`, `add-env-var`, `add-one-off-script`, `prepare-worktree`, `thermo-nuclear-code-quality-review`, `interview-ui`, `thermo-nuclear-review-loop`, `deslop-comments`, `handoff`, `handoff-to-client`, `write-unit-test`) get an extra option: `Replace with Vinta foundation version` — overwrites with the canonical foundation content, preserving the user's name. Useful when the existing version is stale. (`implement-phase` / `review-phase` / `integrate-phase` are the plan-execution sub-skills co-shipped with `implement-plan`; replace them as a unit.)
 
@@ -360,6 +370,7 @@ foundation_agents:
 
 integrations:
   pr-review-canvas: <Integrations → pr-review-canvas answer → enabled | disabled; disabled without asking when code_host ∉ {github, gitlab} or pr_creation = branches-only>
+  prototype-lab: <Integrations → prototype-lab answer → enabled | disabled; disabled without asking when the inventory found no react >= 19>
 
 # Only emit the roles the user chose in the "Agent model tiers" question (C.10).
 # Omit the whole block on "Leave unset"; omit any individual role left unset.
@@ -569,6 +580,8 @@ ai-tools/
 │   │   └── resources/
 │   │       └── examples/                ← sample round + explainer doc
 │   ├── pr-review-canvas/                ← integration — only when integrations.pr-review-canvas = enabled and `pr-review` is installed. Written by `pr-review install-skill`, never by this flow; owned through its `.pr-review-install` marker, refreshed by `pr-review upgrade`
+│   ├── build-prototype/                 ← integration — only when integrations.prototype-lab = enabled and `vinta-prototype-lab` >= 0.6.0 is installed. Written by `prototype-lab install-skill --target ai-tools/skills`, never by this flow; no marker, recognised by name; refreshed by the same command with `--force`, after asking, since that overwrites local edits
+│   ├── build-guided-tour/               ← integration — installed alongside build-prototype by the same command, same ownership
 │   ├── run-one-off-script-django/       ← optional sister skill — only when stack matches + user supplies template (authors Jupyter notebook / mgmt command runner + JupyterRuntime / DjangoMgmtRuntime adapter in the per-script folder)
 │   ├── run-one-off-script-medplum/      ← optional sister skill — only when stack matches + user supplies template (authors Medplum bot + MedplumBotRuntime adapter in the per-script folder)
 │   └── <stack-specific skills>/SKILL.md ← only if user supplied templates
