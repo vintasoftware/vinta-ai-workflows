@@ -520,6 +520,10 @@ After Step 0.5 + all six sub-skills run, the target repo has:
 AGENTS.md                                   ← project conventions, at the repo root as a regular
                                               file (not under ai-tools/, not a symlink) so its
                                               relative links resolve for every reader
+REVIEW.md                                   ← the review standard phase reviews apply: points at
+                                              thermo-nuclear-review-loop's Review Standard and adds
+                                              the project rules (vinta-derive-skills; an existing
+                                              file is appended to, never overwritten)
 .vinta-ai-workflows.yaml                    ← single source of truth (Step 0.5)
                                               schema: schemas/vinta-ai-workflows-config.v1.schema.json
 .vinta-ai-workflows/                        ← gitignored local state (only when systematic-debugging enabled)

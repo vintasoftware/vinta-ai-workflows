@@ -55,9 +55,22 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Such a phase's `Acceptance:` line names the URL and method, or the screen
     and control, it is checked through. "Through the action layer" no longer
     counts.
-  - The review standard in `thermo-nuclear-review-loop` raises a finding when
-    a reachable change is tested only below its entry point.
+  - Phase reviews raise a finding when a reachable change is tested only
+    below its entry point. The rule lives in the project's `REVIEW.md` (see
+    below), not in the review skill, which is copied verbatim from upstream.
   - Re-run `vinta-update-project-skills` to pick these up.
+- **The bootstrap writes a project-root `REVIEW.md`.** The
+  `thermo-nuclear-review-loop` reviewer reads `REVIEW.md` instead of the
+  skill's built-in Review Standard. `vinta-derive-skills` now writes one
+  from a template that points the reviewer at that standard in full and
+  adds a **Project rules** section, starting with the entry-point test rule.
+  The standard is never copied, so it cannot drift. Teams add their own
+  rules there.
+  - An existing `REVIEW.md` is never overwritten. The bootstrap reads it and
+    asks whether to append the rule, point the file at the skill's standard
+    as well, or leave it alone.
+  - `vinta-update-project-skills` runs the same check for projects
+    bootstrapped before this.
 - **`thermo-nuclear-review-loop` is updated to upstream v6** (from
   pr-review-canvas). Every agent the loop starts runs at `high` effort. The
   acpx host notes are fuller. Iteration commits are written for readers of
