@@ -185,12 +185,23 @@ export function InterviewApp({
 export function HostedInterview({
   client,
   pollMs = DEFAULT_POLL_MS,
+  onRoundOpen,
 }: {
   readonly client: InterviewClient
   readonly pollMs?: number
+  /**
+   * Whether a round is waiting for answers, each time that changes. The page
+   * gives an open round its full width: three columns of its own do not fit
+   * beside the transcript.
+   */
+  readonly onRoundOpen?: (open: boolean) => void
 }) {
   const interview = useInterview(client, pollMs)
   const rounds = interview.state?.rounds ?? []
+  const roundOpen = (interview.state?.current ?? null) !== null
+  useEffect(() => {
+    onRoundOpen?.(roundOpen)
+  }, [onRoundOpen, roundOpen])
   return (
     <div className="flex flex-col gap-2" data-hosted-interview>
       {rounds.length > 1 && interview.target !== null && (
@@ -577,11 +588,11 @@ function RoundForm({
 
   return (
     <div
-      className="flex min-h-[calc(100vh-3rem)] flex-col"
+      className="@container flex min-h-[calc(100vh-3rem)] flex-col"
       data-round={round.round}
       data-readonly={readOnly ? '' : undefined}
     >
-      <div className="grid flex-1 lg:grid-cols-[260px_minmax(0,1fr)_340px]">
+      <div className="grid flex-1 @5xl:grid-cols-[260px_minmax(0,1fr)_340px]">
         <Rail
           placed={placed}
           draft={draft}
@@ -590,7 +601,7 @@ function RoundForm({
           missing={showMissing ? open : []}
           onGo={go}
         />
-        <section ref={paneRef} className="min-w-0 px-5 py-6 lg:px-10" data-decision={current.decision.id}>
+        <section ref={paneRef} className="min-w-0 px-5 py-6 @5xl:px-10" data-decision={current.decision.id}>
           <VStack gap={5} className="mx-auto max-w-3xl">
             {readOnly && (
               <Alert data-submitted>
@@ -711,7 +722,7 @@ function Rail({
   return (
     <nav
       aria-label="Decisions"
-      className="border-b bg-card/40 px-3 py-4 lg:sticky lg:top-12 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:border-r lg:border-b-0"
+      className="border-b bg-card/40 px-3 py-4 @5xl:sticky @5xl:top-12 @5xl:max-h-[calc(100vh-3rem)] @5xl:overflow-y-auto @5xl:border-r @5xl:border-b-0"
       data-rail
     >
       <VStack gap={1} className="px-2 pb-3">
@@ -1213,7 +1224,7 @@ function SidePanel({
 
   return (
     <aside
-      className="border-t px-5 py-6 lg:sticky lg:top-12 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:border-t-0 lg:border-l"
+      className="border-t px-5 py-6 @5xl:sticky @5xl:top-12 @5xl:max-h-[calc(100vh-3rem)] @5xl:overflow-y-auto @5xl:border-t-0 @5xl:border-l"
       aria-label="Questions for the agent"
       data-side
     >

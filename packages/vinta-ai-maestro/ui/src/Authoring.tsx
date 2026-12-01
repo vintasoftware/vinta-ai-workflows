@@ -27,6 +27,7 @@ import {
   PageHeaderMeta,
   PageHeaderTitle,
 } from 'vinta-design-system/layout'
+import { cn } from 'vinta-design-system/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
 import { Button } from 'vinta-design-system/ui/button'
 import { Checkbox } from 'vinta-design-system/ui/checkbox'
@@ -306,6 +307,7 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
   const [notice, setNotice] = useState<string | null>(null)
   const [prototype, setPrototype] = useState<PrototypeView | null>(null)
   const [index, setIndex] = useState<AuthoringIndex | null>(null)
+  const [roundOpen, setRoundOpen] = useState(false)
   const interview = useMemo(() => authoring.interview(sessionId), [authoring, sessionId])
 
   const load = useCallback(async () => {
@@ -494,7 +496,13 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
         </Alert>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+      {/* Side by side, except while a round is open: the interview's own rail,
+          decision and question columns need the page's width, and beside the
+          transcript its option cards wrapped a word to a line. */}
+      <div
+        className={cn('grid gap-5', !roundOpen && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]')}
+        data-authoring-layout={roundOpen ? 'stacked' : 'split'}
+      >
         <div className="flex min-w-0 flex-col gap-5">
           {spec !== undefined && <SpecPanel authoring={authoring} sessionId={session.id} path={spec} />}
           {spec !== undefined && (
@@ -520,7 +528,7 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
           )}
           {interviewed && (
             <Panel title="Interview" data-authoring-interview>
-              <HostedInterview client={interview} />
+              <HostedInterview client={interview} onRoundOpen={setRoundOpen} />
             </Panel>
           )}
         </div>

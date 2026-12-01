@@ -14,6 +14,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import type { PrototypeView } from '../../src/authoring/prototype-wire.ts'
 import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest } from '../../src/authoring/wire.ts'
+import { InterviewRoundSchema } from '../../src/interview/document.ts'
 import type { InterviewState } from '../../src/interview/wire.ts'
 import type { PresenceResponse } from '../../src/daemon/schemas.ts'
 import type { HostReviewRequest } from '../../src/authoring/wire.ts'
@@ -66,10 +67,39 @@ const record = (overrides: Partial<AuthoringRecord> = {}): AuthoringRecord => ({
 
 const EMPTY_INTERVIEW: InterviewState = { rounds: [], latest: null, current: null }
 
-function interviewDouble(): InterviewClient {
+/** One round waiting for answers, the shape `create-spec` writes. */
+const OPEN_ROUND = InterviewRoundSchema.parse({
+  schema_version: 1,
+  round: 1,
+  interview: { slug: 'order-tags', title: 'Order tags — spec interview', skill: 'create-spec' },
+  groups: [
+    {
+      id: 'A',
+      title: 'Problem',
+      decisions: [
+        {
+          id: 'A1',
+          title: 'Who is the primary user of order tags?',
+          short: 'Primary user',
+          input: { type: 'single', options: [{ value: 'ops', label: 'Internal ops staff' }] },
+        },
+      ],
+    },
+  ],
+})
+
+function interviewDouble(open = false): InterviewClient {
   return {
-    state: async () => EMPTY_INTERVIEW,
+    state: async () =>
+      open
+        ? {
+            rounds: [{ round: 1, title: OPEN_ROUND.interview.title, kind: null, answered: false, error: null }],
+            latest: 1,
+            current: 1,
+          }
+        : EMPTY_INTERVIEW,
     round: async () => {
+      if (open) return OPEN_ROUND
       throw new Error('no rounds')
     },
     answers: async () => {
@@ -93,6 +123,7 @@ function double(
     index?: Partial<AuthoringIndex>
     session?: AuthoringRecord | (() => AuthoringRecord)
     artifact?: string
+    roundOpen?: boolean
     prototype?: PrototypeView | (() => PrototypeView)
   } = {},
 ): Double {
@@ -136,7 +167,7 @@ function double(
     retry: async () => {
       self.calls.push('retry')
     },
-    interview: () => interviewDouble(),
+    interview: () => interviewDouble(options.roundOpen ?? false),
     prototype: async () => {
       const view = typeof options.prototype === 'function' ? options.prototype() : options.prototype
       if (view === undefined) throw new Error('no prototype')
@@ -200,6 +231,22 @@ test('lists sessions with their status', async () => {
   await waitFor(() => expect(page.container.querySelector('[data-session="spec-20261129-abcdef"]')).not.toBeNull())
   expect(page.container.querySelector('[data-session-status="stalled"]')).not.toBeNull()
   expect(page.container.textContent).toContain('Tag orders so ops can filter them.')
+})
+
+test('an open round gets the page’s width, and the transcript moves under it', async () => {
+  const client = double({ session: record({ status: 'awaiting_answers', round: 1 }), roundOpen: true })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-decision="A1"]')).not.toBeNull())
+  const layout = page.container.querySelector('[data-authoring-layout]')
+  expect(layout?.getAttribute('data-authoring-layout')).toBe('stacked')
+  expect(layout?.className).not.toContain('grid-cols')
+})
+
+test('with no round open, the interview and the transcript sit side by side', async () => {
+  const client = double({ session: record({ status: 'working', round: null }) })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring-layout]')).not.toBeNull())
+  expect(page.container.querySelector('[data-authoring-layout]')?.getAttribute('data-authoring-layout')).toBe('split')
 })
 
 test('a stalled session says why, lists out-of-scope writes, and offers Retry', async () => {
