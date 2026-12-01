@@ -129,8 +129,8 @@ spawns a new agent) with the answers.
 2. Implement using Read/Edit/Write. Match existing patterns.
 3. **Inner loop — fast iteration.** Scoped to files/apps you touched:
    a. `{{LINT_CMD}}` until clean.
-   b. {{NEW_TEST_CMD_PATTERN}} for new tests individually.
-   c. Scoped suite: {{SCOPED_TEST_PATTERN}}.
+   b. Each new test on its own: `{{NEW_TEST_CMD_PATTERN}}`.
+   c. Scoped suite: `{{SCOPED_TEST_PATTERN}}`.
 4. Iterate 2–3 until **new tests pass individually** and the scoped suite is green. Do **not** advance to step 5 with red scoped tests.
 5. **Outer gate — local verification, only after step 4 is green.** Run every one of these yourself and read what it returns; the inner loop does not speak for them. Run each command exactly as written here, in this order, and stop at the first one that is red:
    a. **Type / build:** `{{BUILD_CMD}}` — repo-wide, always.

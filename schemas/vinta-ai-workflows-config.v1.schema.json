@@ -58,6 +58,12 @@
           "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true,
           "default": []
+        },
+        "design_md": {
+          "description": "What bootstrap decided about a root `DESIGN.md` (the project's design-system doc). `wired` → the file exists and the user opted in: `vinta-write-agents-md` adds a **Design system** section pointing at it, and `vinta-install-ai-tools-setup` writes `.cursor/rules/design.mdc` when `cursor` is a selected vendor. `kept-unreferenced` → the file exists but nothing points at it. `absent` → no `DESIGN.md`. Missing → treat as `absent`. Bootstrap never writes or rewrites `DESIGN.md` itself.",
+          "type": "string",
+          "enum": ["wired", "kept-unreferenced", "absent"],
+          "default": "absent"
         }
       }
     },

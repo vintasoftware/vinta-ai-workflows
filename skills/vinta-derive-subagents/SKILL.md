@@ -9,7 +9,7 @@ Author the canonical YAML sources for the target project's sub-agents. Setup scr
 
 ## Output
 
-`ai-tools/agents/<name>.yaml` — one per sub-agent. Plus `ai-tools/agents/README.md` (schema doc) if not already present (copy from the bootstrap-defining repo).
+`ai-tools/agents/<name>.yaml` — one per sub-agent. Plus `ai-tools/agents/README.md` when the project has none: copy [resources/agents-README.md](resources/agents-README.md) and fill its table with one row per agent you emitted (name, access, what it is used for). An existing README is the team's: add rows for new agents and leave the rest alone.
 
 ## Inputs
 
@@ -44,10 +44,10 @@ Every project gets these three. Bodies are project-tailored; structure is stable
 
 Default coder for one phase of an `ai-plans/` plan. Reads AGENTS.md + plan body, executes Changes/Tests/Acceptance, runs inner loop + outer gate, reports back. Never branches, pushes, or opens PRs (orchestrator owns git remotes). Never adds AI co-author trailers (when policy forbids).
 
-YAML shape — full contract at [`schemas/sub-agent.v1.schema.json`](../../schemas/sub-agent.v1.schema.json). Required fields: `schema_version`, `name`, `description`, `access`, `body`. Authoring tip: prepend `# yaml-language-server: $schema=./node_modules/vinta-ai-workflows/schemas/sub-agent.v1.schema.json` for IDE validation.
+YAML shape — full contract at [`schemas/sub-agent.v1.schema.json`](../../schemas/sub-agent.v1.schema.json). Required fields: `schema_version`, `name`, `description`, `access`, `body`. Start every file with the `# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/sub-agent.v1.schema.json` line below, so editors validate it. The URL resolves however the CLI ran (`npx`, a git URL, a devDependency).
 
 ```yaml
-# yaml-language-server: $schema=./node_modules/vinta-ai-workflows/schemas/sub-agent.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/sub-agent.v1.schema.json
 schema_version: 1
 name: implementer
 description: |
@@ -153,9 +153,10 @@ If multiple stacks match, ask per-stack independently. The user may have templat
 
 The orchestrator does **not** ship pre-baked Medplum / Django / etc agent content. Agent bodies are project- and team-specific; one shared template doesn't fit every team's conventions or chosen vendor (the same logical role looks different in Claude Code vs Cursor vs Codex frontmatter).
 
-## Schema (recap from `ai-tools/agents/README.md`)
+## Schema (recap from [resources/agents-README.md](resources/agents-README.md))
 
 ```yaml
+schema_version: 1             # required; setup-ai-tools.mjs refuses a file without it
 name: <kebab-case>            # required, matches filename stem
 description: <text>           # required; folded or literal block OK
 access: read-only | read-write   # required; drives vendor defaults
@@ -185,7 +186,7 @@ The setup script ([vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup
 ## Adding a new agent later
 
 1. Create `ai-tools/agents/<new-name>.yaml`.
-2. Run `pnpm setup:ai-tools` (or `node ai-tools/scripts/setup-ai-tools.mjs`) to materialize per-vendor copies.
+2. Run `setup:ai-tools` with the project's package manager (or `node ai-tools/scripts/setup-ai-tools.mjs`) to materialize per-vendor copies.
 3. Commit YAML + generated vendor files.
 
 If the new agent applies to a stack that other projects share, contribute it back to [bootstrap-ai-tools/resources/stacks/<stack>/agents/](../vinta-bootstrap-ai-tools/resources/stacks/) so the next bootstrap picks it up.

@@ -99,7 +99,7 @@ created_worktree=1
 
 # >>> deps: every dependency dir is the worktree's own; never a symlink to main.
 #   clone_dir node_modules            # copy-on-write; also each workspace member's
-#   (cd "$WT_PATH" && run uv sync)    # virtualenvs always reinstall
+#   run sh -c 'cd "$1" && uv sync' sh "$WT_PATH"    # virtualenvs always reinstall
 #   DEPS_PATHS="node_modules"
 # <<< deps
 
@@ -134,7 +134,7 @@ created_worktree=1
 # >>> other: Redis index / key prefix, S3 prefix, queue and index suffixes,
 #   cron off, migrations against the forked DB.
 #   S3_PREFIX="wt-$NAME/"; set_env .env S3_PREFIX "$S3_PREFIX"
-#   (cd "$WT_PATH" && run python manage.py migrate)
+#   run sh -c 'cd "$1" && python manage.py migrate' sh "$WT_PATH"
 # <<< other
 
 # ---------------------------------------------------------------------------

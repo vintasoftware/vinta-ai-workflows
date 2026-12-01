@@ -1,6 +1,6 @@
 ---
 name: vinta-install-ai-tools-setup
-description: Install the multi-vendor `setup-ai-tools.mjs` script in the target project, wire up a `pnpm setup:ai-tools` (or equivalent) script alias, ensure the YAML parser dependency is present, then run the script to generate per-vendor AGENTS.md / skill / sub-agent files. Final step of [vinta-bootstrap-ai-tools](../vinta-bootstrap-ai-tools/SKILL.md). Idempotent — safe to re-run after editing canonical sources.
+description: Install the multi-vendor `setup-ai-tools.mjs` script in the target project, wire up a `setup:ai-tools` script alias (or a Makefile target), ensure the YAML parser dependency is present, then run the script to generate per-vendor AGENTS.md / skill / sub-agent files. Final step of [vinta-bootstrap-ai-tools](../vinta-bootstrap-ai-tools/SKILL.md). Idempotent — safe to re-run after editing canonical sources.
 ---
 
 # Install ai-tools setup
@@ -83,12 +83,23 @@ If the user wants all four vendors (default), no `--only` flag needed.
 
 ### 6. Run the script
 
+Run the alias with the project's package manager (`npm run setup:ai-tools`, `pnpm run setup:ai-tools`, `yarn run setup:ai-tools`, `bun run setup:ai-tools`), or the script directly:
+
 ```bash
-pnpm setup:ai-tools
-# or: node ai-tools/scripts/setup-ai-tools.mjs
+node ai-tools/scripts/setup-ai-tools.mjs
 ```
 
-Expected output: list of symlinks ensured, list of generated per-vendor files, list of agents with their access class. No errors.
+The script writes the same command into every generated file's header and its closing message, picked from `package.json`'s `packageManager` field or the lockfile.
+
+**The bootstrap skills are in the way of the vendor skill links.** `vinta-ai-workflows install` put the `vinta-*` skills in real directories (`.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`), and this step turns those paths into symlinks to `ai-tools/skills/`. The script handles it: a directory holding **only** the installer's entries (`vinta-*` symlinks, or `vinta-*` copies with the `.installed-by-vinta-ai-workflows` marker) is removed and replaced by the link, and the report names it. This skill is already loaded, so the run continues. A directory holding anything else (a hand-made skill, a vendor's own files) is left alone, the script warns `exists and is not a symlink`, and that vendor's skills never reach `ai-tools/skills/`. When you see that warning, show the user what is in the directory and ask via `AskUserQuestion`: `Move them into ai-tools/skills/ (Recommended)` (then delete the directory and re-run), `Leave this vendor unlinked`. Never delete those entries without that answer.
+
+Expected output: list of symlinks ensured, list of generated per-vendor files, list of agents with their access class. No errors, and no `exists and is not a symlink` warning.
+
+### 6b. Cursor design rule
+
+Only when `project.design_md` in `.vinta-ai-workflows.yaml` is `wired` **and** `cursor` is in `vendors`. Otherwise skip, and never create the file.
+
+Write `.cursor/rules/design.mdc` with the exact body (and any glob changes the user confirmed) from [vinta-bootstrap-ai-tools → Design system doc](../vinta-bootstrap-ai-tools/SKILL.md#f-design-system-doc-designmd). The setup script does not generate it and never deletes it, so a re-run leaves it in place. Never touch `DESIGN.md` itself.
 
 ### 7. Verify each selected vendor
 
@@ -154,13 +165,13 @@ The setup script is **selective by vendor** but **destructive within a vendor**:
 - **Hand-editing a generated vendor file.** The auto-generated header at the top of every output points at the YAML / canonical source. Edit there, re-run the script.
 - **Adding `yaml` to dependencies (not devDependencies).** Setup is dev-time only. Putting `yaml` in production deps inflates bundles.
 - **Forgetting to commit the symlinks.** Most VCS handle symlinks fine, but verify your repo's setup. `git config core.symlinks true` (default on macOS / Linux). Windows: enable Developer Mode or use `core.symlinks = true` and admin shell.
-- **Using `--only` without communicating to the team.** A teammate runs `pnpm setup:ai-tools` on their machine and wipes the vendors you didn't include. Document the selection in AGENTS.md or the script alias.
+- **Using `--only` without communicating to the team.** A teammate runs `setup:ai-tools` on their machine and wipes the vendors you didn't include. Document the selection in AGENTS.md or the script alias.
 
 ## Verification
 
 Final smoke test:
 
-1. `pnpm setup:ai-tools` runs cleanly, no errors.
+1. `<package manager> run setup:ai-tools` (or `node ai-tools/scripts/setup-ai-tools.mjs`) runs cleanly, no errors.
 2. Spot-check one agent file in each selected vendor — content matches the canonical YAML.
 3. Spot-check one skill — the skill description shows up in the vendor's UI (Claude `/help`, Cursor agent panel, Copilot chat slash menu, Codex slash menu).
 4. Edit `AGENTS.md` (add a comment line). Confirm the change appears at each selected vendor's instruction-file path (`CLAUDE.md`, `.github/copilot-instructions.md`).

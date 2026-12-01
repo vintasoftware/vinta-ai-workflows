@@ -41,10 +41,10 @@ When you bump the major:
 
 ## IDE wiring
 
-Add the schema directive to the top of any YAML file you author by hand. Editors with the Red Hat YAML extension (VS Code, Cursor) auto-validate against the URL.
+Add the schema directive to the top of any YAML file you author by hand. Editors with the Red Hat YAML extension (VS Code, Cursor) auto-validate against the URL. Use the unpkg URL of the published package (`https://unpkg.com/vinta-ai-workflows/schemas/<file>`): it resolves whether the CLI ran through `npx`, a git URL or a devDependency, and `./node_modules/...` resolves only in the last case. It serves the latest stable release, which is safe because a `v<N>` schema only gains optional fields; pin `vinta-ai-workflows@<version>` in the URL to validate against an alpha.
 
 ```yaml
-# yaml-language-server: $schema=https://github.com/vintasoftware/vinta-ai-workflows/schemas/vinta-ai-workflows-config.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/vinta-ai-workflows-config.v1.schema.json
 schema_version: 1
 vinta_ai_workflows_version: 0.1.2
 # ...
@@ -54,7 +54,7 @@ For PR-context files (markdown with YAML frontmatter), the directive goes inside
 
 ```markdown
 ---
-# yaml-language-server: $schema=https://github.com/vintasoftware/vinta-ai-workflows/schemas/prs-context-frontmatter.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/prs-context-frontmatter.v1.schema.json
 schema_version: 1
 plan_id: checkout-flow
 # ...
@@ -64,7 +64,7 @@ plan_id: checkout-flow
 ...
 ```
 
-Local-path schemas work too if the project has the `vinta-ai-workflows` clone vendored:
+A local path works too when the project installs `vinta-ai-workflows` as a devDependency:
 
 ```yaml
 # yaml-language-server: $schema=./node_modules/vinta-ai-workflows/schemas/vinta-ai-workflows-config.v1.schema.json

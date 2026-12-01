@@ -74,6 +74,14 @@ A plan run by [vinta-ai-maestro](https://github.com/vintasoftware/vinta-ai-workf
 | `AMEND_LIVE_RUN` | `amend-plan` Step 0.5 | detecting a live run of the plan; editing the run's own workflow copy, committing on the plan branch, applying it with `amend`, handling a refusal |
 | `OPERATOR_RECIPES` | `amend-plan` | `switch-harness`, `node reassign` / `node interrupt`, harness profiles, `run --resume` (which reuses the run's policy), `propagate`, `sync-base` |
 
+## The no-remote seam (`partials/no-remote.md`)
+
+A new or local-only project has no `origin`, so every `push`, `fetch` and `origin/<branch>` in the other partials would fail. Those snippets stay written for the usual case and carry a `# skip without a remote` comment; the one `NO_REMOTE` block says what changes instead: no push or fetch, `origin/<branch>` read as `<branch>`, prs-context files left `pending`. It is a runtime check (`git remote get-url origin`), not a rendered variant, so a project that adds a remote later needs no re-derive.
+
+| Block | Consumed by | What it owns |
+|---|---|---|
+| `NO_REMOTE` | `implement-plan`, `integrate-phase`, `amend-plan` | the remote check and the local-only path for pushes, fetches, remote-tracking refs and PRs |
+
 ## The parallel-lanes seam (`partials/parallel-lanes.md`)
 
 The plan gives every phase a `**Depends on**:` line. The conductor turns those into a DAG and dispatches a phase the moment its dependencies are green and a lane is free. Six blocks:

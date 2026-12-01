@@ -14,12 +14,16 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' 
 
 // The generated scripts with no PROJECT STEPS filled in: the contract plumbing
 // alone, rendered the way the bootstrap renders it.
-function makeProject() {
+function makeProject({ remote = true } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'wt-cmd-'));
   const origin = join(tmp, 'origin.git');
   const main = join(tmp, 'demo');
-  git(tmp, 'init', '--quiet', '--bare', '-b', 'main', origin);
-  git(tmp, 'clone', '--quiet', origin, main);
+  if (remote) {
+    git(tmp, 'init', '--quiet', '--bare', '-b', 'main', origin);
+    git(tmp, 'clone', '--quiet', origin, main);
+  } else {
+    git(tmp, 'init', '--quiet', '-b', 'main', main);
+  }
   git(main, 'config', 'user.email', 'test@example.com');
   git(main, 'config', 'user.name', 'Test');
   writeFileSync(join(main, '.gitignore'), '.claude/\n.vinta-ai-workflows/\n');
@@ -38,7 +42,7 @@ function makeProject() {
   }
   git(main, 'add', '.');
   git(main, 'commit', '--quiet', '-m', 'init');
-  git(main, 'push', '--quiet', 'origin', 'main');
+  if (remote) git(main, 'push', '--quiet', 'origin', 'main');
   return { tmp, main, dir };
 }
 
@@ -185,6 +189,36 @@ test('a filled database region lands in the summary as valid YAML', () => {
       connection_url_var: 'DATABASE_URL',
       reset_cmd: "dropdb --if-exists app_dev_wt_lane_4 && createdb -T 'app_dev' app_dev_wt_lane_4",
     });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('a repo with no remote bases the worktree on the local default branch', () => {
+  const { tmp, main } = makeProject({ remote: false });
+  try {
+    const env = envFor(main, 'lane-5');
+    delete env.VINTA_WORKTREE_BASE_REF;
+    const r = sh(main, 'prepare.sh', env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /from main$/m);
+    assert.equal(git(env.VINTA_WORKTREE_PATH, 'rev-parse', 'HEAD'), git(main, 'rev-parse', 'main'));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('the commented deps example survives --dry-run once uncommented', () => {
+  const { tmp, main, dir } = makeProject();
+  try {
+    const prepare = join(dir, 'prepare.sh');
+    const body = readFileSync(prepare, 'utf8');
+    const example = body.split('\n').find((line) => line.includes('uv sync'));
+    assert.ok(example, 'the deps region keeps a per-worktree install example');
+    writeFileSync(prepare, body.replace('# <<< deps', `${example.replace(/^#\s+/, '')}\n# <<< deps`));
+    const r = sh(main, 'prepare.sh', envFor(main, 'lane-6', { VINTA_WORKTREE_DRY_RUN: '1' }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /\+ sh -c cd "\$1" && uv sync sh .*lane-6/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

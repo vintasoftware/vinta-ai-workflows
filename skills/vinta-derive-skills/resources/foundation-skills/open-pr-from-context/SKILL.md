@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Open PR from context
 
-[implement-plan](../implement-plan/SKILL.md) writes per-phase PR drafts to `.vinta-ai-workflows/prs-context/{feature-name}/{phase-name}.md` ([template](../../prs-context-template.md)) and (when a PR CLI is detected) calls this skill to publish them. When the runtime had no PR CLI at write time, the file sits as `status: pending` until someone runs this skill in an environment with the CLI.
+[implement-plan](../implement-plan/SKILL.md) writes per-phase PR drafts to `.vinta-ai-workflows/prs-context/{feature-name}/{phase-name}.md` ([template](resources/prs-context-template.md)) and (when a PR CLI is detected) calls this skill to publish them. When the runtime had no PR CLI at write time, the file sits as `status: pending` until someone runs this skill in an environment with the CLI.
 
 The mechanical work — parse frontmatter, detect CLI, open PR, post each inline comment, rewrite frontmatter to `published`, append publish log — lives in [`scripts/open-pr.sh`](scripts/open-pr.sh). This SKILL.md just wires the agent to it.
 
@@ -53,7 +53,7 @@ Read the script's stdout + exit code:
 
 ## Inputs the script expects
 
-The bundled [prs-context-template.md](../../prs-context-template.md) documents the file shape. The script verifies:
+The bundled [prs-context-template.md](resources/prs-context-template.md) documents the file shape. The script verifies:
 
 - Frontmatter: `branch`, `base` (required); `status`, `pr_url` (read + written).
 - `# Title` section: single line, non-empty.

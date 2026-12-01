@@ -1,7 +1,7 @@
 <!-- Partial: review-loop — the thermo-nuclear review loop as a plan-execution conductor runs it over one phase. Included by review-phase. amend-plan and systematic-debugging reuse it by INVOKING review-phase (not by including this partial). The conductor running review-phase never edits code: the reviewer is one sub-agent, and the fixes are the phase's own implementer's. -->
 
 <!-- block-begin: LOOP -->
-Run the [thermo-nuclear-review-loop](ai-tools/skills/thermo-nuclear-review-loop/SKILL.md) skill over the phase diff. Read it before the first phase you review: it holds the loop's procedure, the gate for questions only a person can settle, and the Review Standard the reviewer applies.
+Run the [thermo-nuclear-review-loop](../thermo-nuclear-review-loop/SKILL.md) skill over the phase diff. Read it before the first phase you review: it holds the loop's procedure, the gate for questions only a person can settle, and the Review Standard the reviewer applies.
 
 The skill is written for one host session that both fixes the code and talks to the reviewer. A conductor cannot be that host as written: it never edits code, and a sub-agent cannot spawn sub-agents of its own, so the phase's implementer cannot run the loop either. The roles split three ways instead:
 

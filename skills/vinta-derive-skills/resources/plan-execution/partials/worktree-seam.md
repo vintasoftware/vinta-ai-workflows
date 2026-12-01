@@ -36,7 +36,7 @@ The steps below read the same either way:
 2. **Pre-run sanity.** Confirm no existing worktree at the target path (`git worktree list | grep <name>` — refuse if collision). Confirm `git -C <main_checkout> status` of the main checkout (warn if dirty; with the skill, defer to prepare-worktree's **Sanity checks** step for the call).
 3. **Run the provisioner.** The skill gets the plan file + worktree name; the command gets [its contract](#provisioning-with-the-projects-command). Either one yields:
    - `worktree_path` → `WORKROOT`.
-   - `worktree_branch` → `BASE_BRANCH` (based on `origin/{{DEFAULT_BRANCH}}`, so it is already current).
+   - `worktree_branch` → `BASE_BRANCH` (based on `origin/{{DEFAULT_BRANCH}}`, so it is already current; on the local `{{DEFAULT_BRANCH}}` in a repo with [no remote](#no-remote)).
    - `worktree_summary` — `<summary_dir>/<name>.yaml` (read by teardown and lane reset). `null` when the project's command wrote none.
    - `sandbox_tier` → `SANDBOX_TIER`: `enforced` (`sandbox-exec` / `bwrap` was found and the [Filesystem sandbox](../prepare-worktree/SKILL.md#step-55--filesystem-sandbox-os-level-write-guard) wrapper will OS-block main-checkout writes) or `none` (no sandbox tool — prevention degrades to the review-phase stray-write backstop).
 4. **Persist to tracking.** Write `run_options.worktree_provisioner`, `run_options.worktree_path`, `run_options.worktree_branch`, `run_options.worktree_summary`, `run_options.sandbox_tier` into `{{PLAN_DIR}}/TRACKING_{plan-id}/run.md`. All later phases read them — never re-provision mid-plan.
@@ -55,7 +55,7 @@ Failure modes:
 | `VINTA_WORKTREE_NAME` | The worktree name: `plan-{plan-id-kebab}` for a single worktree, or the lane / integration name from the [pool step](#provision-the-lane-worktree-pool). Distinct per worktree, so the command should derive every DB name, compose project name, cache key and port from it. |
 | `VINTA_WORKTREE_PATH` | Absolute path to create the worktree at: `skills.prepare-worktree.worktree_root` (default `.claude/worktrees`) resolved against `<main_checkout>`, then `/<name>`. A root that ends in `-` (the `../<repo>-wt-` sibling convention) takes `<name>` with no slash. |
 | `VINTA_WORKTREE_BRANCH` | The new branch to create: `plan/{plan-id-kebab}/wt` for a single worktree, `plan/{plan-id-kebab}/wt-<name>` for a pool lane or the integration worktree. Phase branches are cut inside the worktree later. |
-| `VINTA_WORKTREE_BASE_REF` | `origin/{{DEFAULT_BRANCH}}`. |
+| `VINTA_WORKTREE_BASE_REF` | `origin/{{DEFAULT_BRANCH}}`, or `{{DEFAULT_BRANCH}}` when `git -C <main_checkout> remote get-url origin` fails (a repo with no remote). |
 | `VINTA_WORKTREE_KIND` | `single`, `lane` or `integration`. |
 | `VINTA_MAIN_CHECKOUT` | Absolute path of `<main_checkout>`. |
 | `VINTA_PLAN_PATH` | Absolute path of the plan file. |

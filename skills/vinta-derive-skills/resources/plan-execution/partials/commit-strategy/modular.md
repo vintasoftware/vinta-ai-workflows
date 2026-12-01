@@ -8,7 +8,7 @@ Branch naming: `plan/{plan-id-kebab}` (one branch for the whole plan — no per-
 ```bash
 git -C <WORKROOT> checkout plan/{plan-id-kebab}     # created from <BASE_BRANCH> on the first phase
 # subagent's atomic unit commits land on this branch
-git -C <WORKROOT> push -u origin plan/{plan-id-kebab}
+git -C <WORKROOT> push -u origin plan/{plan-id-kebab}   # skip without a remote: see No remote
 ```
 
 **Parallel run** — one branch cannot take concurrent writers, so each lane commits its atomic units on a **lane branch** and the conductor merges those into the plan branch at each wave boundary:
@@ -17,7 +17,7 @@ git -C <WORKROOT> push -u origin plan/{plan-id-kebab}
 git -C <WORKROOT> checkout <phase.base_branch>
 git -C <WORKROOT> checkout -b plan/{plan-id-kebab}/lane-{phase.id}
 # subagent's atomic unit commits land on this lane branch
-git -C <WORKROOT> push -u origin plan/{plan-id-kebab}/lane-{phase.id}
+git -C <WORKROOT> push -u origin plan/{plan-id-kebab}/lane-{phase.id}   # skip without a remote: see No remote
 ```
 
 then, once every phase at that wave is green, in the integration worktree:
@@ -25,7 +25,7 @@ then, once every phase at that wave is green, in the integration worktree:
 ```bash
 git -C <integ.workroot> checkout plan/{plan-id-kebab}
 git -C <integ.workroot> merge --no-ff plan/{plan-id-kebab}/lane-{phase.id}   # once per lane, in plan order
-git -C <integ.workroot> push origin plan/{plan-id-kebab}
+git -C <integ.workroot> push origin plan/{plan-id-kebab}   # skip without a remote: see No remote
 ```
 
 `--no-ff` is what preserves the atomic units: the plan branch keeps every individual unit commit, grouped by the merge commit that names its phase. `plan/{plan-id-kebab}` **is** the wave integration branch under this strategy — there is no separate `wave-{N}` branch. Reviewers still read the commit log top-to-bottom as a table of contents; parallel phases appear as adjacent groups rather than one flat sequence.
