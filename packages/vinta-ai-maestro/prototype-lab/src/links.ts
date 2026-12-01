@@ -139,3 +139,33 @@ function embolden(part: string): string {
   const start = part.indexOf(text)
   return `${part.slice(0, start)}**${text}**${part.slice(start + text.length)}`
 }
+
+/** One run of a link's text, with the emphasis its markers asked for. */
+export interface LinkTextPart {
+  readonly kind: 'text' | 'strong' | 'em' | 'code'
+  readonly text: string
+}
+
+const LINK_TEXT_TOKEN = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_)/
+
+/**
+ * The emphasis inside a link's text, as runs.
+ *
+ * prototype-lab's `Markdown` puts a link's text in as written, so
+ * `[**New list**](prototype:?screen=list)` reached the person reading
+ * `**New list**`. Its own inline grammar, applied one level down: bold, italic
+ * and code. Text with no markers is one plain run.
+ */
+export function linkTextParts(text: string): LinkTextPart[] {
+  return text
+    .split(LINK_TEXT_TOKEN)
+    .filter((part) => part !== '')
+    .map((part): LinkTextPart => {
+      if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) return { kind: 'code', text: part.slice(1, -1) }
+      if (part.length > 4 && part.startsWith('**') && part.endsWith('**')) return { kind: 'strong', text: part.slice(2, -2) }
+      if (part.length > 2 && ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_')))) {
+        return { kind: 'em', text: part.slice(1, -1) }
+      }
+      return { kind: 'text', text: part }
+    })
+}

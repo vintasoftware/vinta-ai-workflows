@@ -23,7 +23,7 @@ import { Markdown, type PanelTabProps, type PrototypeLabApi } from 'vinta-protot
 
 import { createClient, type MaestroClient, MaestroRefused } from './client.ts'
 import type { TabConfig } from './config.ts'
-import { followLink, linkFor, missingTarget, parsePrototypeLink, unnestLinks } from './links.ts'
+import { followLink, linkFor, linkTextParts, missingTarget, parsePrototypeLink, unnestLinks } from './links.ts'
 import {
   type ChatEntry,
   MAX_MESSAGE_CHARS,
@@ -232,12 +232,35 @@ function follow(api: PrototypeLabApi, link: ReturnType<typeof linkFor>): void {
     api.showToast(`Not in the prototype: ${missingTarget(api, link) ?? 'unknown target'}`)
 }
 
+/**
+ * Renders the emphasis in a link's text, which `Markdown` leaves as markers.
+ *
+ * Done on the DOM because `Markdown` is prototype-lab's and gives a link's
+ * text as one string. That is also what makes it safe beside React: a host
+ * element with a string child is updated by setting its `textContent`, which
+ * replaces what this put there, and the effect runs again after every render.
+ */
+function emphasize(anchor: HTMLAnchorElement): void {
+  if (anchor.childElementCount > 0) return
+  const parts = linkTextParts(anchor.textContent ?? '')
+  if (parts.every((part) => part.kind === 'text')) return
+  anchor.replaceChildren(
+    ...parts.map((part) => {
+      if (part.kind === 'text') return document.createTextNode(part.text)
+      const element = document.createElement(part.kind)
+      element.textContent = part.text
+      return element
+    }),
+  )
+}
+
 /** An agent's reply: prototype-lab's own markdown, with `prototype:` links that move the viewer. */
 function Reply({ api, text }: { readonly api: PrototypeLabApi; readonly text: string }) {
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     for (const anchor of box.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []) {
+      emphasize(anchor)
       const href = anchor.getAttribute('href') ?? ''
       const link = parsePrototypeLink(href)
       if (link === null) {
