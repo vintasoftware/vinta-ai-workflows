@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Plan Feature
 
-Plans live in `ai-plans/` as `YYYY-MM-DD-FEATURE_NAME_IMPLEMENTATION_PLAN.md` (uppercase + underscores). `..._SPEC.md` sibling exists → **read first**. Plan translates spec into phased delivery, doesn't re-derive requirements. No spec? Point at [create-spec](../create-spec/SKILL.md) first; plan without spec = plausible-sounding but unverified. Spec/plan pair share `YYYY-MM-DD-FEATURE_NAME` prefix.
+Plans live in `ai-plans/` as `YYYY-MM-DD-FEATURE_NAME_PLAN.md` (uppercase + underscores). `..._SPEC.md` sibling exists → **read first**. Plan translates spec into phased delivery, doesn't re-derive requirements. No spec? Point at [create-spec](../create-spec/SKILL.md) first; plan without spec = plausible-sounding but unverified. Spec/plan pair share `YYYY-MM-DD-FEATURE_NAME` prefix.
 
 Every plan ships **two** files: the markdown above, and its executable sibling `ai-plans/{TODAY}-<feature-kebab>.workflow.json` — same date prefix, the same phase graph in the form an orchestrator runs. See "Emit the executable workflow". Written every time; never gated on a question.
 
@@ -644,7 +644,7 @@ First key in the file is `"$schema"`, pointing at `https://github.com/vintasoftw
 | `$schema` | The URL above, literally. |
 | `schema_version` | `1`. |
 | `id` | `{TODAY}-<feature-kebab>` — the filename's stem, exactly. Digits and hyphens only, no underscores and no uppercase: it is both the filename the daemon resolves and the slug in every branch name (`plan/2026-03-04-bookmark-folders/wave-2`), and the daemon refuses a workflow whose `id` and filename disagree. |
-| `plan_ref` | Repo-relative path of the markdown plan, e.g. `ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md`. |
+| `plan_ref` | Repo-relative path of the markdown plan, e.g. `ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md`. |
 | `plan_context_refs` | The two plan sections that bound **every** phase, as anchors into the plan you just wrote: `<plan_ref>#1-goals` (which carries Non-goals with it) and `<plan_ref>#2-guiding-decisions`, in that order. Same file-and-anchor form as `prompt_ref`. See "Plan-level context". |
 | `base_branch` | What `**Depends on**: nothing — starts from the base branch` means concretely: the repo's default branch, unless **Guiding Decisions** names a long-lived feature branch. |
 | `project` | The databases a lane must **fork** to be a working checkout, the command that migrates the template they are forked from, and `env_files` — the gitignored files every lane needs its own copy of (`.env`, the local settings module). Omit the databases when lanes can share the main checkout's; never omit `env_files` the project needs — see "The `project` block". This is the one part of the document you *ask* about and *read off the project* rather than transcribe from the plan. Prefer declaring it once in `.vinta-ai-workflows.yaml` under `maestro.project` (see "What the project already says"). |
@@ -700,7 +700,7 @@ Rules the mapping depends on:
 
 Read `.vinta-ai-workflows.yaml` before writing the document. Its `commands` and its `maestro:` section are laid **under** this file when maestro loads it: every value the project already supplies reaches this plan without being written here, and a value written here overrides it for this plan alone. So the document says what is particular to this plan and nothing else. A copy of a project value is not harmless — it freezes the value into the plan, and a later change to the project's file never reaches it.
 
-- **Gates by type.** A gate typed `test`, `lint`, `typecheck` or `e2e` takes its command from the project — `maestro.gates.<type>`, else `commands.test_unit` / `lint` / `build` / `e2e`. Each type the project has a command for is available under the type's own name, so a node can list `"gates": ["typecheck", "test"]` with no `gates` table at all. Write an entry only to change something for this plan: `{ "type": "test", "timeout_s": 3600 }` keeps the project's command and extends its timeout; `{ "cmd": "…" }` (no type) replaces it outright.
+- **Gates by type.** A gate typed `test`, `lint`, `typecheck` or `e2e` takes its command from the project — `maestro.gates.<type>`, else `commands.test_unit` / `lint` / `typecheck` (falling back to `build`) / `e2e`. Each type the project has a command for is available under the type's own name, so a node can list `"gates": ["typecheck", "test"]` with no `gates` table at all. Write an entry only to change something for this plan: `{ "type": "test", "timeout_s": 3600 }` keeps the project's command and extends its timeout; `{ "cmd": "…" }` (no type) replaces it outright.
 - **`scoped_cmd`** is the same check narrowed to what a phase changed, with `{changed_files}` / `{touches}` in it. The project normally supplies it (`commands.test_unit_scoped`, `maestro.gates.<type>.scoped_cmd`). A phase's gates run it until its review approves; the full command runs after that, on the phase branch, and on every merged tree — each wave and each multi-dependency base. Set one here only for a plan whose phases need a different narrowing.
 - **Pools, chores and the `project` block** merge per id: an entry here replaces the project's entry of the same id whole. Declare `resources.lane` (it is this plan's — one desk per implementer), and a pool, chore or database only when the project has none or this plan needs a different one.
 - **Codegen steps** merge per id like chores: `maestro.codegen.<id>` reaches every plan, and an entry here replaces the project's whole. **`append_only`** is a list: omit it to take `maestro.append_only`. Both are project facts — when the project file does not have them yet, write them here and tell the human they belong under `maestro:` in `.vinta-ai-workflows.yaml`.
@@ -733,8 +733,8 @@ Each step must be **deterministic**: the same inputs give byte-identical outputs
 
 ```json
 "plan_context_refs": [
-  "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#1-goals",
-  "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#2-guiding-decisions"
+  "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#1-goals",
+  "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#2-guiding-decisions"
 ]
 ```
 
@@ -896,10 +896,10 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
   "$schema": "https://github.com/vintasoftware/vinta-ai-workflows/schemas/workflow.v1.schema.json",
   "schema_version": 1,
   "id": "2026-03-04-bookmark-folders",
-  "plan_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md",
+  "plan_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md",
   "plan_context_refs": [
-    "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#1-goals",
-    "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#2-guiding-decisions"
+    "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#1-goals",
+    "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#2-guiding-decisions"
   ],
   "base_branch": "main",
   "project": {
@@ -990,7 +990,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
       "id": "p1",
       "name": "BookmarkFolder model + migration",
       "depends_on": [],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#phase-1",
+      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-1",
       "touches": [
         "apps/bookmarks/models.py",
         "apps/bookmarks/migrations/",
@@ -1012,7 +1012,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the `BookmarkFolder` model and its migration"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#phase-2",
+      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-2",
       "touches": [
         "apps/bookmarks/api/views.py",
         "apps/bookmarks/api/urls.py",
@@ -1034,7 +1034,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the `BookmarkFolder.parent` self-FK the tree is walked over"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#phase-3",
+      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-3",
       "touches": [
         "apps/bookmarks/api/serializers.py",
         "tests/bookmarks/test_serializers.py"
@@ -1059,7 +1059,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the `FolderTreeSerializer` payload shape"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#phase-4",
+      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-4",
       "touches": [
         "apps/bookmarks/api/views.py",
         "apps/bookmarks/use_cases/list_folder_tree.py",
@@ -1090,7 +1090,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the flag branch in the nested listing action"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md#phase-5",
+      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-5",
       "touches": [
         "apps/core/feature_flags.py",
         "apps/bookmarks/api/views.py",
@@ -1262,7 +1262,7 @@ When in doubt, model the plan after a recent example in `ai-plans/` — look for
 ## Checklist
 
 - [ ] Step 0 questions answered (or explicitly waived); decisions echoed back.
-- [ ] Filename: `ai-plans/{TODAY}-{FEATURE_NAME}_IMPLEMENTATION_PLAN.md`.
+- [ ] Filename: `ai-plans/{TODAY}-{FEATURE_NAME}_PLAN.md`.
 - [ ] **Goals + Non-goals** section present.
 - [ ] **Guiding Decisions** table — each row has *why*.
 - [ ] Phases MR-sized (≤4000 LoC) + independently mergeable, and no phase of a few hundred lines that could fold into a neighbour without crossing a repo, a wave or a concern.

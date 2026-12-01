@@ -22,10 +22,12 @@ This orchestrator runs six sub-skills in order. Each is its own SKILL.md so it c
 1. [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md) — walk the repo, build a structured inventory: languages, frameworks, build tools, test frameworks, deploy targets, monorepo shape, env model, multi-tenancy patterns, CI providers. Outputs an in-memory inventory the rest of the flow consumes.
 2. [vinta-write-agents-md](../vinta-write-agents-md/SKILL.md) — synthesize the root `AGENTS.md` from the inventory + a focused interview for what the analysis can't see.
 3. [vinta-derive-subagents](../vinta-derive-subagents/SKILL.md) — author `ai-tools/agents/*.yaml`. Always emits the foundation trio (`implementer`, `reviewer`, `fixer`); adds stack-specific specialists when the user supplies a template for a matched stack.
-4. [vinta-derive-skills](../vinta-derive-skills/SKILL.md) — author `ai-tools/skills/*/SKILL.md`. Always copies the project-agnostic foundation set (`plan-feature`, `create-spec`, `create-qa-use-cases`) verbatim from its bundled resources. Generates `implement-plan` from a parameterized template using project specifics. Asks the user whether the optional `add-e2e-test` and `add-env-var` skills are needed. Asks for stack-specific templates per matched stack.
+4. [vinta-derive-skills](../vinta-derive-skills/SKILL.md) — author `ai-tools/skills/*/SKILL.md`, and create the plan directory (`ai-plans/.gitkeep`) when it is missing. Always copies the project-agnostic foundation set (`plan-feature`, `create-spec`, `create-qa-use-cases`) verbatim from its bundled resources. Generates `implement-plan` from a parameterized template using project specifics. Asks the user whether the optional `add-e2e-test` and `add-env-var` skills are needed. Asks for stack-specific templates per matched stack.
    - *Optional, after step 4:* [Generate the worktree command](#optional-step--generate-the-worktree-command) — only when the `prepare-worktree` answer was `generate a provisioning script`. Writes `prepare.sh` / `teardown.sh` into the project from bundled templates.
-5. [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) — copy the canonical `setup-ai-tools.mjs` into `ai-tools/scripts/`, wire the package script alias, run setup, verify all vendor paths resolve. Then install the skills of any enabled integration (D.2) through that tool's own CLI.
-6. [vinta-migrate-plans-specs](../vinta-migrate-plans-specs/SKILL.md) — find any pre-existing implementation plans / feature specs scattered across the repo (`docs/`, `specs/`, `plans/`, root markdown, etc.) and propose moving them to the canonical layout `ai-plans/YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md`. Read-only by default; every rename is gated on per-file user approval. Skipped automatically when the analysis finds no candidates.
+5. [vinta-migrate-plans-specs](../vinta-migrate-plans-specs/SKILL.md) — find any pre-existing implementation plans / feature specs scattered across the repo (`docs/`, `specs/`, `plans/`, root markdown, etc.) and propose moving them to the canonical layout `ai-plans/YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md`. Read-only by default; every rename is gated on per-file user approval. Skipped automatically when the analysis finds no candidates.
+6. [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) — copy the canonical `setup-ai-tools.mjs` into `ai-tools/scripts/`, wire the package script alias, run setup, verify all vendor paths resolve. Then install the skills of any enabled integration (D.2) through that tool's own CLI.
+
+**The install step runs last, and nothing after it loads a `vinta-*` skill.** `npx vinta-ai-workflows install` put the bootstrap skills in real vendor directories (`.claude/skills/vinta-*`, …), and the install step replaces those directories with symlinks to `ai-tools/skills/`. From then on, no `vinta-*` skill can be loaded in this session or any other. So load [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) only after every other sub-skill finished. The [Verification](#verification) below is part of this skill, already loaded, so it still runs. To run a `vinta-*` skill later, install the bootstrap skills again with `npx vinta-ai-workflows install`.
 
 Each sub-skill returns a short status report. Don't run the next sub-skill until the previous finished cleanly. If a sub-skill fails or surfaces ambiguity, resolve it with the user before continuing — as an `AskUserQuestion` with concrete options (e.g. `Retry <sub-skill> (Recommended)`, `Skip it, continue`, `Stop`), never as a prose question at the end of the status report.
 
@@ -66,7 +68,7 @@ These bleed across sub-skills, so capture once now:
 
 1. **Source of truth for code style** — Biome, Prettier, ruff, black, gofmt, etc. (`AskUserQuestion` with the common options + `Other (I'll list)`).
 2. **Test framework(s)** — Vitest, Jest, pytest, Go test, etc. Multi-select.
-3. **Code host** — GitHub, GitLab, Bitbucket, other. Drives the `implement-plan` template's PR-creation block.
+3. **Code host** — GitHub, GitLab, Bitbucket, self-hosted, other. Read it from the `origin` remote; a repo with no remote yet is `other`. Drives the `implement-plan` template's PR-creation block.
 4. **PR creation policy** — agents open PRs, or only push branches and humans open PRs?
 5. **Co-author trailer policy** — repo allows AI co-author trailers in commits, or strictly human-only?
 6. **Deploy targets** — Vercel, AWS, Kubernetes, Heroku, custom, none.
@@ -99,8 +101,9 @@ These bleed across sub-skills, so capture once now:
 11. **`vinta-ai-maestro` defaults (optional).** Every plan `plan-feature` writes ships a `.workflow.json` that [vinta-ai-maestro](https://github.com/vintasoftware/vinta-ai-workflows/tree/main/packages/vinta-ai-maestro) executes, and most of what is in it repeats from plan to plan: which gates every phase runs, the pool the test suite contends for, the review and comment-hygiene chores. A `maestro:` section here holds those once, and each plan states only what is different. `AskUserQuestion` (header `Maestro`): `Set project defaults (Recommended)`, `Skip — plans carry everything themselves`. Recommend skipping only when the team does not run maestro.
 
    On `Set project defaults`, capture:
-   - **Gates every phase runs.** Multi-select `AskUserQuestion` over the types the commands above give a command for: `typecheck` (from `commands.build`), `lint`, `test` (from `commands.test_unit`), and `e2e` only when `add-e2e-test` is enabled. → `maestro.defaults.gates`.
-   - **A different command for maestro.** `AskUserQuestion` per selected type: `Same as commands.* (Recommended)`, `Different for maestro (I'll give it)`. Teams pick a different one when lanes need a flag the inner loop does not, e.g. `pytest --reuse-db -n auto`. → `maestro.gates.<type>.cmd`. `implement-plan` keeps running `commands.*`.
+   - **Gates every phase runs.** Multi-select `AskUserQuestion` over the types the commands above give a command for: `typecheck` (from `commands.typecheck`, else `commands.build`), `lint`, `test` (from `commands.test_unit`), and `e2e` only when `add-e2e-test` is enabled. → `maestro.defaults.gates`.
+   - **The type-check command.** Only when `typecheck` is selected. Maestro's `typecheck` gate, and the `project.commands.typecheck` line it hands to agents, run `commands.typecheck` when it is set and `commands.build` otherwise, so a project whose build is not its type check needs `commands.typecheck`. `AskUserQuestion` (header `Type check`): the type-check command [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md) found (`npm run typecheck`, `tsc --noEmit`, `mypy .`) marked ` (Recommended)` when it differs from `commands.build`, then `The build is the type check (<commands.build>)`. The first lands in `commands.typecheck`; the second emits nothing. Ask this before the next question, so its `Same as commands.*` option names the right line.
+   - **A different command for maestro.** `AskUserQuestion` per selected type: `Same as commands.* (Recommended)` (naming the line, e.g. `commands.typecheck`), `Different for maestro (I'll give it)`. Teams pick a different one when lanes need a flag the inner loop does not, e.g. `pytest --reuse-db -n auto`. → `maestro.gates.<type>.cmd`. `implement-plan` keeps running `commands.*`.
    - **Scoped gates.** Only when `test` (or `lint`) is selected: should a phase's gate run narrowed to the files the phase changed until its review approves, with the full command run after the review and on every merged tree? `AskUserQuestion`: `Yes — scoped until review, full after (Recommended)`, `No — full command every time`. On `Yes`, propose a template with `{changed_files}` for the detected runner (`vitest related {changed_files} --run`, `jest --findRelatedTests {changed_files}`, `pytest --testmon {changed_files}`, `ruff check {changed_files}`) and confirm it. It lands in `commands.test_unit_scoped` / `commands.lint_scoped`, where `implement-plan` reads it too. `No` sets `maestro.defaults.gate_scope: full`.
    - **Cold lanes.** Only when the scoped template narrows by a cache, as `pytest --testmon` does with `.testmondata`. A lane has no cache until a run builds one, and a testmon run without one runs **every** test, serially: one observed run spent 30–40 minutes per phase gate that way. Say so, and that `--testmon` together with `-n` (xdist) trades correctness for speed — testmon cannot see which tests a worker ran, so the project's scoped line normally runs without `-n`. `AskUserQuestion` (header `Cold lanes`): `Run the full suite in parallel until a lane has a cache (Recommended)`, `Keep the scoped command — it handles a missing cache itself`. On the first, emit `maestro.gates.test.scope_cache` (the cache path, relative to the repo, e.g. `apps/api/.testmondata`), `maestro.gates.test.cold_cmd` (the parallel full suite, e.g. `make test`), and `maestro.project.lane_seed` with the same paths, so a lane is handed a copy from its dependency's lane. When the scoped line is a task-runner target (`make test_changed`), also propose the fallback in the target itself, so `implement-plan` and a person get it too:
 
@@ -149,7 +152,7 @@ Eight skills are part of the foundation set but aren't always needed. Ask explic
    - The `implement-plan` worktree default and the parallel-execution follow-ups below apply as they do for the skill.
 
    **Follow-up only when `prepare-worktree` = Yes — enable the skill — worktree defaults.** Three short questions land under `skills.prepare-worktree.*`:
-   - **Worktree root.** `AskUserQuestion`: `.claude/worktrees` (claude-code convention; the runtime's `EnterWorktree` puts them there), `../<repo-name>-wt-` (sibling dirs of the main checkout — survives across runtimes; relative-path tooling that walks up still works). Auto-pick the first when claude-code is the only selected vendor; ask when multiple vendors are in the **Scope** group's vendor coverage answer.
+   - **Worktree root.** `AskUserQuestion`: `.claude/worktrees` (claude-code convention; the runtime's `EnterWorktree` puts them there), `../<repo-name>-wt-` (sibling dirs of the main checkout — survives across runtimes; relative-path tooling that walks up still works). Auto-pick the first when claude-code is the only selected vendor; ask when multiple vendors are in the **Scope** group's vendor coverage answer. A root inside the repo must be gitignored, whichever provisioner uses it: an unignored `.claude/worktrees/` shows as untracked in the main checkout's `git status`, and `implement-plan`'s clean-main post-check then fails every lane. [Step 0.5](#step-05--write-vinta-ai-workflowsyaml-single-source-of-truth) adds the ignore line.
    - **Default deps strategy.** Every worktree gets its own dependency dirs and never symlinks main's. `AskUserQuestion`: `copy` (copy-on-write clone of main's `node_modules` / `vendor/` — fast and close to free on disk on APFS / btrfs / XFS; right for npm / pnpm / cargo / go / bundler), `reinstall` (run the package manager fresh in the worktree — slower, but always correct). Recommend `copy`, except `reinstall` for poetry / uv / venv / yarn PnP projects, whose trees store absolute paths into the main checkout. The skill reinstalls virtualenvs and yarn PnP regardless of this default.
    - **Default test-DB strategy.** `AskUserQuestion`: `fork-on-schema-change` (default — only forks when the plan body shows migrations), `always-fork` (defensive — every worktree gets its own test DB regardless), `share` (only safe for solo work; flaky cross-worktree test runs are the cost).
 
@@ -283,7 +286,7 @@ last_synced_at: <ISO 8601 now>
 project:
   name: <from inventory>
   default_branch: <from inventory>
-  code_host: <github | gitlab | bitbucket | self-hosted>
+  code_host: <github | gitlab | bitbucket | self-hosted | other>  # from the `origin` remote's host; `other` when the repo has no remote yet (or the host is none of the four). The plan-execution skills check for a remote at run time, so `other` needs no other change.
   stack_summary: <inventory.frameworks one-liner>
   ai_plans_dir: <ai-plans | apps/<service>/ai-plans | ...>
   pr_template_paths: <inventory.existing_ai_artifacts.pr_templates[].path>  # empty array if none found
@@ -291,8 +294,9 @@ project:
 
 commands:
   lint: <Project conventions → Source of truth for code style>
-  format: <derived>
+  format: <derived; omit when the project has no formatter apart from lint>
   build: <derived>
+  typecheck: <C.11 "The type-check command" → only when it differs from build; omit otherwise>
   test_unit: <Project conventions → Test framework(s)>
   test_unit_scoped: <C.11 scoped-gates template with {changed_files} when confirmed; else derived from monorepo shape>
   lint_scoped: <C.11 scoped lint template; omit unless confirmed>
@@ -463,6 +467,8 @@ skills:
 
 Validate the file against the schema before writing — if any required field is unresolved, route back to the relevant interview question. Don't write a partial config.
 
+**Then gitignore an in-repo worktree root.** When `skills.prepare-worktree.worktree_root` is set and is inside the repo (it does not start with `../` or `/`), check it with `git check-ignore -q <root>/`. When that fails, append the root as an anchored directory pattern (`/.claude/worktrees/`) to `.gitignore`, under a `# git worktrees (skills.prepare-worktree.worktree_root)` comment. Do it now, not later: the [Generate the worktree command](#optional-step--generate-the-worktree-command) smoke test makes a worktree there before the install step runs. The setup script that [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) installs repeats this check on every run, so a root changed later is covered too.
+
 Existing-project case: `.vinta-ai-workflows.yaml` already present → that's a re-bootstrap. Show the existing config, ask via `AskUserQuestion`: `Keep existing config and refresh sub-skills only`, `Re-interview and overwrite`, `Stop`. The `Refresh sub-skills only` path is the common case for older projects whose config was written by an earlier `vinta-bootstrap-ai-tools`.
 
 ## Optional step — Generate the worktree command
@@ -572,7 +578,8 @@ DESIGN.md                                 ← preserved at repo root if pre-exis
                                               and `cursor` ∈ vendors (Cursor Project Rules, Option A
                                               from https://designmd.app/blog/design-md-with-cursor/)
 
-ai-plans/                                 ← created by migrate-plans-specs (step 6)
+ai-plans/                                 ← created by derive-skills (step 4); filled by migrate-plans-specs (step 5)
+├── .gitkeep                             ← only when derive-skills created the directory
 ├── YYYY-MM-DD-FEATURE_NAME_SPEC.md      ← migrated from docs/, specs/, root, etc.
 └── YYYY-MM-DD-FEATURE_NAME_PLAN.md      ← future docs land here too (foundation
                                             skills `create-spec` + `plan-feature`

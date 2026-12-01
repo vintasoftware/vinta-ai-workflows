@@ -56,7 +56,7 @@ import { WorkflowSchema } from '../src/types.ts'
 const FIXTURES = join(import.meta.dirname, 'fixtures')
 const ID = '2026-03-04-bookmark-folders'
 const WORKFLOW_FILE = `ai-plans/${ID}.workflow.json`
-const PLAN_FILE = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'
+const PLAN_FILE = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md'
 const SCHEMA_PATH = join(import.meta.dirname, '..', '..', '..', 'schemas', 'plan-review.v1.schema.json')
 
 const HUMAN = { kind: 'human' } as const
@@ -69,7 +69,7 @@ function repo(): string {
   const dir = mkdtempSync(join(tmpdir(), 'vinta-ai-maestro-review-'))
   mkdirSync(join(dir, 'ai-plans'), { recursive: true })
   cpSync(join(FIXTURES, 'plan-feature-example.workflow.json'), join(dir, WORKFLOW_FILE))
-  cpSync(join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'), join(dir, PLAN_FILE))
+  cpSync(join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_PLAN.md'), join(dir, PLAN_FILE))
   return dir
 }
 

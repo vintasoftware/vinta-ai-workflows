@@ -1353,7 +1353,7 @@ const hasCommands = (materials: Continuation): boolean => commandBlock(materials
  * made it, while they still remember why. It used to live only in the
  * transcript, and the pull request went out carrying the plan anchor and
  * nothing else: seven PRs from one run each said
- * `ai-plans/…_IMPLEMENTATION_PLAN.md#phase-7` and no more.
+ * `ai-plans/…_PLAN.md#phase-7` and no more.
  *
  * So it is asked for as a file, at the path the rest of this toolchain already
  * uses (`open-pr-from-context`), and `open_pr` reads it. Absent, the

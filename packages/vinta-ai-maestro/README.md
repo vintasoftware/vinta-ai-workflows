@@ -65,6 +65,8 @@ npx vinta-ai-maestro ui
 
 `@alpha` while the only published versions are pre-releases. Plain `npx vinta-ai-maestro` resolves the `latest` dist-tag, which is correct once a stable exists.
 
+**An unreleased build, installed from a tarball.** To try a build that is not published, `npm pack` it and add the tarball as a devDependency (`"vinta-ai-maestro": "file:.vendor/vinta-ai-maestro-<version>.tgz"`). npm 11 then asks you to allow the package's `postinstall` (it makes node-pty's `spawn-helper` executable; without it PTY takeover fails with `posix_spawnp failed`), and records the approval in `allowScripts` under the tarball's **absolute path**. A worktree lane has a different absolute path, so `npm ci` in a lane skips the `postinstall` without an error. A lane that reinstalls its dependencies must run `node node_modules/vinta-ai-maestro/scripts/fix-node-pty.mjs` itself afterwards. A lane that copies the main checkout's `node_modules` already has the fix. A registry install keys `allowScripts` by name and version, so this applies to `file:` tarballs only.
+
 ### Running it from a checkout
 
 For development, run the CLI **by its path** rather than through `node`:
@@ -978,7 +980,7 @@ A repository with two phases that depend on nothing, so both belong to wave 1 an
   "$schema": "https://github.com/vintasoftware/vinta-ai-workflows/schemas/workflow.v1.schema.json",
   "schema_version": 1,
   "id": "widget-tags",
-  "plan_ref": "ai-plans/2026-09-10-WIDGET_TAGS_IMPLEMENTATION_PLAN.md",
+  "plan_ref": "ai-plans/2026-09-10-WIDGET_TAGS_PLAN.md",
   "base_branch": "main",
   "defaults": { "harness": "claude-code", "model": "claude-sonnet-5", "pipeline": "standard-phase" },
   "resources": {
@@ -991,10 +993,10 @@ A repository with two phases that depend on nothing, so both belong to wave 1 an
   },
   "nodes": [
     { "id": "p1", "name": "Tag model", "depends_on": [],
-      "prompt_ref": "ai-plans/2026-09-10-WIDGET_TAGS_IMPLEMENTATION_PLAN.md#phase-1",
+      "prompt_ref": "ai-plans/2026-09-10-WIDGET_TAGS_PLAN.md#phase-1",
       "touches": ["src/tag.js"], "gates": ["types", "unit"] },
     { "id": "p2", "name": "Tag list endpoint", "depends_on": [],
-      "prompt_ref": "ai-plans/2026-09-10-WIDGET_TAGS_IMPLEMENTATION_PLAN.md#phase-2",
+      "prompt_ref": "ai-plans/2026-09-10-WIDGET_TAGS_PLAN.md#phase-2",
       "touches": ["src/list.js"], "gates": ["types", "unit"] }
   ]
 }

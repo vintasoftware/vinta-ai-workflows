@@ -54,7 +54,7 @@ const workflow = (
   const result = parseWorkflow({
     schema_version: 1,
     id: 'bookmark-folders',
-    plan_ref: 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md',
+    plan_ref: 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md',
     base_branch: 'main',
     defaults: { harness: 'claude-code', model: 'opus', pipeline: 'standard-phase' },
     resources: { lane: { capacity: 4, kind: 'worktree' } },
@@ -1026,7 +1026,7 @@ describe('a run with nothing to report', () => {
       node_count: 4,
       wave_count: 3,
     })
-    expect(report.plan_ref).toBe('ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md')
+    expect(report.plan_ref).toBe('ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md')
     // The only things it has to say are what it could not see.
     expect(report.gaps.map((gap) => gap.kind).sort()).toEqual([
       'blocking_cause_unrecorded',
@@ -1083,7 +1083,7 @@ describe('the artifact', () => {
       schema_version: 1,
       run_id: 'bookmark-folders-lz4k9',
       workflow_id: 'bookmark-folders',
-      plan_ref: 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md',
+      plan_ref: 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md',
       run: {
         status: 'done',
         started_at_ms: T0,

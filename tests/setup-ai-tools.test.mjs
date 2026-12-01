@@ -150,3 +150,31 @@ test('the re-run command follows the project package manager', () => {
     }
   }
 });
+
+test('an in-repo worktree root is gitignored once, and a sibling root is left alone', () => {
+  const cases = [
+    ['.claude/worktrees', '', ['/.claude/worktrees/']],
+    ['./wt/', '', ['/wt/']],
+    ['wt-', '', ['/wt-*/']],
+    ['.claude/worktrees', '.claude/\n', []],
+    ['../repo-wt-', '', []],
+  ];
+  for (const [root, ignored, expected] of cases) {
+    const fixtureRoot = makeFixture();
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: fixtureRoot });
+      writeFileSync(join(fixtureRoot, '.gitignore'), ignored);
+      writeFileSync(
+        join(fixtureRoot, '.vinta-ai-workflows.yaml'),
+        `schema_version: 1\nskills:\n  prepare-worktree:\n    worktree_root: ${JSON.stringify(root)}\n`
+      );
+      runSetup(fixtureRoot, 'claude');
+      runSetup(fixtureRoot, 'claude');
+      const lines = readFileSync(join(fixtureRoot, '.gitignore'), 'utf8').split('\n');
+      const added = lines.filter((l) => l.startsWith('/') && l.endsWith('/'));
+      assert.deepEqual(added, expected, `root ${root}`);
+    } finally {
+      rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  }
+});

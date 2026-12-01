@@ -7,6 +7,25 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`commands.typecheck` in `.vinta-ai-workflows.yaml`.** The type-check
+  command, for projects where it differs from `commands.build`.
+  `vinta-ai-maestro` runs it for `typecheck` gates and hands it to agents as
+  `project.commands.typecheck`, and falls back to `commands.build` when it
+  is unset, so existing configs behave as before. The bootstrap asks for it
+  when `typecheck` is one of the gates every phase runs.
+
+### Changed
+
+- **Plans are named `YYYY-MM-DD-FEATURE_NAME_PLAN.md` everywhere.**
+  `plan-feature`, `create-spec`, `handoff` and `implement-plan` said
+  `_IMPLEMENTATION_PLAN.md`, while `amend-plan`, `vinta-migrate-plans-specs`
+  and the README said `_PLAN.md`. All of them now say `_PLAN.md`.
+  `implement-plan` still finds an older `_IMPLEMENTATION_PLAN.md` plan,
+  because its `*_PLAN.md` glob matches both. Existing plans need no rename;
+  `vinta-migrate-plans-specs` offers one.
+
 ### Fixed
 
 - **`vinta-ai-workflows install` in a bootstrapped project keeps the
@@ -104,6 +123,50 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that serves no JSON. They now use
   `https://unpkg.com/vinta-ai-workflows/schemas/<file>`, which serves the
   published package. Existing projects can swap the URL in place.
+- **An in-repo worktree root is gitignored.** Bootstrap picks
+  `.claude/worktrees` for Claude-only projects, but nothing ignored it, so
+  the main checkout showed `?? .claude/worktrees/` and `implement-plan`'s
+  clean-main check failed every lane. Bootstrap now adds the ignore line
+  right after writing `.vinta-ai-workflows.yaml`. `setup-ai-tools.mjs` adds
+  `/<worktree_root>/` on every run when `skills.prepare-worktree.worktree_root`
+  is inside the repo and nothing ignores it yet, and the `prepare-worktree`
+  skill checks it too. Existing projects: re-run `setup:ai-tools` after
+  updating the script. `prepare-worktree` also read the root from a wrong key
+  (`run_options.prepare-worktree`); it now reads `skills.prepare-worktree`.
+- **The plan directory exists on a fresh project.** `implement-plan` and
+  `amend-plan` link to `ai-plans/`, which nothing created when there were no
+  plans to migrate. `vinta-derive-skills` now creates it with a `.gitkeep`.
+- **The bootstrap skills stay loadable until the bootstrap ends.** The
+  install step replaces `.claude/skills` (and the other vendor skill dirs)
+  with a symlink, which removes the `vinta-*` skills, and
+  `vinta-migrate-plans-specs` ran after it. The bootstrap now runs
+  `vinta-migrate-plans-specs` as step 5 and the install step last.
+- **`implement-plan` / `amend-plan` render cleanly in more projects.**
+  `{{PR_POLICY_BLOCK}}` was used both as a sentence and as a backticked
+  label and had no defined value. It is now only the Working-assumptions
+  sentence, with a value per PR policy, and the other places name
+  `policies.pr_creation`. `{{FORMAT_CMD}}` is replaced by `{{FORMAT_NOTE}}`,
+  which says so when the project has no formatter. The final report's
+  `pr-screenshots/` line is gone for projects without e2e tests
+  (`{{E2E_FINAL_REPORT_SCREENSHOTS}}`).
+- **Links into an unshipped skill's sections render as a bold section
+  name.** `vinta-derive-skills` defined only how a link to an unshipped
+  skill renders, not a link to one of its sections (`prepare-worktree`'s
+  **Filesystem sandbox**). It now renders as the bold section name, with
+  the skill already named next to it.
+- **Projects with no git remote have a documented `code_host`.** The
+  bootstrap's config template listed four hosts and not `other`, which is
+  what a repo without a remote gets.
+- **Maestro's `typecheck` gate can run something other than the build.**
+  It always ran `commands.build`, so a project whose type check is a
+  separate command had to set both `maestro.gates.typecheck.cmd` and
+  `maestro.project.commands.typecheck`. See `commands.typecheck` under
+  **Added**.
+- **Documented: worktree lanes skip a `file:` tarball's `postinstall`.**
+  npm 11 records `allowScripts` for a `file:` dependency by its absolute
+  path, so `npm ci` in a lane skips `vinta-ai-maestro`'s `postinstall`
+  (node-pty's `spawn-helper` stays non-executable). The maestro README and
+  the worktree-command guide say to run the fix script after a reinstall.
 
 ## [0.10.0] — 2026-11-26
 

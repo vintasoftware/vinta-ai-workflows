@@ -238,8 +238,8 @@ export const CommandGateSchema = z.strictObject({
       'What kind of check this is. A typed gate takes any field it does not set — `cmd`, ' +
         '`scoped_cmd`, `requires`, `timeout_s` — from the project: `maestro.gates.<type>` in ' +
         '`.vinta-ai-workflows.yaml`, then the matching `commands.*` line there (`test` → ' +
-        '`test_unit`, `lint` → `lint`, `typecheck` → `build`, `e2e` → `e2e`). A field set here ' +
-        'wins over both.',
+        '`test_unit`, `lint` → `lint`, `typecheck` → `typecheck`, else `build`, `e2e` → `e2e`). ' +
+        'A field set here wins over both.',
     ),
   cmd: z
     .string()

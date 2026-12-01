@@ -74,14 +74,21 @@
       "additionalProperties": true,
       "properties": {
         "lint": { "type": "string" },
-        "format": { "type": "string" },
+        "format": {
+          "description": "Formatter command. Omit when the project has no formatter separate from `lint`; the rendered plan-execution skills then say so instead of naming a command.",
+          "type": "string"
+        },
         "lint_scoped": {
           "description": "Lint narrowed to what a phase changed, as a template with `{changed_files}` or `{touches}` (e.g. `pnpm eslint {changed_files}`). `vinta-ai-maestro` inherits it as the `scoped_cmd` of `lint`-typed gates; see `test_unit_scoped` for how the placeholders are filled.",
           "type": "string",
           "minLength": 1
         },
         "build": {
-          "description": "Type-check / build gate. Often the same as the test command on Python projects.",
+          "description": "Build gate. Often the same as the test command on Python projects. Also the type check `vinta-ai-maestro` runs when `typecheck` is unset.",
+          "type": "string"
+        },
+        "typecheck": {
+          "description": "Type-check command, when the project has one apart from `build` (e.g. `npm run typecheck`, `mypy .`, `tsc --noEmit`). `vinta-ai-maestro` runs it for `typecheck`-typed gates and hands it to agents as `project.commands.typecheck`, falling back to `build` when this is unset. Omit when the build is the type check.",
           "type": "string"
         },
         "test_unit": { "type": "string" },

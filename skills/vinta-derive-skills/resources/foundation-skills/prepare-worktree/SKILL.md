@@ -56,7 +56,7 @@ Use `AskUserQuestion` for every finite-choice question. Open prose only when the
 
 2. **Worktree name** (used as the dir name + as the suffix appended to DB names / docker project names). Default = kebab(plan's feature name) when plan-driven; else ask via `AskUserQuestion`, offering kebab(current branch name) and kebab(the task the user described) as candidates (free text covers any other name).
 
-3. **Worktree root**. Default = `.claude/worktrees/<name>/` when the runtime (claude-code, codex) writes worktrees there; else `../<repo-name>-wt-<name>/` (a sibling dir of the main checkout, so relative-path tooling that walks up keeps working). Read `.vinta-ai-workflows.yaml` → `run_options.prepare-worktree.worktree_root` for a project override.
+3. **Worktree root**. Default = `.claude/worktrees/<name>/` when the runtime (claude-code, codex) writes worktrees there; else `../<repo-name>-wt-<name>/` (a sibling dir of the main checkout, so relative-path tooling that walks up keeps working). Read `.vinta-ai-workflows.yaml` → `skills.prepare-worktree.worktree_root` for a project override. A root inside the repo must be gitignored, or the main checkout's `git status` lists the worktree as untracked: when `git check-ignore -q <root>/` fails, append the root as an anchored directory pattern (`/.claude/worktrees/`) to `.gitignore` and say so in the report.
 
 ### 0.2 — Plan inspection (when plan-driven)
 

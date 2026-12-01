@@ -134,6 +134,26 @@ describe('resolving a plan over its project', () => {
     expect(workflow.project?.commands).toEqual({ test: 'pytest -q', typecheck: 'mypy .', lint: 'ruff check' })
   })
 
+  it('takes the type check from `commands.typecheck` before `commands.build`', () => {
+    const config: ProjectConfig = {
+      commands: { test_unit: 'npm test', build: 'npm run build', typecheck: 'npm run typecheck' },
+      maestro: { project: { migrate_cmd: 'true' } },
+    }
+    const workflow = resolved(
+      plan({ nodes: [{ id: 'p1', name: 'One', prompt_ref: 'plan.md#phase-1', gates: ['typecheck'] }] }),
+      config,
+    )
+    expect(commandOf(workflow.gates['typecheck'])).toBe('npm run typecheck')
+    expect(workflow.project?.commands).toMatchObject({ typecheck: 'npm run typecheck' })
+  })
+
+  it('names both type-check lines when a typecheck gate gets no command', () => {
+    const result = resolveWorkflow(plan({ gates: { tc: { type: 'typecheck' } } }), { commands: { test_unit: 'x' } })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.issues[0]?.message).toContain('`commands.typecheck` or `commands.build`')
+  })
+
   it('says what to set when a typed gate gets no command from anywhere', () => {
     const result = resolveWorkflow(plan({ gates: { e2e: { type: 'e2e' } } }), { commands: { test_unit: 'x' } })
     expect(result.ok).toBe(false)

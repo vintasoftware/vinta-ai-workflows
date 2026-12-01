@@ -30,7 +30,7 @@ const write = (root: string, planId: string, nodeId: string, body: string): void
 const FACTS = {
   nodeId: 'p2',
   name: 'Aggregate root fields',
-  promptRef: 'ai-plans/2026-09-11-X_IMPLEMENTATION_PLAN.md#phase-2',
+  promptRef: 'ai-plans/2026-09-11-X_PLAN.md#phase-2',
   branch: 'plan/x/phase-p2',
   base: 'plan/x/integ-p2',
   dependsOn: ['p0', 'p1'],

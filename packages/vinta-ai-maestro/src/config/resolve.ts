@@ -44,21 +44,32 @@ import { PROJECT_CONFIG_FILE, type ProjectConfig } from './project-config.ts'
 type Json = Record<string, unknown>
 
 /**
- * Which `commands.*` line a gate type inherits. `typecheck` reads `build`
- * because that is what the config calls the repo-wide type/build gate.
+ * Which `commands.*` lines a gate type inherits, first one set wins.
+ * `typecheck` falls back to `build`: projects configured before
+ * `commands.typecheck` existed named their type gate there, and on many
+ * projects the build is the type check.
  */
-const COMMAND_SOURCES: Readonly<Record<GateType, { readonly cmd: string; readonly scoped?: string }>> = {
-  test: { cmd: 'test_unit', scoped: 'test_unit_scoped' },
-  lint: { cmd: 'lint', scoped: 'lint_scoped' },
-  typecheck: { cmd: 'build' },
-  e2e: { cmd: 'e2e' },
+const COMMAND_SOURCES: Readonly<Record<GateType, { readonly cmd: readonly string[]; readonly scoped?: string }>> = {
+  test: { cmd: ['test_unit'], scoped: 'test_unit_scoped' },
+  lint: { cmd: ['lint'], scoped: 'lint_scoped' },
+  typecheck: { cmd: ['typecheck', 'build'] },
+  e2e: { cmd: ['e2e'] },
 }
 
 /** `commands.*` keys copied into `project.commands`, which agents are handed verbatim. */
-const PROJECT_COMMAND_SOURCES: Readonly<Record<string, string>> = {
-  lint: 'lint',
-  typecheck: 'build',
-  test: 'test_unit',
+const PROJECT_COMMAND_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  lint: ['lint'],
+  typecheck: ['typecheck', 'build'],
+  test: ['test_unit'],
+}
+
+/** The first of `keys` that `commands` sets to a string. */
+function firstCommand(commands: Json, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = commands[key]
+    if (typeof value === 'string') return value
+  }
+  return undefined
 }
 
 /**
@@ -142,7 +153,8 @@ function gateTypeDefaults(commands: Json, configured: unknown): Map<GateType, Js
   for (const type of GATE_TYPES) {
     const source = COMMAND_SOURCES[type]
     const inherited: Json = {}
-    if (typeof commands[source.cmd] === 'string') inherited.cmd = commands[source.cmd]
+    const cmd = firstCommand(commands, source.cmd)
+    if (cmd !== undefined) inherited.cmd = cmd
     // A scoped line with no placeholder is the skill-era shape — `pnpm
     // test:patient`, one package picked by the agent reading it. Run by the
     // daemon, which cannot read it, it would gate every phase on that one
@@ -212,7 +224,7 @@ function commandlessGates(authored: unknown, resolved: unknown): ValidationIssue
         source === undefined || !(id in declared)
           ? `gate "${id}" has no \`cmd\``
           : `gate "${id}" is typed "${type}" but nothing gives it a command — set \`cmd\` here, ` +
-            `\`maestro.gates.${type}.cmd\` or \`commands.${source.cmd}\` in ${PROJECT_CONFIG_FILE}`,
+            `\`maestro.gates.${type}.cmd\` or ${source.cmd.map((key) => `\`commands.${key}\``).join(' or ')} in ${PROJECT_CONFIG_FILE}`,
     })
   }
   return issues
@@ -351,8 +363,9 @@ function resolveProject(configured: unknown, authored: unknown, commands: Json):
   const project: Json = { ...lower, ...upper }
 
   const inherited: Json = {}
-  for (const [key, source] of Object.entries(PROJECT_COMMAND_SOURCES)) {
-    if (typeof commands[source] === 'string') inherited[key] = commands[source]
+  for (const [key, sources] of Object.entries(PROJECT_COMMAND_SOURCES)) {
+    const cmd = firstCommand(commands, sources)
+    if (cmd !== undefined) inherited[key] = cmd
   }
   const projectCommands = mergeFields(inherited, mergeFields(lower.commands, upper.commands))
   if (projectCommands !== undefined && Object.keys(projectCommands).length > 0) {

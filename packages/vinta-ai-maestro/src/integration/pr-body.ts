@@ -3,7 +3,7 @@
  *
  * The PR used to be opened with `title: node.name` and `body: node.prompt_ref`
  * — one line, the plan anchor, nothing else. Seven PRs from one fourteen-hour
- * run each read `ai-plans/2026-…_IMPLEMENTATION_PLAN.md#phase-7` and no more,
+ * run each read `ai-plans/2026-…_PLAN.md#phase-7` and no more,
  * which is not a description of a change so much as a note that a change
  * happened somewhere.
  *
