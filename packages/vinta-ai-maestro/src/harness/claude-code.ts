@@ -548,10 +548,14 @@ class ClaudeCodeSession implements AgentSession {
   /** The context size the last main-thread model call reported (`usage.context`). */
   #context: number | undefined
 
-  constructor(readonly id: string, child: ChildProcess, queue: EventQueue, idleMs: number) {
+  /** Hold the session open for background work (`ClaudeCodeAdapterOptions.backgroundWork`). */
+  readonly #holdsBackground: boolean
+
+  constructor(readonly id: string, child: ChildProcess, queue: EventQueue, idleMs: number, holdsBackground = true) {
     this.#child = child
     this.#queue = queue
     this.#idleMs = idleMs
+    this.#holdsBackground = holdsBackground
   }
 
   get pid(): number | undefined {
@@ -724,11 +728,10 @@ class ClaudeCodeSession implements AgentSession {
       const reported = this.#errored && event.result === 'ok' ? 'error' : event.result
       // A turn that went wrong ends the session whatever is still running: the
       // work it left behind belongs to a turn nobody is going to read as done.
-      if (
-        !this.#stopping &&
-        reported === 'ok' &&
-        (this.#background.size > 0 || this.#unread.size > 0 || !this.#answered)
-      ) {
+      // A session that does not hold for background work still waits out a
+      // `--resume` replay, which is not a turn at all.
+      const waits = this.#holdsBackground && (this.#background.size > 0 || this.#unread.size > 0)
+      if (!this.#stopping && reported === 'ok' && (waits || !this.#answered)) {
         this.#held = reported
         this.#armIdle()
         return
@@ -775,7 +778,7 @@ class ClaudeCodeSession implements AgentSession {
     this.#disarmIdle()
     // Held only for a wake turn the CLI owes: that turn starts at once, so a
     // long silence here means it is not coming.
-    const idleMs = this.#background.size > 0 ? this.#idleMs : Math.min(this.#idleMs, WAKE_GRACE_MS)
+    const idleMs = this.#holdsBackground && this.#background.size > 0 ? this.#idleMs : Math.min(this.#idleMs, WAKE_GRACE_MS)
     this.#idle = setTimeout(() => {
       if (!this.#ended) this.#finish(this.#held ?? 'ok')
     }, idleMs)
@@ -1115,6 +1118,18 @@ export interface ClaudeCodeAdapterOptions {
    * before it ends anyway (`ClaudeCodeSession`). Thirty minutes by default.
    */
   readonly backgroundIdleMs?: number
+  /**
+   * Whether a turn that ends with background work running holds the session
+   * open for it (`capabilities.backgroundWork`). True by default.
+   *
+   * False for a hosted authoring session (§21.1): its turn is over at its
+   * status block, and a person is waiting on the page for it. Held open, a
+   * `find /` the CLI moved to the background when the turn ended kept the
+   * process alive, and maestro read nothing for as long as the scan ran. So
+   * the first answered `result` ends the session and the process tree with
+   * it, whatever is still running.
+   */
+  readonly backgroundWork?: boolean
   readonly preflightTimeoutMs?: number
 }
 
@@ -1123,13 +1138,14 @@ const INSTALL_HINT =
 
 export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly id = 'claude-code'
-  readonly capabilities = CAPABILITIES
+  readonly capabilities: HarnessCapabilities
   readonly bin: string
 
   #forced: SpawnRefusalKind | null = null
 
   constructor(private readonly options: ClaudeCodeAdapterOptions = {}) {
     this.bin = options.bin ?? process.env['VINTA_AI_MAESTRO_CLAUDE_BIN'] ?? 'claude'
+    this.capabilities = { ...CAPABILITIES, backgroundWork: options.backgroundWork ?? true }
   }
 
   /**
@@ -1320,6 +1336,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
                 child,
                 queue,
                 this.options.backgroundIdleMs ?? BACKGROUND_IDLE_MS,
+                this.capabilities.backgroundWork,
               )
               queue.push(event)
               // The operator's words in the record of the run they steered
