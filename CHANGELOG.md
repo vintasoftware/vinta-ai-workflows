@@ -89,6 +89,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **HTML explainers on maestro's interview page follow its theme toggle.**
+  Inside the sandboxed frame, dark mode followed the OS, so a person who
+  picked dark on a light OS saw a light explainer, and the frame painted
+  a white background behind every explainer. The page now passes its
+  theme as `#theme=light|dark` in the frame's URL, rebuilds the frame
+  when the theme changes, and paints no background of its own. The
+  `interview-ui` explainer kit reads the fragment and falls back to the
+  OS when it is absent.
 - **`vinta-derive-skills` gives every `{{PR_*}}` and `{{COAUTHOR_*}}`
   placeholder its text.** Placeholders such as `PR_REMINDER_LINE`,
   `PR_LINK_NOTE`, `FINAL_REPORT_PR_NOTE`, `PR_CHECKLIST_NOTE`,

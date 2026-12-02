@@ -363,6 +363,30 @@ test('a refused submission is explained, and a draft survives a remount', async 
   expect(second.container.querySelector('h1')?.textContent).toContain('do today')
 })
 
+test("an HTML explainer is told the page's theme, and follows the toggle", async () => {
+  const html = round()
+  const d4 = html.groups[1]?.decisions[0]
+  if (d4 === undefined) throw new Error('the fixture round has no D4')
+  d4.explainer = { path: 'docs/D4.html' }
+  const client = double(html)
+  const { container } = await open(client)
+  click(container, '[data-decision-link="D4"]')
+  const frame = (): HTMLIFrameElement | null => container.querySelector('iframe[data-doc="docs/D4.html"]')
+  await waitFor(() => expect(frame()).not.toBe(null))
+  expect(frame()?.getAttribute('src')).toBe('http://stub/api/interview/docs/docs/D4.html#theme=light')
+  expect(frame()?.getAttribute('sandbox')).toBe('allow-scripts allow-popups')
+  // No painted background behind the document: a white slab in dark mode otherwise.
+  expect(frame()?.className).not.toContain('bg-white')
+
+  // system → light → dark. A fragment change alone would not reload the frame, so it is a new one.
+  const before = frame()
+  click(container, '[data-theme-preference]')
+  click(container, '[data-theme-preference]')
+  await waitFor(() => expect(frame()?.getAttribute('data-theme')).toBe('dark'))
+  expect(frame()?.getAttribute('src')).toBe('http://stub/api/interview/docs/docs/D4.html#theme=dark')
+  expect(frame()).not.toBe(before)
+})
+
 test('before the first round, the page waits', async () => {
   const client = double(null)
   const { container } = render(<InterviewApp client={client} pollMs={POLL_MS} />)
