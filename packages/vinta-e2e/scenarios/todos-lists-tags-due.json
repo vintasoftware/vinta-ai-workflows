@@ -60,7 +60,7 @@
     { "do": "caption", "text": "Sort by due date: the overdue todo comes first" },
     { "do": "click", "target": { "text": "Sort by due date", "exact": true } },
     { "do": "caption", "text": "Filter by a tag" },
-    { "do": "click", "target": { "role": "button", "name": "Filter by billing", "exact": true } },
+    { "do": "click", "target": { "label": "Filter by billing", "exact": true } },
     { "do": "expect", "target": { "text": "Review the contract", "exact": true }, "state": "hidden" },
     { "do": "caption", "text": "Mark one done" },
     { "do": "check", "target": { "role": "checkbox", "name": "Done: Send the invoice", "exact": true } },
