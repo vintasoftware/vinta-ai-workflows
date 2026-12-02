@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type { Mark } from './recorder.ts'
-import { recordedSegments, segmentPaths } from './recorder.ts'
+import { recordedSegments, salvageSegments, segmentPaths } from './recorder.ts'
 import { type Log, run } from './shell.ts'
 
 export type CutKind = 'card' | 'idle' | 'active'
@@ -122,6 +122,9 @@ export async function editVideo(
   discarded: readonly { segment: number; from: number }[] = [],
 ): Promise<number> {
   const logFile = log.file('edit.log')
+  for (const index of await salvageSegments(videoDir, logFile)) {
+    log.info(`segment ${index} was cut off by a crash; its footage is kept up to where it stopped`)
+  }
   const work = mkdtempSync(join(tmpdir(), 'vinta-e2e-edit-'))
   try {
     const parts: string[] = []

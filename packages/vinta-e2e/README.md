@@ -42,6 +42,8 @@ pnpm --filter vinta-e2e e2e resume ~/.vinta-e2e/todos-lists-tags-due-20261201-14
 
 `e2e edit <workdir> [--idle-speed <n>]` re-cuts the video from the recorded segments.
 
+A run the machine died under resumes the same way. If it died during the run stage, first pick the maestro run back up from the project with `vinta-ai-maestro run --resume <run-id>`. The browser footage recorded before the crash is kept: the edit remuxes the unfinished recording into its own segment and cuts it in ahead of what the resume records.
+
 ## What a run leaves
 
 In the work directory:

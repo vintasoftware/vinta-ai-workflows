@@ -15,14 +15,17 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   renameSync,
+  rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
 
 import { type Target, textMatcher } from './scenario.ts'
-import { sleep } from './shell.ts'
+import { run, sleep } from './shell.ts'
 
 const SIZE = { width: 1440, height: 900 }
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/
@@ -54,6 +57,63 @@ export function recordedSegments(videoDir: string): number[] {
     .sort((a, b) => a - b)
 }
 
+/**
+ * The number for a new segment: past every segment a session started, finished
+ * or not. A session the machine died under has a `.raw-<n>` directory and a
+ * marks file but no `segment-<n>.webm`. Reusing its number truncated its marks.
+ */
+export function nextSegment(videoDir: string): number {
+  if (!existsSync(videoDir)) return 1
+  const used = readdirSync(videoDir).map((name) =>
+    /^(?:segment-(\d+)\.(?:webm|marks\.jsonl)|\.raw-(\d+))$/.exec(name)?.slice(1).find(Boolean),
+  )
+  return Math.max(0, ...used.filter((index) => index !== undefined).map(Number)) + 1
+}
+
+/**
+ * Turns what a crashed session left behind into a segment the edit can cut.
+ * Playwright writes the raw video as it records, so the footage survives a
+ * crash, unfinished: remuxing it gives it a length again. Its marks end where
+ * the footage does, so a wait it died in is cut as idle. Returns the segments
+ * it saved.
+ */
+export async function salvageSegments(videoDir: string, logFile: string): Promise<number[]> {
+  if (!existsSync(videoDir)) return []
+  const saved: number[] = []
+  for (const name of readdirSync(videoDir)) {
+    const index = /^\.raw-(\d+)$/.exec(name)?.[1]
+    if (index === undefined) continue
+    const { video, marks } = segmentPaths(videoDir, Number(index))
+    if (existsSync(video)) continue
+    const rawDir = join(videoDir, name)
+    const raw = readdirSync(rawDir)
+      .filter((file) => file.endsWith('.webm'))
+      .map((file) => join(rawDir, file))
+      .sort((a, b) => statSync(b).size - statSync(a).size)[0]
+    if (raw === undefined) continue
+    await run('ffmpeg', ['-v', 'error', '-y', '-i', raw, '-c', 'copy', video], {
+      cwd: videoDir,
+      logFile,
+    })
+    const probe = await run(
+      'ffprobe',
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', video],
+      { cwd: videoDir, logFile },
+    )
+    const length = Number(probe.stdout.trim())
+    const kept = existsSync(marks) ? readFileSync(marks, 'utf8').trim() : ''
+    const lines =
+      kept === '' ? [JSON.stringify({ at: 0, kind: 'start', label: '' })] : kept.split('\n')
+    if (!lines.some((line) => (JSON.parse(line) as Mark).kind === 'end')) {
+      lines.push(JSON.stringify({ at: length, kind: 'end', label: 'salvaged after a crash' }))
+    }
+    writeFileSync(marks, `${lines.join('\n')}\n`)
+    rmSync(raw)
+    saved.push(Number(index))
+  }
+  return saved.sort((a, b) => a - b)
+}
+
 export class Recorder {
   readonly page: Page
   readonly #browser: Browser
@@ -83,7 +143,7 @@ export class Recorder {
   }
 
   static async open(videoDir: string, { headed }: { headed: boolean }): Promise<Recorder> {
-    const index = (recordedSegments(videoDir).at(-1) ?? 0) + 1
+    const index = nextSegment(videoDir)
     const { video, marks } = segmentPaths(videoDir, index)
     const rawDir = join(videoDir, `.raw-${index}`)
     mkdirSync(rawDir, { recursive: true })
