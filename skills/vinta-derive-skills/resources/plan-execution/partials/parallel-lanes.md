@@ -130,7 +130,12 @@ A merged tree is code nobody has run. Each lane's gate ran on its own branch, an
 
 Green → commit the merge (when it is not committed yet), push, and record the result in `waves/wave-{N}.md`. Red with failures that read as a stale schema (missing or extra columns or tables no model in the tree defines) → recreate the test database and run the gate once more before spending a fixer round. Red otherwise → the fixer loop below, with the failing output.
 
-**Before the plan PR, run every gate on the final wave branch** — the lint and e2e gates included, not only build and tests — so the PR opens on a tree that has passed everything a phase had to pass.
+**Before the plan PR, run every gate a phase runs on the final wave branch**, one at a time, so the PR opens on a tree that has passed everything a phase had to pass:
+
+- Lint: `{{LINT_CMD}}`, over every file the plan changed.
+- Build: `{{BUILD_CMD}}`.
+- Tests: the full `{{TEST_CMD}}`.
+{{E2E_FINAL_GATE_LINE}}
 
 **A phase does not wait for its wave — it waits for its dependencies.** Wave branches are built behind the scheduler, not in front of it: a wave-3 phase whose two dependencies are both green starts immediately, even while other wave-2 phases are still running. The wave branch is bookkeeping and integration; the `depends_on` set is the gate.
 

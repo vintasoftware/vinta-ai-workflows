@@ -314,7 +314,10 @@ policies:
   commit_strategy: <Project conventions → Commit strategy>  # stacked-branches | modular-commits | ask
   ai_coauthor: <Project conventions → Co-author trailer policy>
   commit_style: <conventional | imperative | other>
-  stage_pattern: <derived>
+  # The pathspecs that follow `git add`, space-separated, without `git add` itself:
+  # the templates render `git add <stage_pattern>`. Real git pathspecs, e.g.
+  # `app/ tests/ ai-plans/ package.json package-lock.json` — never `-A` or `.`.
+  stage_pattern: <derived from the source and test directories plus manifests and lockfiles>
   anti_git_add_all_reason: <derived>
   # Only emit `dependency_licenses` when enforcement != Off (the `off` value is
   # supported by the schema but the agent never needs the rest of the block

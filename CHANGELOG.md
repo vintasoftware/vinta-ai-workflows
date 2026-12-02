@@ -261,6 +261,47 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   path, so `npm ci` in a lane skips `vinta-ai-maestro`'s `postinstall`
   (node-pty's `spawn-helper` stays non-executable). The maestro README and
   the worktree-command guide say to run the fix script after a reinstall.
+- **The AGENTS.md link check no longer breaks zsh.** The link-check
+  snippet in `vinta-write-agents-md` and `vinta-sync-ai-tools` assigned a
+  variable named `path`. zsh ties `path` to `PATH`, so running the snippet
+  in zsh emptied the command search path (`command not found: ls`). The
+  variable is now `link_path`.
+- **The review-canvas step names the skill once.** The rendered
+  `integrate-phase` read "the `pr-review-canvas` skill
+  ([pr-review-canvas](…))". When derive time rewrote that link to the
+  skill name, the name appeared twice. The line now reads "the
+  [pr-review-canvas](…) skill", which stays clean either way.
+- **The plan-PR gate lists only the project's gates.** `implement-plan`
+  told every project to run "the lint and e2e gates" on the final wave
+  branch before the plan PR, including projects with no linter and no
+  e2e. The step is now a list built from the project's commands: lint
+  (removed for a project without a linter), build, the full test suite,
+  and an e2e line from the new `{{E2E_FINAL_GATE_LINE}}` placeholder that
+  disappears for a project without e2e.
+- **`policies.stage_pattern` says what it holds.** The bootstrap template
+  wrote `stage_pattern: <derived>` and the schema called it a "`git add`
+  pattern", which reads as the whole command. It is the pathspec list that
+  follows `git add`, and the plan-execution skills render
+  `git add <stage_pattern>`. The bootstrap template, the schema description
+  and `vinta-derive-skills` now say so. The derive-skills example used
+  `apps/...`, which `git add` rejects; it now uses real pathspecs
+  (`apps/ lib/ ai-plans/`). Check an existing config's value is a list of
+  real pathspecs.
+- **Worktree script regions have one-line markers.** In the generated
+  `prepare.sh` and `teardown.sh`, a region's description ran on from its
+  `# >>> <region>` line onto further comment lines, so it was unclear which
+  lines a fill replaces. A fill script that replaced the region body
+  swallowed the description. Each region now sits between one-line
+  `# >>> <region>` and `# <<< <region>` markers, with its description in the
+  comment above. The worktree-command guide says to replace every line
+  between the markers and keep the markers. Scripts generated before this
+  change still work as they are.
+- **Documented: `.agents/skills` is linked for every vendor selection.**
+  `setup-ai-tools.mjs` creates `.agents/skills` even for
+  `vendors: [claude]`. This is intended: it is the vendor-neutral skills
+  path, and `pr-review doctor` checks the `pr-review-canvas` skill through
+  it. `vinta-install-ai-tools-setup` now says so, and its commit list no
+  longer files `.agents/skills/` under "whichever vendors selected".
 
 ## [0.10.0] — 2026-11-26
 

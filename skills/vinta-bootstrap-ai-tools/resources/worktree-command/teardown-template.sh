@@ -35,18 +35,23 @@ fi
 
 # ---------------------------------------------------------------------------
 # 2. PROJECT STEPS, in reverse order of prepare.sh. Each must tolerate state
-#    that is already gone.
+#    that is already gone. Regions are marked as in prepare.sh: every line
+#    strictly between the one-line `# >>> <region>` and `# <<< <region>`
+#    markers, with the region's description in the comment above.
 # ---------------------------------------------------------------------------
 
-# >>> other: undo what prepare.sh's "other" region created outside the worktree.
+# other: undo what prepare.sh's "other" region created outside the worktree.
+# >>> other
 # <<< other
 
-# >>> test_db: drop the forked test database.
+# test_db: drop the forked test database.
+# >>> test_db
 #   db="$(forked_db_name app_test)"; require_forked_name "$db"
 #   run dropdb --if-exists "$db"
 # <<< test_db
 
-# >>> dev_db: drop the forked dev database.
+# dev_db: drop the forked dev database.
+# >>> dev_db
 #   db="$(forked_db_name app_dev)"; require_forked_name "$db"
 #   run dropdb --if-exists "$db"
 # <<< dev_db

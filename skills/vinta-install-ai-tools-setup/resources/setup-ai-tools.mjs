@@ -398,6 +398,10 @@ if (worktreeRoot && gitIgnores(worktreeRoot.probe) !== true) {
 // SKILL.md always sits at <top-level-dir>/skills/<name>/SKILL.md — three levels
 // below the root through every path. That is why SKILL.md files link the doc as
 // `../../../AGENTS.md`. Keep new skills dirs at <top-level-dir>/skills.
+//
+// .agents/skills is linked whatever --only says: it is the vendor-neutral
+// path, and integration tools read the skills they install back through it
+// (`pr-review doctor` checks pr-review-canvas there).
 ensureSymlink('../ai-tools/skills', '.agents/skills');
 
 // Vendor-specific symlinks — gated on SELECTED.
