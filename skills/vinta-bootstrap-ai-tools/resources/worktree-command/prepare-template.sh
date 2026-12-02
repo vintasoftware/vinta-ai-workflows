@@ -92,24 +92,30 @@ created_worktree=1
 
 # ---------------------------------------------------------------------------
 # 3. PROJECT STEPS. Each region is filled in for this project at generation
-#    time. Write only inside "$WT_PATH", to databases named by
-#    `forked_db_name`, or under the summary dir. Use `run` for every command so
-#    --dry-run stays honest.
+#    time. A region is every line strictly between its `# >>> <region>` and
+#    `# <<< <region>` marker lines; each marker is one line on its own. The
+#    comment above a begin marker describes the region and is not part of it.
+#    Write only inside "$WT_PATH", to databases named by `forked_db_name`, or
+#    under the summary dir. Use `run` for every command so --dry-run stays
+#    honest.
 # ---------------------------------------------------------------------------
 
-# >>> deps: every dependency dir is the worktree's own; never a symlink to main.
+# deps: every dependency dir is the worktree's own; never a symlink to main.
+# >>> deps
 #   clone_dir node_modules            # copy-on-write; also each workspace member's
 #   run sh -c 'cd "$1" && uv sync' sh "$WT_PATH"    # virtualenvs always reinstall
 #   DEPS_PATHS="node_modules"
 # <<< deps
 
-# >>> env: copy env files (compose isolation below appends to .env, so it must
-#   be a copy), then point their connection strings at this worktree's state.
+# env: copy env files (compose isolation below appends to .env, so it must be
+# a copy), then point their connection strings at this worktree's state.
+# >>> env
 #   copy_file .env
 #   ENV_FILES=".env"
 # <<< env
 
-# >>> dev_db: fork the local dev database (or leave DEV_DB_ENGINE empty).
+# dev_db: fork the local dev database (or leave DEV_DB_ENGINE empty).
+# >>> dev_db
 #   require_local_url "$main_database_url"
 #   DEV_DB_FORKED="$(forked_db_name app_dev)"
 #   run createdb -T app_dev "$DEV_DB_FORKED"
@@ -118,21 +124,24 @@ created_worktree=1
 #   DEV_DB_RESET="dropdb --if-exists $DEV_DB_FORKED && createdb -T app_dev $DEV_DB_FORKED"
 # <<< dev_db
 
-# >>> test_db: give the test runner its own database name.
+# test_db: give the test runner its own database name.
+# >>> test_db
 #   TEST_DB_FORKED="$(forked_db_name app_test)"
 #   set_env .env TEST_DATABASE_URL "postgres://localhost:5432/$TEST_DB_FORKED"
 #   TEST_DB_ENGINE=postgres TEST_DB_URL_VAR=TEST_DATABASE_URL
 #   TEST_DB_RESET="dropdb --if-exists $TEST_DB_FORKED"
 # <<< test_db
 
-# >>> compose: set USES_COMPOSE=1 when the project runs services through
-#   docker compose. Step 4 then isolates the stack generically.
+# compose: set USES_COMPOSE=1 when the project runs services through docker
+# compose. Step 4 then isolates the stack generically.
+# >>> compose
 #   USES_COMPOSE=1
 #   SHARED_VOLUMES=""
 # <<< compose
 
-# >>> other: Redis index / key prefix, S3 prefix, queue and index suffixes,
-#   cron off, migrations against the forked DB.
+# other: Redis index / key prefix, S3 prefix, queue and index suffixes, cron
+# off, migrations against the forked DB.
+# >>> other
 #   S3_PREFIX="wt-$NAME/"; set_env .env S3_PREFIX "$S3_PREFIX"
 #   run sh -c 'cd "$1" && python manage.py migrate' sh "$WT_PATH"
 # <<< other

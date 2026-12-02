@@ -208,6 +208,46 @@ test('a repo with no remote bases the worktree on the local default branch', () 
   }
 });
 
+test('each PROJECT STEPS region sits between one-line markers, so a fill replaces only its examples', () => {
+  const region = /^# >>> ([a-z_]+)\n([\s\S]*?)^# <<< \1\n/gm;
+  for (const name of ['prepare', 'teardown']) {
+    const body = readFileSync(join(TEMPLATES, `${name}-template.sh`), 'utf8');
+    const lines = body.split('\n');
+    for (const line of lines.filter((l) => l.startsWith('# >>>') || l.startsWith('# <<<'))) {
+      assert.match(line, /^# (>>>|<<<) [a-z_]+$/, `${name}: a marker carries more than the region name: ${line}`);
+    }
+    const regions = [...body.matchAll(region)];
+    assert.equal(regions.length, lines.filter((l) => l.startsWith('# >>>')).length, `${name}: a begin marker has no end marker`);
+    for (const [, id, inner] of regions) {
+      for (const line of inner.split('\n').filter(Boolean)) {
+        assert.match(line, /^# {3}\S/, `${name}/${id}: a region line is not an indented example: ${line}`);
+      }
+      let i = lines.indexOf(`# >>> ${id}`) - 1;
+      while (i > 0 && /^# \S/.test(lines[i]) && !lines[i].startsWith(`# ${id}: `)) i -= 1;
+      assert.ok(lines[i].startsWith(`# ${id}: `), `${name}/${id}: the description comment does not end right above the begin marker`);
+    }
+  }
+
+  const { tmp, main, dir } = makeProject();
+  try {
+    for (const name of ['prepare', 'teardown']) {
+      const file = join(dir, `${name}.sh`);
+      const body = readFileSync(file, 'utf8');
+      const filled = body.replace(region, (_, id) => `# >>> ${id}\nlog "filled ${id}"\n# <<< ${id}\n`);
+      const outside = (text) => text.replace(region, '');
+      assert.equal(outside(filled), outside(body), `${name}: filling the regions changed a line outside them`);
+      writeFileSync(file, filled);
+    }
+    const r = sh(main, 'prepare.sh', envFor(main, 'lane-7', { VINTA_WORKTREE_DRY_RUN: '1' }));
+    assert.equal(r.status, 0, r.stderr);
+    for (const id of ['deps', 'env', 'dev_db', 'test_db', 'compose', 'other']) {
+      assert.match(r.stderr, new RegExp(`filled ${id}$`, 'm'));
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('the commented deps example survives --dry-run once uncommented', () => {
   const { tmp, main, dir } = makeProject();
   try {

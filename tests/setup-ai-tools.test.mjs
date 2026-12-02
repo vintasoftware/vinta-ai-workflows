@@ -105,6 +105,23 @@ test('a skills dir holding only installer links is replaced by the ai-tools/skil
   }
 });
 
+test('--only claude links .agents/skills and no other vendor path', () => {
+  const fixtureRoot = makeFixture();
+  try {
+    runSetup(fixtureRoot, 'claude');
+
+    for (const link of ['.agents/skills', '.claude/skills']) {
+      assert.equal(readlinkSync(join(fixtureRoot, link)), '../ai-tools/skills', link);
+    }
+    assert.equal(readlinkSync(join(fixtureRoot, 'CLAUDE.md')), 'AGENTS.md');
+    for (const absent of ['.cursor', '.github', '.codex']) {
+      assert.ok(!existsSync(join(fixtureRoot, absent)), `${absent} must not exist for a claude-only project`);
+    }
+  } finally {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
 test('a skills dir with anything else in it is left alone', () => {
   const fixtureRoot = makeFixture();
   try {
