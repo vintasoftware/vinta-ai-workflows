@@ -488,6 +488,22 @@ interface RunPayloads {
     readonly seeded: readonly { readonly path: string; readonly from: string }[]
   }
   /**
+   * A worktree's dependencies were reinstalled because the tree checked out in
+   * it has other dependency inputs (lockfiles) than it last installed for:
+   * `changed` names them (the first twenty, paths only), `steps` what ran.
+   * Filed against the node whose turn it was; a conflict verify's has none.
+   */
+  dependencies_refreshed: {
+    /** `integration`, or the lane's name. */
+    readonly where: string
+    readonly changed: readonly string[]
+    /** Command labels (`npm ci`, `pnpm install --frozen-lockfile (apps/web)`, `setup_cmd`), never `setup_cmd`'s text. */
+    readonly steps: readonly string[]
+    readonly status: 'ok' | 'failed'
+    readonly exit_code: number | null
+    readonly duration_ms: number
+  }
+  /**
    * A review chore left uncommitted changes in its lane; they were set aside
    * under `ref` and the lane put back at `HEAD` before the gates that follow.
    * Paths (the first twenty) and a count, never contents. Ignored files —

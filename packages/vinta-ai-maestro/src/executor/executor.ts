@@ -185,6 +185,14 @@ export interface RunExecutorOptions {
    * Absent, those gates run `cmd`.
    */
   readonly integrationFreshness?: IntegrationFreshness
+  /**
+   * Reinstalls a worktree's dependencies when the tree now checked out in it
+   * has other lockfiles than the ones it last installed for (`lanes/deps.ts`).
+   * Called with the node's lane once its branch is checked out, and with the
+   * integration worktree before its base and wave gates. Absent, nothing is
+   * reinstalled.
+   */
+  readonly refreshDependencies?: (place: ExecutorLane, nodeId: string) => Promise<void>
 }
 
 /**
@@ -901,6 +909,10 @@ export class RunEffectExecutor implements EffectExecutor {
         await this.#baseGates(nodeId)
       }, nodeId)
     }
+    // The lane's dependencies were installed for whatever tree it had before:
+    // the run base, or a previous phase's. Outside the integration worktree's
+    // queue, which this does not touch.
+    await this.#options.refreshDependencies?.(lane, nodeId)
 
     this.#options.journal.append({
       runId: this.#options.runId,
@@ -1153,7 +1165,14 @@ export class RunEffectExecutor implements EffectExecutor {
     members: readonly string[],
     conflicted: boolean,
   ): Promise<void> {
-    for (const gateId of this.#waveGateIds(wave, members, conflicted)) {
+    const ids = this.#waveGateIds(wave, members, conflicted).filter((gateId) => {
+      const gate = this.#workflow.gates[gateId]
+      return gate !== undefined && !isJudgeGate(gate)
+    })
+    // A member that added packages merged them into a worktree installed for
+    // the tree before; every suite would fail on "Cannot find package".
+    if (ids.length > 0) await this.#refreshIntegration(nodeId)
+    for (const gateId of ids) {
       const gate = this.#workflow.gates[gateId]
       if (gate === undefined || isJudgeGate(gate)) continue
       const logName = `wave-${wave}-${gateId}`
@@ -1261,12 +1280,12 @@ export class RunEffectExecutor implements EffectExecutor {
   async #baseGates(nodeId: string): Promise<void> {
     const base = this.#options.integrator.base(nodeId)
     if (base.kind !== 'integration' || this.#workflow.defaults.base_gates === 'off') return
-    const ids = [...new Set(base.nodes.flatMap((id) => this.#node(id)?.gates ?? []))]
-    const integration: ExecutorLane = {
-      name: 'integration',
-      path: this.#options.integrationPath,
-      env: this.#options.integrationEnv ?? {},
-    }
+    const ids = [...new Set(base.nodes.flatMap((id) => this.#node(id)?.gates ?? []))].filter((gateId) => {
+      const gate = this.#workflow.gates[gateId]
+      return gate !== undefined && !isJudgeGate(gate)
+    })
+    const integration = this.#integrationPlace()
+    if (ids.length > 0) await this.#refreshIntegration(nodeId)
     for (const gateId of ids) {
       const gate = this.#workflow.gates[gateId]
       if (gate === undefined || isJudgeGate(gate)) continue
@@ -1309,6 +1328,16 @@ export class RunEffectExecutor implements EffectExecutor {
         throw new BaseGateError(nodeId, base.branch, gateId, exitCode, red, stale)
       }
     }
+  }
+
+  /** The integration worktree as a place to run a command: its path and environment. */
+  #integrationPlace(): ExecutorLane {
+    return { name: 'integration', path: this.#options.integrationPath, env: this.#options.integrationEnv ?? {} }
+  }
+
+  /** The integration worktree's dependencies, for the tree a merge just left there. */
+  async #refreshIntegration(nodeId: string): Promise<void> {
+    await this.#options.refreshDependencies?.(this.#integrationPlace(), nodeId)
   }
 
   /** Which gates `#waveGates` runs on this wave, in first-declared order. */

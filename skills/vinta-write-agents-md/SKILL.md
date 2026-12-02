@@ -226,9 +226,9 @@ After writing:
 
    ```bash
    grep -noE '\]\(([^)]+)\)' AGENTS.md | sed -E 's/\]\(//; s/\)$//' | while IFS=: read -r line target; do
-     path="${target%%#*}"
-     case "$path" in http*|"") continue ;; esac
-     [ -e "$path" ] || echo "BROKEN line $line: $target"
+     link_path="${target%%#*}"
+     case "$link_path" in http*|"") continue ;; esac
+     [ -e "$link_path" ] || echo "BROKEN line $line: $target"
    done
    ```
 

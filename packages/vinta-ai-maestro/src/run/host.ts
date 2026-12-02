@@ -47,6 +47,7 @@ import { describeWorktrees, laneNames, shrinkRemedy, spareHeadroom, worktreeCoun
 import { DiskProbeError } from '../lanes/disk.ts'
 import { DatabaseCommandError } from '../lanes/db-command.ts'
 import { seedLane } from '../lanes/seed.ts'
+import { refreshDependencies } from '../lanes/deps.ts'
 import { LaneAdoptError, LaneEnvFileError, LanePool, LaneSetupError, type StackStop } from '../lanes/pool.ts'
 import { errorKind, sanitize } from '../log/index.ts'
 import type { EffectExecutor } from '../pipeline/effects.ts'
@@ -329,6 +330,36 @@ export async function provision(options: ProvisionOptions): Promise<HostWiring> 
   const freshness = new IntegrationFreshness({
     onFresh: (gate, reason) => journal.append({ runId, type: 'integration_fresh_state', payload: { gate, reason } }),
   })
+  // A worktree's dependencies, reinstalled when the tree checked out in it has
+  // other lockfiles than it was installed for (`lanes/deps.ts`): a lane handed
+  // a later phase, and the integration worktree after a merge.
+  const refreshIn = async (
+    place: { readonly name: string; readonly path: string; readonly env: Readonly<Record<string, string>> },
+    nodeId: string | null,
+  ): Promise<void> => {
+    const setupCmd = current.project?.setup_cmd
+    await refreshDependencies({
+      path: place.path,
+      env: place.env,
+      where: place.path === integrationPath ? 'the integration worktree' : `lane "${place.name}"`,
+      ...(setupCmd === undefined ? {} : { setupCmd }),
+      onRefresh: (refresh) => {
+        journal.append({
+          runId,
+          ...(nodeId === null ? {} : { nodeId }),
+          type: 'dependencies_refreshed',
+          payload: {
+            where: place.path === integrationPath ? 'integration' : place.name,
+            changed: refresh.changed,
+            steps: refresh.steps,
+            status: refresh.status,
+            exit_code: refresh.exitCode,
+            duration_ms: refresh.durationMs,
+          },
+        })
+      },
+    })
+  }
   const codegenCache = CodegenCache.forProject(repoPath)
   const integrator = new RecordingIntegrator({
     // `Workflow` satisfies `IntegrationPlan` structurally.
@@ -411,6 +442,10 @@ export async function provision(options: ProvisionOptions): Promise<HostWiring> 
         const gate = current.gates[id]
         return gate === undefined || isJudgeGate(gate) ? [] : [[id, gate] as const]
       })
+      // The merged tree may carry lockfiles the worktree was not installed for.
+      if (gates.length > 0) {
+        await refreshIn({ name: 'integration', path: cwd, env: { ...integration.env, ...options.agentEnv } }, null)
+      }
       for (const [id, gate] of gates) {
         // Its own file per run, so a red one cited in an error is still there.
         const logPath = journal.runLogPath(runId, INTEGRATION_NODE, id)
@@ -542,6 +577,7 @@ export async function provision(options: ProvisionOptions): Promise<HostWiring> 
     codegenCache,
     integrationEnv: { ...integration.env, ...options.agentEnv },
     integrationFreshness: freshness,
+    refreshDependencies: (place, nodeId) => refreshIn(place, nodeId),
     ...(options.systemOne === undefined ? {} : { systemOne: options.systemOne }),
     onIntegrationWait: (nodeId, state, holder) => {
       journal.append({

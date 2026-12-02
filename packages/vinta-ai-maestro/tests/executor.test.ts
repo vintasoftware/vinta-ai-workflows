@@ -51,6 +51,7 @@ import { REPORT_STATUS_MARKER, VERDICT_MARKER } from '../src/prompts/index.ts'
 import { openJournal, type Journal } from '../src/journal/journal.ts'
 import type { EffectInvocation, EffectOutcome } from '../src/pipeline/effects.ts'
 import { Integrator } from '../src/integration/integrator.ts'
+import { recordDependencies, refreshDependencies } from '../src/lanes/deps.ts'
 import { ResourcePools } from '../src/resources/pools.ts'
 import { createScheduler, type RunReport } from '../src/scheduler/index.ts'
 import { SideEffectSchema, WorkflowSchema, type EffectId, type Workflow } from '../src/types.ts'
@@ -231,6 +232,8 @@ function setup(
     readonly systemOne?: SystemOne
     /** What resolves a merge conflict. Absent, the fixer does nothing. */
     readonly fix?: (cwd: string) => Promise<void>
+    /** `RunExecutorOptions.refreshDependencies`. */
+    readonly refreshDependencies?: (place: ExecutorLane, nodeId: string) => Promise<void>
   } = {},
 ): Rig {
   const root = mkdtempSync(join(tmpdir(), 'vinta-ai-maestro-executor-'))
@@ -310,6 +313,7 @@ function setup(
     ...(cache === undefined ? {} : { cache }),
     ...(options.systemOne === undefined ? {} : { systemOne: options.systemOne }),
     ...(options.onIntegrationWait === undefined ? {} : { onIntegrationWait: options.onIntegrationWait }),
+    ...(options.refreshDependencies === undefined ? {} : { refreshDependencies: options.refreshDependencies }),
   })
   let executor = makeExecutor()
 
@@ -1712,6 +1716,44 @@ describe('the git verbs', () => {
       { node: 'p1', wave: 1 },
       { node: 'p2', wave: 2 },
     ])
+  })
+
+  it('reinstalls the integration worktree once before the wave gates of a merge that changed the lockfile', async () => {
+    // p1 added test packages and passed in its own lane; its wave then failed
+    // on "Cannot find package" in a worktree installed for the run base.
+    const counter = counterFile()
+    const refreshed: { readonly cwd: string; readonly node: string; readonly gatesBefore: number }[] = []
+    const rig = setup(countedChain(counter), {
+      refreshDependencies: async (place, node) => {
+        await refreshDependencies({
+          path: place.path,
+          env: place.env,
+          where: place.name,
+          run: async (_cmd, cwd) => {
+            refreshed.push({ cwd, node, gatesBefore: ranCount(counter) })
+          },
+        })
+      },
+    })
+    // What the pool does at provision: each worktree installed for the run base.
+    for (const path of [rig.integ, ...rig.lanes.map((lane) => lane.path)]) await recordDependencies(path)
+
+    await work(rig, 'p1', 0)
+    const lane = rig.lanes[0] as ExecutorLane
+    writeFileSync(join(lane.path, 'package-lock.json'), '{"packages":{"node_modules/jsdom":{}}}\n')
+    g(lane.path, 'add', '--all')
+    g(lane.path, 'commit', '-m', 'p1 adds test packages')
+    await rig.invoke('p1', 'git_merge')
+    // p2 starts on p1's branch, in a lane installed for the run base.
+    await work(rig, 'p2', 1)
+    // Wave 2 brings no lockfile change: nothing to reinstall.
+    await rig.invoke('p2', 'git_merge')
+
+    expect(refreshed).toEqual([
+      { cwd: rig.integ, node: 'p1', gatesBefore: 0 },
+      { cwd: (rig.lanes[1] as ExecutorLane).path, node: 'p2', gatesBefore: 1 },
+    ])
+    expect(ranCount(counter)).toBe(2)
   })
 
   it('runs only the final wave’s under wave_gates: final', async () => {

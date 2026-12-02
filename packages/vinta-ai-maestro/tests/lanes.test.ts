@@ -19,6 +19,7 @@ import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { planDatabase, planTemplate, type PostgresSpec } from '../src/lanes/database.ts'
+import { refreshDependencies } from '../src/lanes/deps.ts'
 import { DiskProbeError } from '../src/lanes/disk.ts'
 import {
   LaneAdoptError,
@@ -453,6 +454,33 @@ describe('lane pool', () => {
     await pool.recycle(lane.name)
 
     expect(existsSync(join(lane.path, SETUP_RECEIPT))).toBe(true)
+  })
+
+  it('records what each worktree was installed for, so only a later tree with other lockfiles is reinstalled', async () => {
+    const pool = await provision({ ...sqliteProject(), setupCmd: 'true' }, 1)
+    const ran: string[] = []
+    const refresh = (lane: Lane) =>
+      refreshDependencies({
+        path: lane.path,
+        env: lane.env,
+        where: lane.name,
+        setupCmd: 'true',
+        run: async (cmd) => {
+          ran.push(cmd)
+        },
+      })
+
+    for (const lane of [...pool.lanes, pool.integration]) expect(await refresh(lane)).toBeNull()
+
+    const integration = pool.integration
+    await writeFile(join(integration.path, 'package-lock.json'), '{"packages":{}}\n')
+    execFileSync('git', ['add', 'package-lock.json'], { cwd: integration.path })
+    execFileSync('git', ['commit', '-m', 'a phase adds packages'], { cwd: integration.path })
+
+    // The fixture's `node_modules` is a link to a shared install, which is
+    // never installed into; the project's own setup still runs.
+    expect((await refresh(integration))?.steps).toEqual(['setup_cmd'])
+    expect(ran).toEqual(['true'])
   })
 
   describe('cleaning a recycled lane', () => {

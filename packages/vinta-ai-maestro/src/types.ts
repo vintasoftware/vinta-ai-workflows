@@ -998,7 +998,10 @@ export const ProjectSchema = z
         'The project’s own lane-setup command, run inside each freshly provisioned lane with ' +
           'that lane’s environment applied. The escape hatch for whatever a project needs that ' +
           'no field here describes. It MUST be idempotent: it runs again every time the lane is ' +
-          'recycled for another phase.',
+          'recycled for another phase, and in any worktree — the integration worktree included — ' +
+          'whose checked-out tree has other lockfiles than it was installed for, after maestro ' +
+          'reinstalls `node_modules` from them. A project that installs anything besides ' +
+          '`node_modules` (a `.venv`) installs it here.',
       ),
     reset_cmd: z
       .string()

@@ -39,7 +39,7 @@ Then `chmod +x` all of them. No `{{…}}` may survive in the written files.
 
 ### 3. Fill the PROJECT STEPS regions
 
-Each region in `prepare.sh` sits between `# >>> <region>` and `# <<< <region>`, with commented examples. Replace the examples with this project's real commands, and set the state variables at the top of `prepare.sh` that the summary reads. Then write the **matching** inverse region in `teardown.sh`. A prepare step whose teardown is missing leaks state on every lane recycle.
+Each region in `prepare.sh` is every line strictly between its `# >>> <region>` and `# <<< <region>` markers. Each marker is a line on its own, and the comment above the begin marker describes the region and is not part of it, so leave both markers and that comment in place. Replace everything between the markers (the commented examples) with this project's real commands. A region with nothing to do for this project keeps no examples: leave it empty between its markers. The fills also set the state variables listed at the top of `prepare.sh`, which the summary reads. Then write the **matching** inverse region in `teardown.sh`. A prepare step whose teardown is missing leaks state on every lane recycle.
 
 The decisions are the same ones the `prepare-worktree` skill makes. Read [its body](../../../vinta-derive-skills/resources/foundation-skills/prepare-worktree/SKILL.md) for the reasoning; the short version for each region:
 

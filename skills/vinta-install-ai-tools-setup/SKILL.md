@@ -95,6 +95,8 @@ It also keeps three `.gitignore` entries in place: `.vinta-ai-workflows/`; `.vin
 
 **The bootstrap skills are in the way of the vendor skill links.** `vinta-ai-workflows install` put the `vinta-*` skills in real directories (`.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`), and this step turns those paths into symlinks to `ai-tools/skills/`. The script handles it: a directory holding **only** the installer's entries (`vinta-*` symlinks, or `vinta-*` copies with the `.installed-by-vinta-ai-workflows` marker) is removed and replaced by the link, and the report names it. This skill is already loaded, so its own remaining steps still run, but no other `vinta-*` skill can be loaded after this point. That is why [vinta-bootstrap-ai-tools](../vinta-bootstrap-ai-tools/SKILL.md#sub-skill-flow) runs this skill last. Run standalone, finish every other `vinta-*` skill you need first, or install them again afterwards with `npx vinta-ai-workflows install`. A directory holding anything else (a hand-made skill, a vendor's own files) is left alone, the script warns `exists and is not a symlink`, and that vendor's skills never reach `ai-tools/skills/`. When you see that warning, show the user what is in the directory and ask via `AskUserQuestion`: `Move them into ai-tools/skills/ (Recommended)` (then delete the directory and re-run), `Leave this vendor unlinked`. Never delete those entries without that answer.
 
+**`.agents/skills` is linked for every vendor selection**, `vendors: [claude]` included. It is the vendor-neutral skills path: Codex reads skills only there, Cursor and Copilot also read it, and tools that install into `ai-tools/skills/` read their copy back through it. [Step 7b](#7b-install-integration-skills)'s `pr-review doctor` checks the `pr-review-canvas` skill through `.agents/skills/`, so a project without the link fails that check. Every other vendor path (`CLAUDE.md`, `.claude/skills`, `.cursor/skills`, `.github/skills`, `.github/copilot-instructions.md` and each vendor's agents dir) exists only for the vendors selected. Commit `.agents/skills` with the rest.
+
 Expected output: list of symlinks ensured, list of generated per-vendor files, list of agents with their access class. No errors, and no `exists and is not a symlink` warning.
 
 ### 6b. Cursor design rule
@@ -149,7 +151,8 @@ Stage:
 - `package.json` (script alias + yaml dep)
 - `pnpm-lock.yaml` / `package-lock.json` / `yarn.lock` (after install)
 - `AGENTS.md` (regular file at the repo root)
-- `CLAUDE.md`, `.claude/`, `.cursor/`, `.github/agents/`, `.github/skills/`, `.github/copilot-instructions.md`, `.codex/agents/`, `.agents/skills/` — whichever vendors selected
+- `.agents/skills/` — always (see [step 6](#6-run-the-script))
+- `CLAUDE.md`, `.claude/`, `.cursor/`, `.github/agents/`, `.github/skills/`, `.github/copilot-instructions.md`, `.codex/agents/` — whichever vendors selected
 
 Commit message style matches the project's convention captured during the bootstrap interview's **Project conventions** group. Default: `Bootstrap ai-tools layout (AGENTS.md, skills, sub-agents, vendor wiring)`.
 

@@ -1075,6 +1075,7 @@ export class Journal {
       case 'outage_started':
       case 'lane_unhealthy':
       case 'lane_seeded':
+      case 'dependencies_refreshed':
       case 'review_left_lane_dirty':
       case 'post_merge_result':
       case 'outage_ended':

@@ -143,7 +143,7 @@
           "default": "stacked-branches"
         },
         "stage_pattern": {
-          "description": "Default `git add` pattern shown to subagents (no `git add -A`).",
+          "description": "The pathspecs subagents stage with, space-separated: the argument list that follows `git add`, without `git add` itself. The plan-execution skills render it as `git add <stage_pattern>`. Each entry is a real git pathspec (a directory, a file or a glob), e.g. `app/ tests/ ai-plans/ package.json package-lock.json`. Never `-A` or `.`: staging everything is what this field replaces.",
           "type": "string"
         },
         "anti_git_add_all_reason": {
