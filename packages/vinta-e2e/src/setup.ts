@@ -20,7 +20,7 @@ import {
 import { join } from 'node:path'
 
 import type { Scenario } from './scenario.ts'
-import { killGroup, type Log, run, track } from './shell.ts'
+import { childEnv, killGroup, type Log, run, track } from './shell.ts'
 
 /**
  * Committed scaffolds, lockfile included, so every run starts from the same
@@ -129,6 +129,9 @@ export async function prepare(
       'claude-code',
       '--target',
       project,
+      // Copied, not linked: a symlink into the source checkout points outside
+      // the project, where the bootstrap agent's Read tool will not follow it.
+      '--copy',
     ],
     {
       cwd: project,
@@ -170,7 +173,7 @@ ${scenario.bootstrap.decisions.map((line) => `- ${line}`).join('\n')}
 You are also the human, so **write** what the install step prints: \`prototype-lab.tabs.tsx\` (\`definePanelTabs([...maestroTabs(import.meta.env)])\` from \`vinta-ai-maestro/prototype-lab\`) and \`prototype-lab.config.ts\` with \`prototypeLab({ tabs: './prototype-lab.tabs.tsx', … })\` plus what screens need to render with the project's Tailwind and \`~/\` alias (read \`node_modules/vinta-prototype-lab/README.md\`). Prove it with a throwaway one-screen prototype under \`prototypes/smoke/\` that imports from \`app/\` and uses Tailwind classes: \`npx prototype-lab build --out-dir <a temp dir>\` exits 0; then delete both. \`npx prototype-lab install-skill --target ai-tools/skills\` must have put \`build-prototype\` in \`ai-tools/skills/\`.
 
 ## Done when
-\`.vinta-ai-workflows.yaml\` validates against the schema the skills point at, with \`integrations.prototype-lab: enabled\`; \`ai-tools/skills/\` has \`create-spec\`, \`plan-feature\`, \`interview-ui\`, \`implement-plan\` and \`build-prototype\`, reachable through \`.claude/skills\`; AGENTS.md exists; \`npm run typecheck\`, \`npm test\` and \`npm run build\` pass; the bootstrap's own cleanup is done; and everything is committed on \`main\`.
+\`.vinta-ai-workflows.yaml\` validates against the schema the skills point at, with \`integrations.prototype-lab: enabled\`; \`ai-tools/skills/\` has ${skills}, reachable through \`.claude/skills\`; AGENTS.md exists; \`npm run typecheck\`, \`npm test\` and \`npm run build\` pass; the bootstrap's own cleanup is done; and everything is committed on \`main\`.
 
 End with a short report: decisions you made beyond the list, and every bug you met in the skills (file and line).`
 }

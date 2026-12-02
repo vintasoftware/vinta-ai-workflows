@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type { Recorder } from './recorder.ts'
 import type { DemoStep } from './scenario.ts'
 import { git } from './setup.ts'
-import { freePort, type Log, run, type Server, serve, sleep, waitUntil } from './shell.ts'
+import { childEnv, freePort, type Log, run, type Server, serve, sleep, waitUntil } from './shell.ts'
 import type { State } from './state.ts'
 
 /** Vitest's summary lines: `Test Files  38 passed (38)` and `Tests  306 passed (306)`. */
@@ -79,7 +79,7 @@ async function startApp(app: string, port: number, log: Log): Promise<Server> {
   const server = serve('npm', ['start'], {
     cwd: app,
     logFile: log.file('app.log'),
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production' },
+    env: { ...childEnv(), PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production' },
   })
   await waitUntil(
     'the app to answer',

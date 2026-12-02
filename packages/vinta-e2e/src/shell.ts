@@ -49,6 +49,19 @@ export interface RunResult {
   stderr: string
 }
 
+/**
+ * The environment child commands get: this process's, less what a package
+ * manager running the harness adds. `pnpm --filter vinta-e2e e2e` exports its
+ * own settings as `npm_config_*` (and `npm_package_*`, `npm_lifecycle_*`), and
+ * the sample project's `npm ci` reads them as its own: one of them is an
+ * allow-scripts list, which npm refuses in a project-scoped install.
+ */
+export function childEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^npm_(config|package|lifecycle)_/i.test(key)),
+  )
+}
+
 export function run(
   command: string,
   args: readonly string[],
@@ -59,7 +72,7 @@ export function run(
     log.write(`\n$ ${command} ${args.join(' ')}\n  (in ${options.cwd})\n`)
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: options.env ?? process.env,
+      env: options.env ?? childEnv(),
       stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       detached: true,
     })
@@ -124,7 +137,7 @@ export function serve(
   log.write(`\n$ ${command} ${args.join(' ')}\n  (in ${options.cwd})\n`)
   const child = spawn(command, args, {
     cwd: options.cwd,
-    env: options.env ?? process.env,
+    env: options.env ?? childEnv(),
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   })
