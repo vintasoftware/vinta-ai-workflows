@@ -58,24 +58,40 @@
           "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true,
           "default": []
+        },
+        "design_md": {
+          "description": "What bootstrap decided about a root `DESIGN.md` (the project's design-system doc). `wired` → the file exists and the user opted in: `vinta-write-agents-md` adds a **Design system** section pointing at it, and `vinta-install-ai-tools-setup` writes `.cursor/rules/design.mdc` when `cursor` is a selected vendor. `kept-unreferenced` → the file exists but nothing points at it. `absent` → no `DESIGN.md`. Missing → treat as `absent`. Bootstrap never writes or rewrites `DESIGN.md` itself.",
+          "type": "string",
+          "enum": ["wired", "kept-unreferenced", "absent"],
+          "default": "absent"
         }
       }
     },
     "commands": {
       "description": "Commands consumed by `implement-plan` / `amend-plan` / project foundation skills at runtime.",
       "type": "object",
-      "required": ["lint", "build", "test_unit"],
+      "required": ["build", "test_unit"],
       "additionalProperties": true,
       "properties": {
-        "lint": { "type": "string" },
-        "format": { "type": "string" },
+        "lint": {
+          "description": "Lint command. Omit when the project has no linter; never stand the type check or the build in for it. The rendered plan-execution skills and `systematic-debugging` then skip the lint step and say so, and `vinta-ai-maestro` offers no `lint` gate unless `maestro.gates.lint.cmd` names one.",
+          "type": "string"
+        },
+        "format": {
+          "description": "Formatter command. Omit when the project has no formatter separate from `lint`; the rendered plan-execution skills then say so instead of naming a command.",
+          "type": "string"
+        },
         "lint_scoped": {
           "description": "Lint narrowed to what a phase changed, as a template with `{changed_files}` or `{touches}` (e.g. `pnpm eslint {changed_files}`). `vinta-ai-maestro` inherits it as the `scoped_cmd` of `lint`-typed gates; see `test_unit_scoped` for how the placeholders are filled.",
           "type": "string",
           "minLength": 1
         },
         "build": {
-          "description": "Type-check / build gate. Often the same as the test command on Python projects.",
+          "description": "Build gate. Often the same as the test command on Python projects. Also the type check `vinta-ai-maestro` runs when `typecheck` is unset.",
+          "type": "string"
+        },
+        "typecheck": {
+          "description": "Type-check command, when the project has one apart from `build` (e.g. `npm run typecheck`, `mypy .`, `tsc --noEmit`). `vinta-ai-maestro` runs it for `typecheck`-typed gates and hands it to agents as `project.commands.typecheck`, falling back to `build` when this is unset. Omit when the build is the type check.",
           "type": "string"
         },
         "test_unit": { "type": "string" },
@@ -127,7 +143,7 @@
           "default": "stacked-branches"
         },
         "stage_pattern": {
-          "description": "Default `git add` pattern shown to subagents (no `git add -A`).",
+          "description": "The pathspecs subagents stage with, space-separated: the argument list that follows `git add`, without `git add` itself. The plan-execution skills render it as `git add <stage_pattern>`. Each entry is a real git pathspec (a directory, a file or a glob), e.g. `app/ tests/ ai-plans/ package.json package-lock.json`. Never `-A` or `.`: staging everything is what this field replaces.",
           "type": "string"
         },
         "anti_git_add_all_reason": {
