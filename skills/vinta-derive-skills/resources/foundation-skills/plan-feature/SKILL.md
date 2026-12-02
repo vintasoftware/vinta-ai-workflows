@@ -180,6 +180,8 @@ Pushback *"just write the plan"*: write it but **mark every assumption explicitl
    Files to be created / edited / cross-repo, grouped by phase.
 ```
 
+When the spec has **Decisions → What exists today**, its evidence column names the code the feature reuses, extends or must leave alone. Start the **Touch List** and each phase's precedent from those files, and carry its hands-off rows into **Goals + Non-goals**.
+
 Don't invent new top-level sections. Skip non-applicable (e.g. omit "API Design" for pure data-pipeline) but keep numbering consecutive.
 
 ## Phase structure
