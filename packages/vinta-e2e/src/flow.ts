@@ -281,6 +281,101 @@ async function openMaestroTab(ctx: FlowContext): Promise<void> {
   await sleep(800)
 }
 
+/**
+ * Shows the prototype the way a person first looks at one: each screen and the
+ * states drawn for it, a few clicks through the prototype itself, the same
+ * screen on a phone, and the canvas that maps every screen. `states` only walks
+ * the screens' states, to show what a feedback round added.
+ *
+ * prototype-lab's viewer is not this repo's, and what the agent built differs
+ * from run to run, so a control that is missing or moved skips its part of the
+ * walk, with a line in the log, instead of failing the stage.
+ */
+export async function walkPrototype(ctx: FlowContext, depth: 'full' | 'states'): Promise<void> {
+  const { recorder, log } = ctx
+  const page = recorder.page
+  const screens = page.locator('nav[aria-label="Screens"] > div > button')
+  const states = page.locator('nav[aria-label="Screens"] > div > div > button')
+  const step = async (what: string, run: () => Promise<void>): Promise<void> => {
+    try {
+      await run()
+    } catch (error) {
+      log.info(
+        `prototype walk: skipped ${what}: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`,
+      )
+    }
+  }
+
+  await step('the screens', async () => {
+    await recorder.caption(
+      depth === 'full'
+        ? 'Each screen it built, and the states drawn for it'
+        : 'The states the feedback added',
+    )
+    const count = Math.min(await screens.count(), 3)
+    for (let i = 0; i < count; i += 1) {
+      await recorder.click(screens.nth(i), 5000)
+      await sleep(2000)
+      const shown = Math.min(await states.count(), depth === 'full' ? 3 : 6)
+      for (let j = 0; j < shown; j += 1) {
+        await recorder.click(states.nth(j), 5000)
+        await sleep(1800)
+      }
+    }
+  })
+  if (depth === 'full') {
+    await step('clicks through the prototype', async () => {
+      await recorder.click(page.getByRole('button', { name: 'Restart' }), 5000)
+      await sleep(1500)
+      await recorder.caption(
+        'Click through it: the prototype’s own buttons move between its states',
+      )
+      const tried = new Set<string>()
+      let moved = 0
+      for (let attempt = 0; attempt < 8 && moved < 3; attempt += 1) {
+        const candidates = page
+          .locator('button[data-proto-id], a[data-proto-id]')
+          .filter({ visible: true })
+        const ids = await candidates.evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute('data-proto-id') ?? ''),
+        )
+        const next = ids.find((id) => id !== '' && !tried.has(id))
+        if (next === undefined) break
+        tried.add(next)
+        const before = await page.evaluate(() => location.hash)
+        await recorder.click(
+          candidates.and(page.locator(`[data-proto-id="${cssString(next)}"]`)).first(),
+          5000,
+        )
+        await sleep(1500)
+        if ((await page.evaluate(() => location.hash)) !== before) {
+          moved += 1
+          await sleep(1200)
+        }
+      }
+    })
+    await step('the phone size', async () => {
+      await recorder.caption('The same screen at phone size')
+      await recorder.click(page.getByRole('tab', { name: 'Mobile', exact: true }), 5000)
+      await sleep(3000)
+      await recorder.click(page.getByRole('tab', { name: 'Desktop', exact: true }), 5000)
+      await sleep(1500)
+    })
+    await step('the canvas', async () => {
+      await recorder.caption('The canvas: every screen, and how its buttons connect them')
+      await recorder.click(page.getByRole('button', { name: 'Canvas', exact: true }), 5000)
+      await sleep(5000)
+      await recorder.click(page.getByRole('button', { name: 'Canvas', exact: true }), 5000)
+      await sleep(1500)
+    })
+  }
+  await step('the reset', async () => {
+    await recorder.click(page.getByRole('button', { name: 'Restart' }), 5000)
+    await sleep(1000)
+  })
+  await recorder.caption('')
+}
+
 async function prototypeViewer(ctx: FlowContext, id: string): Promise<string> {
   const { maestro } = ctx
   let view = await maestro.prototypeView(id)
@@ -348,6 +443,7 @@ export async function prototypeStage(ctx: FlowContext): Promise<void> {
     await recorder.goto(await prototypeViewer(ctx, id))
     await sleep(4000)
     await recorder.caption('')
+    if (!record.feedbackSent) await walkPrototype(ctx, 'full')
     await openMaestroTab(ctx)
 
     if (prototype.feedback !== null && !record.feedbackSent) {
@@ -368,6 +464,7 @@ export async function prototypeStage(ctx: FlowContext): Promise<void> {
       await recorder.caption('The agent’s reply, in the Maestro tab')
       await sleep(4000)
       await recorder.caption('')
+      await walkPrototype(ctx, 'states')
     }
 
     await openMaestroTab(ctx)
