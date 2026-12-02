@@ -87,7 +87,7 @@ import {
 } from './interview-model.ts'
 import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote, Hint } from './Panel.tsx'
-import { ThemeProvider, ThemeToggle } from './theme.tsx'
+import { ThemeProvider, ThemeToggle, useResolvedTheme } from './theme.tsx'
 
 /** How often the server's state is re-read. A directory listing, on loopback. */
 const DEFAULT_POLL_MS = 3_000
@@ -1075,17 +1075,23 @@ function explainerTitle(explainer: Explainer): string | undefined {
 const documents = new Map<string, Promise<string>>()
 
 function ExplainerView({ explainer, client }: { readonly explainer: Explainer; readonly client: InterviewClient }) {
+  const theme = useResolvedTheme()
   if (typeof explainer === 'string') return <Prose text={explainer} className="plan-prose" />
   if ('markdown' in explainer) return <Prose text={explainer.markdown} className="plan-prose" />
   if (/\.html?$/i.test(explainer.path)) {
+    // Inside the frame, prefers-color-scheme follows the OS, not this page's
+    // toggle, so the page's theme rides in the fragment for the document to
+    // read. A fragment change does not reload a frame; the key does.
     return (
       <iframe
+        key={theme}
         title={explainer.title ?? 'Explainer'}
         // No same-origin: the document cannot read this page or its token.
         sandbox="allow-scripts allow-popups"
-        src={client.docUrl(explainer.path)}
-        className="min-h-[480px] w-full rounded-lg border bg-white"
+        src={`${client.docUrl(explainer.path)}#theme=${theme}`}
+        className="min-h-[480px] w-full rounded-lg border"
         data-doc={explainer.path}
+        data-theme={theme}
       />
     )
   }

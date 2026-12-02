@@ -35,6 +35,29 @@
       ]
     },
     {
+      "id": "X",
+      "title": "What the project already does",
+      "decisions": [
+        {
+          "id": "X1",
+          "title": "Orders already have labels. Should tags extend them, or be a separate thing?",
+          "short": "Labels or tags",
+          "why": "Building beside labels gives ops two ways to group one order; extending them changes the filters and the export that already read labels.",
+          "context": "**The request says:** ops tag orders to group them by campaign, several tags per order (prompt).\n\n**The project does today:** every order has one *label* from a list ops maintains (`orders/models.py:41`). The ops order list filters by it (`ops/views/order_list.py:88`) and the CSV export writes it as a column (`exports/orders.py:23`).",
+          "explainer": { "title": "Labels today, and the two ways forward", "path": "docs/X1-existing-labels.html" },
+          "input": {
+            "type": "single",
+            "options": [
+              { "value": "extend-labels", "label": "Extend labels", "description": "Labels become many per order; ops can add new ones from the order page.", "consequences": "The filter and the export change from one label to many. One concept for ops.", "recommended": true, "tags": [{ "label": "Reuses filters", "tone": "ok" }],
+                "explainer": { "title": "What changes in the export", "markdown": "| Order | Label today | Labels after |\n|---|---|---|\n| #4411 | Rush | Rush; Spring campaign |\n| #4412 | — | Spring campaign |\n\nThe column keeps its name and joins several labels with `; `. Anything that reads the export expecting one value needs checking." } },
+              { "value": "tags-beside", "label": "Tags beside labels", "description": "A new free-text field; labels stay as they are.", "consequences": "Two ways to group an order. The filter and the export each learn a second field.", "tags": [{ "label": "Two concepts", "tone": "warn" }] },
+              { "value": "replace-labels", "label": "Replace labels with tags", "description": "Migrate every label to a tag and remove labels.", "consequences": "A data migration and a changed export column. Hard to undo.", "tags": [{ "label": "One-way door", "tone": "warn" }] }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "id": "D",
       "title": "State, edges, idempotency",
       "decisions": [

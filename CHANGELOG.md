@@ -15,9 +15,39 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `project.commands.typecheck`, and falls back to `commands.build` when it
   is unset, so existing configs behave as before. The bootstrap asks for it
   when `typecheck` is one of the gates every phase runs.
+- **`create-spec` reads the project before it asks.** Before the first
+  question it reads what the codebase already does for the request:
+  features, components, data, rules, precedents and written conventions,
+  each with a `path:line` it has opened. Every place the request extends,
+  duplicates or contradicts something that exists becomes a decision in a
+  new group X, *"you already have X; extend it or build beside it?"*, with
+  the request and the project shown side by side. Options are only ones
+  the project would build. A technical constraint arrives as a fact with
+  its precedent. When the prompt, a ticket, a design, meeting notes and the
+  product disagree, the disagreement is asked. The spec gains
+  **Decisions → What exists today**: what the feature reuses, extends,
+  replaces or leaves alone, with file evidence, the one place a spec
+  carries paths. `plan-feature` starts its Touch List from it. The guide
+  ships as `create-spec/resources/project-read.md`, with a brief for
+  read-only sub-agents.
+- **Visual decisions in the browser interview.** `create-spec` now says
+  which decisions get a picture and which form it takes
+  (`create-spec/resources/visual-decisions.md`): Mermaid for flows and
+  states, a Markdown explainer for sequences, and HTML explainers for
+  side-by-side options, coloured comparison tables, before-and-after
+  screens, annotated mock-ups and timelines. Decisions that match none get
+  no picture. `interview-ui` ships an explainer kit
+  (`interview-ui/resources/explainer-kit.html`), self-contained, readable
+  in light and dark mode, with no network access, and documents what
+  the page gives an HTML explainer: about 700 × 480 px, about 330 px
+  wide for an option's explainer, 50 KB at most. Its example round gains
+  an HTML explainer and an option-level explainer. Both skills now copy as
+  whole directories (`SKILL.md` + `resources/`).
 
 ### Changed
 
+- **`create-spec`'s Open questions say when each answer is needed**:
+  before planning, before implementation, or before launch.
 - **`commands.lint` is optional in `.vinta-ai-workflows.yaml`.** A project
   with no linter had no valid config: the schema required `commands.lint`,
   and the bootstrap interview had no answer for "no linter", so a bootstrap
@@ -89,6 +119,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **HTML explainers on maestro's interview page follow its theme toggle.**
+  Inside the sandboxed frame, dark mode followed the OS, so a person who
+  picked dark on a light OS saw a light explainer, and the frame painted
+  a white background behind every explainer. The page now passes its
+  theme as `#theme=light|dark` in the frame's URL, rebuilds the frame
+  when the theme changes, and paints no background of its own. The
+  `interview-ui` explainer kit reads the fragment and falls back to the
+  OS when it is absent.
 - **`vinta-ai-maestro` reinstalls dependencies when a merge changes them.**
   A phase that added packages passed its gates in its own lane, and its wave
   then failed on "Cannot find package" in every suite. The integration

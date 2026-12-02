@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order labels today</title>
+<script>
+  // The interview page passes its theme in the URL fragment (#theme=dark). Without one, the OS preference decides.
+  (function () {
+    var m = /(?:^|[#&])theme=(light|dark)(?:&|$)/.exec(location.hash);
+    if (m) document.documentElement.setAttribute('data-theme', m[1]);
+  })();
+</script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --ink: #1c2230; --muted: #626b7f; --line: #dde1ea; --sunken: #f3f5f9;
+    --accent: #3657d6; --accent-soft: #e6ebfc;
+    --ok: #17784c; --ok-soft: #e1f3ea;
+    --warn: #995400; --warn-soft: #fcefd9;
+    --bad: #b3261e; --bad-soft: #fbe3e1;
+    --radius: 8px;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #14171f; --ink: #e6e9f0; --muted: #9aa3b5; --line: #2e3442; --sunken: #1c2029;
+      --accent: #8ea6ff; --accent-soft: #232c4d;
+      --ok: #5fcf98; --ok-soft: #173326;
+      --warn: #f0b35a; --warn-soft: #3a2a12;
+      --bad: #ff8a80; --bad-soft: #3d1a18;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #14171f; --ink: #e6e9f0; --muted: #9aa3b5; --line: #2e3442; --sunken: #1c2029;
+    --accent: #8ea6ff; --accent-soft: #232c4d;
+    --ok: #5fcf98; --ok-soft: #173326;
+    --warn: #f0b35a; --warn-soft: #3a2a12;
+    --bad: #ff8a80; --bad-soft: #3d1a18;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+
+  * { box-sizing: border-box; }
+  html { background: var(--bg); color: var(--ink); }
+  body { margin: 0; padding: 16px; font: 14px/1.45 var(--font); }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  p { margin: 0 0 8px; }
+  code { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  .stack > * + * { margin-top: 16px; }
+  figcaption, .caption { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+
+  /* State tag: what a picture is a picture of. */
+  .state { display: inline-block; font: 600 11px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase;
+           padding: 3px 6px; border: 1px solid currentColor; border-radius: 4px; margin-right: 6px; vertical-align: 1px; }
+  .state--today { color: var(--muted); }
+  .state--design { color: var(--accent); }
+  .state--proposed { color: var(--ok); border-style: dashed; }
+  .state--missing { color: var(--bad); border-style: dashed; }
+
+  /* Evidence: what the request says next to what the project does today. */
+  .vs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .vs > div { padding: 12px 14px; }
+  .vs > div + div { border-left: 1px solid var(--line); }
+  .vs h3 { font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .vs ul { margin: 0; padding-left: 18px; }
+  .vs li + li { margin-top: 4px; }
+  .src { display: block; font: 12px/1.4 var(--mono); color: var(--muted); margin-top: 8px; overflow-wrap: anywhere; }
+
+  /* Side by side: two or three options or components, the recommended one marked. */
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .col { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--bg); }
+  .col.rec { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .col h3 { font-size: 14px; margin: 0 0 6px; }
+  .col .badge { float: right; font: 600 10.5px/1 var(--font); color: var(--accent); background: var(--accent-soft); padding: 3px 6px; border-radius: 99px; }
+  .col ul { list-style: none; margin: 0; padding: 0; }
+  .col li { padding: 3px 0 3px 20px; position: relative; }
+  .col li::before { position: absolute; left: 0; width: 16px; text-align: center; font-weight: 700; }
+  .col li.good::before { content: "\2713"; color: var(--ok); }
+  .col li.bad::before { content: "\2717"; color: var(--bad); }
+  .col li.warn::before { content: "!"; color: var(--warn); }
+
+  /* Comparison table: options or components against criteria. Colour never carries meaning alone: each cell says it. */
+  .scroll { overflow-x: auto; }
+  table.matrix { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .matrix th, .matrix td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .matrix thead th { background: var(--sunken); font-weight: 600; }
+  .matrix tbody th { font-weight: 600; white-space: nowrap; }
+  .matrix th.rec { box-shadow: inset 0 -3px 0 var(--accent); }
+  .matrix td.yes { background: var(--ok-soft); color: var(--ok); }
+  .matrix td.no { background: var(--bad-soft); color: var(--bad); }
+  .matrix td.part { background: var(--warn-soft); color: var(--warn); }
+  .matrix td.yes::before { content: "\2713  "; white-space: pre; font-weight: 700; }
+  .matrix td.no::before { content: "\2717  "; white-space: pre; font-weight: 700; }
+  .matrix td.part::before { content: "\25D0  "; white-space: pre; }
+
+  /* Mock-up: a neutral wireframe of a screen, with numbered pins explained below it. */
+  .mock { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
+  .mock.ghost { border-style: dashed; border-color: var(--bad); }
+  .mock__bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--sunken); border-bottom: 1px solid var(--line); font-weight: 600; }
+  .mock__bar small { font-weight: 400; color: var(--muted); }
+  .mock__body { padding: 12px; display: grid; gap: 8px; }
+  .mock__foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .field { display: grid; gap: 3px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .field .input { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-height: 30px; }
+  .field .input.err { border-color: var(--bad); }
+  .msg-err { color: var(--bad); font-size: 12.5px; }
+  .btn { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; font-weight: 600; font-size: 13px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .btn.off { opacity: .45; }
+  .banner { border-radius: 6px; padding: 8px 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+  .rows { display: grid; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .rows > div { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; }
+  .rows > div + div { border-top: 1px solid var(--line); }
+  .chip { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 99px; background: var(--sunken); border: 1px solid var(--line); }
+  .chg { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .pin { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--bg); font: 700 11px/1 var(--font); vertical-align: 1px; margin-left: 4px; }
+  .btn.primary .pin { background: var(--bg); color: var(--accent); }
+  ol.pins { margin: 8px 0 0; padding-left: 0; list-style: none; counter-reset: pin; }
+  ol.pins li { counter-increment: pin; padding-left: 26px; position: relative; margin-top: 4px; }
+  ol.pins li::before { content: counter(pin); position: absolute; left: 0; top: 1px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--bg); font: 700 11px/18px var(--font); text-align: center; }
+
+  /* Before and after: the same screen or table today and as proposed. */
+  .ba { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; align-items: start; }
+  .ba__label { margin-bottom: 6px; font-size: 13px; }
+
+  /* Lanes: what the person sees over time, one lane per path, endings marked. */
+  .lanes { display: grid; gap: 10px; }
+  .lane { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .lane__name { flex-basis: 100%; font: 12px/1.3 var(--mono); color: var(--muted); }
+  .step { border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-size: 13px; background: var(--bg); }
+  .step.good { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+  .step.bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+  .arrow { color: var(--muted); }
+</style>
+</head>
+<body class="stack">
+
+<div class="vs">
+  <div>
+    <h3>The request says</h3>
+    <ul><li>Ops can tag orders to group them by campaign.</li><li>An order can carry several tags.</li></ul>
+    <span class="src">Prompt</span>
+  </div>
+  <div>
+    <h3>The project does today</h3>
+    <ul><li>Orders already carry one <b>label</b>, picked from a list ops maintains.</li><li>The order list and the CSV export both filter by label.</li></ul>
+    <span class="src">orders/models.py:41 · ops/views/order_list.py:88 · exports/orders.py:23</span>
+  </div>
+</div>
+
+<div class="cols">
+  <div class="col rec"><span class="badge">Recommended</span><h3>Extend labels</h3>
+    <ul><li class="good">Filters and the export keep working</li><li class="good">One concept for ops to learn</li><li class="warn">One label per order becomes many: the export column changes shape</li></ul></div>
+  <div class="col"><h3>Tags beside labels</h3>
+    <ul><li class="good">Labels stay exactly as they are</li><li class="bad">Two ways to group the same order</li><li class="bad">Filters and the export learn a second field</li></ul></div>
+</div>
+
+<p class="caption">File paths and data are invented for this example.</p>
+
+</body>
+</html>

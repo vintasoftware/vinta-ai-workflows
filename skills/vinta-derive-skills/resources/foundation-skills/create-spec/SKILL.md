@@ -1,6 +1,6 @@
 ---
 name: create-spec
-description: Turn raw feature prompt into structured spec doc at `ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. Sections fixed — Business Context, Hypothesis, Objectives, Decisions (Use-cases / State transitions & edge cases / Acceptance scenarios / Negative scope), Alternatives considered (optional), Open questions, Risks assumed. Use when user asks "write a spec", "draft a spec doc", "turn this idea into a spec", or hands one-line / paragraph feature description needing structure before plan. Skill ALWAYS interviews requester before drafting — never turn vague prompt into plausible-sounding spec by guessing.
+description: Turn raw feature prompt into structured spec doc at `ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. Sections fixed — Business Context, Hypothesis, Objectives, Decisions (Use-cases / State transitions & edge cases / Acceptance scenarios / Negative scope / What exists today), Alternatives considered (optional), Open questions, Risks assumed. Use when user asks "write a spec", "draft a spec doc", "turn this idea into a spec", or hands one-line / paragraph feature description needing structure before plan. Skill ALWAYS reads what the project already does for the request, then interviews requester before drafting — each overlap with existing features asked with its file evidence, and comparisons shown as diagrams or HTML mock-ups when the browser interview runs — never turn vague prompt into plausible-sounding spec by guessing.
 disable-model-invocation: true
 ---
 
@@ -25,14 +25,28 @@ When `ai-tools/skills/interview-ui/SKILL.md` exists in the project, ask once bef
 **Browser surface.** Follow `ai-tools/skills/interview-ui/SKILL.md`. Everything below about *what* to ask still holds — groups A–I, the clarity loop, the read-back, the exit conditions. What changes is *how*:
 
 - Each numbered question below becomes one **decision** in a round file (`interview-round.v1`). Its `*Why:*` line is the decision's `why`. Its finite options become `input.options[]`, each with a `consequences` line saying what picking it means for the spec and the plan (a new phase, a one-way door, a dependency). Mark your recommended default. Genuinely open questions (A2, C1) are `text` inputs.
-- `context` quotes back what you already know that bears on the decision — the user's earlier answers, repo facts you found. Use a Mermaid fence for flows and state machines (groups C and D especially). Add an `explainer` doc under `docs/` whenever the options need a comparison table or a sequence diagram to be weighed.
-- Round 1 covers groups A–C. Later groups depend on the journeys and states those answers reveal, so they go in round 2 onward with that context quoted back. Never put all nine groups in one round.
+- `context` quotes back what you already know that bears on the decision — the user's earlier answers, and the evidence from **Read the project before the first question** with its sources. Use a Mermaid fence for flows and state machines (groups C and D especially).
+- **Make a decision visual when it matches a row of [resources/visual-decisions.md](resources/visual-decisions.md)**, and only then: an HTML explainer built from interview-ui's explainer kit for side-by-side comparisons, coloured comparison tables, before-and-after screens and annotated mock-ups; a `.md` explainer for a sequence diagram with its outcome table; an option-level `explainer` when one option has to be seen before it is picked.
+- Round 1 covers groups A–C, with group X right after A. Later groups depend on the journeys and states those answers reveal, so they go in round 2 onward with that context quoted back. Never put all nine groups in one round.
 - The clarity loop is the next round: `replies[]` answers every user question from the previous `answers` file; re-ask any decision an answer could change.
 - The read-back is a `kind: "readback"` round: `summary` carries the one-paragraph decision read-back, and a single `confirm` decision carries `Looks good` / `Some corrections (I'll list)` / `More to clarify` / `Stop, rethink` with `allow_other: true`.
 - `waived` answers are explicit "not applicable" — **Decisions → Negative scope** or "n/a", never **Open questions**. `note` fields are quoted, not paraphrased.
 - In chat, say only which round is ready and at what URL. The decisions happen in the browser.
 
-**Chat surface.** Continue below as written.
+**Chat surface.** Continue below as written. The terminal draws no diagrams, so a decision that would get a picture in the browser carries its evidence in the question text instead, and its comparison in the tool's per-option preview where the tool has one (see **In chat** in [resources/visual-decisions.md](resources/visual-decisions.md)).
+
+### Read the project before the first question
+
+The requester knows their customer; the codebase knows what the product already does. Before the first batch, read the code for what the request touches, following [resources/project-read.md](resources/project-read.md):
+
+1. Break the prompt and anything attached to it (a ticket, a design, meeting notes) into claims, each with its source.
+2. Find what the project already has for each one: features and entry points, components, data, rules with their exact messages, side effects, the closest precedent, and the project's written conventions. Every finding cites `path:line`, and you open the file yourself before it shapes a decision. Read-only sub-agents can read in parallel on a large request.
+3. Name each claim's relation to what exists: reuses, extends, duplicates, contradicts, hands-off, or new.
+4. Every **extends**, **duplicates** and **contradicts** relation becomes a decision in group X below, showing the request next to what the project does today. The rest becomes `context` for the other groups.
+
+Before the first batch, say in a few lines what you read and what you found: in a chat message on the chat surface, in round 1's `intro` on the browser surface. A request that touches nothing existing still gets the read: say where you looked.
+
+What this changes in every group: options are only ones the project would build; a technical constraint arrives as a fact with its precedent, and the question is about the experience around it; when the prompt, a ticket, a design, a meeting and the product disagree, the disagreement is asked, even when one of them already took a side.
 
 ### Use `AskUserQuestion` for finite-choice questions
 
@@ -54,7 +68,7 @@ If `AskUserQuestion` in deferred-tool list + not yet schema-loaded, call anyway 
 Step 0 isn't one-pass. After each round of answers, **scan for new gaps**: contradictions between answers, follow-ups one answer surfaces, decisions left vague another decision depends on. Open another batch for those. Repeat.
 
 Loop exit conditions (all required):
-- Every group A–I either fully answered or explicitly waived.
+- Every group A–I, and every group X decision, either fully answered or explicitly waived.
 - Every answer's downstream questions also asked + answered.
 - No "we'll figure that out later" — that's **Open questions** material; either has recommended default + owner + unblock condition, or resolved now.
 - Can write each **Decisions → Use-cases** entry (actor + trigger + flow + outcome) without inventing.
@@ -76,6 +90,15 @@ User say *"just write the spec, I'll fix it"*: comply but mark every unverified 
    *Why: becomes success metric in **Objectives**. Without it, "did this work?" has no answer.*
 4. **Who else care about this landing?** Other teams, integration partners, support, sales engineering, named stakeholder. Anyone who block rollout if not looped in.
    *Why: surface hidden veto points before plan written.*
+
+### X — What the project already does
+
+Seeded by **Read the project before the first question**: one decision per relation that is **extends**, **duplicates** or **contradicts**. No such relation → no group X; say so in the message before the first batch.
+
+1. **Extends or duplicates:** *"You already have {existing capability}. Extend it, or build {requested thing} beside it?"* Options: extend it, build beside it, replace it, each with what it costs. The question text (in chat) or `context` (in the browser) carries what the request says and what the project does today, with sources.
+   *Why: building beside something that exists gives the person two ways to do one thing and the code two places to fix; extending it changes everything that already uses it. Either is fine when chosen, not discovered in Phase 4.*
+2. **Contradicts:** *"The request says {A}; today the product does {B}. Which stands?"* Options: keep today's behaviour and change the request, change the product (naming who relies on today's behaviour), or a rule that decides per case.
+   *Why: a spec that silently overrides current behaviour breaks the people relying on it; one that silently keeps it ships something other than what was asked.*
 
 ### B — Hypothesis (falsifiable)
 
@@ -157,7 +180,7 @@ User say *"just write the spec, I'll fix it"*: comply but mark every unverified 
 3. **Reversibility**: roll back if goes badly? At what cost? One-way doors (DB migrations, breaking API changes, customer-visible names)?
    *Why: shape rollout + feature-flag scope.*
 
-After interview: read back load-bearing decisions in one paragraph (problem, customer, hypothesis or known-requirement framing, primary use cases, key states, hard deadlines, biggest risk). Ask *"anything I got wrong before I draft?"*. Only after explicit confirmation, write to disk.
+After interview: read back load-bearing decisions in one paragraph (problem, customer, hypothesis or known-requirement framing, what it extends or replaces in the project, primary use cases, key states, hard deadlines, biggest risk). Ask *"anything I got wrong before I draft?"*. Only after explicit confirmation, write to disk.
 
 ## Spec structure (fixed)
 
@@ -201,11 +224,14 @@ Numbered. Each: actor, trigger, flow (2–6 numbered steps), outcome.
 ### 4.4 Negative scope
 Bulleted, one-line reason each: deferred to v2 (link if exists), unrelated workflow, hands-off contract. Be petty.
 
+### 4.5 What exists today
+What the feature reuses, extends, replaces or must leave alone in the project, from the project read and group X. Table: existing capability (plain words) | relation (reuses / extends / replaces / kept beside / changes today's behaviour / hands-off) | decision | evidence (file paths). The evidence column is the only place in the spec with file paths: pointers for the plan, not design. Nothing exists? Say so: "Nothing in the project does this today. Looked at: {areas}."
+
 ## 5. Alternatives considered (optional)
 Each: short paragraph, what it was, why rejected. None? Say so: "Alternatives considered: none — only viable path because {reason}." Don't omit silently.
 
 ## 6. Open questions
-Each: question, recommended default, who can answer, what unblocks if answered.
+Each: question, recommended default, who can answer, needed before (planning / implementation / launch), what unblocks if answered.
 
 ## 7. Risks assumed
 Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation (or "accepted, no mitigation — see **Open questions**"), rough likelihood/severity (low/medium/high).
@@ -219,7 +245,8 @@ Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation
 
 - **Plain English over jargon.** Read by product, design, sales engineering, on-call. Acronyms expanded on first use.
 - **No code.** No SQL, migration snippets, class skeletons, JSON contracts beyond what customer literally agreed to. Code lives in plan. Exception: typed interface client team committed to (Bookmarks spec's `IBookmarkBarFolderItem` TypeScript) belongs in **Decisions → Use-cases** or **Decisions → Acceptance scenarios** — as literal contract, not implementation guidance.
-- **No file paths or app names.** "We'll add this to `core/sales/models/order.py`" plan-level.
+- **No file paths or app names**, except in the evidence column of **Decisions → What exists today**. "We'll add this to `core/sales/models/order.py`" plan-level.
+- **Exposure risks say what, never how.** "An admin of one account could see another account's orders in the export", not the steps to make it happen.
 - **No estimates.** Sizing belongs in plan.
 - **No marketing language.** "Seamlessly", "robust", "best-in-class", "delightful" — strike.
 - **Decisions decided; assumptions flagged.** Solid-feeling but unverified → move to **Open questions** or **Risks assumed**.
@@ -233,10 +260,12 @@ Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation
 - **Pre-decide implementation strategy.** Storage shape, partitioning, API surface, feature-flag mechanics — plan-level. Spec stops at "what" + "why".
 - **Skip Open questions when real unknowns exist.** Spec with no open questions on non-trivial feature suspicious.
 - **Pretty up rough thinking.** "I dunno, maybe we add tags" → don't paraphrase as "to enable tenants to enrich order metadata for downstream routing decisions". Either ask for the why or quote them: "Stated motivation: 'I dunno, maybe we add tags' — see **Open questions**, item 1."
-- **Never use `§N` shorthand for section references.** Use section names verbatim — `Business Context`, `Hypothesis`, `Objectives`, `Decisions`, `Decisions → Use-cases`, `Decisions → Acceptance scenarios`, `Decisions → Negative scope`, `Alternatives considered`, `Open questions`, `Risks assumed`. `§4.3` makes the reader count headings and breaks when the spec evolves.
+- **Never use `§N` shorthand for section references.** Use section names verbatim — `Business Context`, `Hypothesis`, `Objectives`, `Decisions`, `Decisions → Use-cases`, `Decisions → Acceptance scenarios`, `Decisions → Negative scope`, `Decisions → What exists today`, `Alternatives considered`, `Open questions`, `Risks assumed`. `§4.3` makes the reader count headings and breaks when the spec evolves.
 
 ## Checklist
 
+- [ ] Project read before the first question; every extends / duplicates / contradicts relation asked in group X with its evidence; every cited file opened.
+- [ ] Every decision matching a row of `resources/visual-decisions.md` had its picture (browser) or its evidence in the question text (chat); no picture on the others.
 - [ ] Step 0 interview run; load-bearing decisions echoed back; user confirmed before drafting.
 - [ ] Filename: `ai-plans/{YYYY-MM-DD}-{FEATURE_NAME}_SPEC.md`.
 - [ ] All seven sections in order.
@@ -247,9 +276,10 @@ Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation
 - [ ] **Decisions → State transitions & edge cases** covers state machine, edge cases, idempotency, concurrency, time-bounded rules where applicable.
 - [ ] **Decisions → Acceptance scenarios** has 3–7 scenarios covering happy / error / edge / integration paths.
 - [ ] **Decisions → Negative scope** exhaustive enough to surprise user.
+- [ ] **Decisions → What exists today** lists every relation but **new**, with decision + file evidence — or says nothing exists and where you looked.
 - [ ] **Alternatives considered** present (or explicit "none" with reason).
-- [ ] **Open questions** lists every unresolved item with default, owner, unblocks-on.
+- [ ] **Open questions** lists every unresolved item with default, owner, needed-before, unblocks-on.
 - [ ] **Risks assumed** has assumption + mitigation + likelihood/severity.
-- [ ] Body has no code, no file paths, no app names, no time estimates, no marketing language.
+- [ ] Body has no code, no file paths (outside the **What exists today** evidence column), no app names, no time estimates, no marketing language.
 - [ ] Every unverified inference in **Open questions** or **Risks assumed** — not in **Business Context** through **Decisions**.
 - [ ] No `§N` section references anywhere in the spec body. Use section names.

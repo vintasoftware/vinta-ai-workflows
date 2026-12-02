@@ -52,14 +52,14 @@ Per decision, fill in:
 - **`title`** — the question as a full sentence. **`short`** — rail label.
 - **`why`** — one sentence on why it matters. For create-spec this is the `*Why:*` line of the question bank.
 - **`context`** — Markdown. Quote back the user's earlier answers that bear on this decision ("Your journey in A2 has tags edited from the order page **and** the bulk import"). Add repo facts you found. Use a Mermaid fence when the situation is a flow or a state machine.
-- **`explainer`** — when the options need more than a sentence each to be chosen well. Inline Markdown for a few paragraphs; `{ "path": "docs/<id>-<topic>.md" }` for a comparison table plus a sequence diagram; `{ "path": "docs/<id>.html" }` only when Markdown cannot express the layout (rendered in a sandboxed iframe).
-- **`input.options[]`** — every option carries `label`, `description`, and **`consequences`**: what picking it implies downstream — a new plan phase, a one-way door, a dependency on another team, a cost. Mark the default with `recommended: true` (at most one). Use `tags` for the one-glance signal (`{label: "One-way door", tone: "warn"}`). Set `allow_other: true` when the list might be incomplete.
+- **`explainer`** — when the options need more than a sentence each to be chosen well. Inline Markdown for a few paragraphs; `{ "path": "docs/<id>-<topic>.md" }` for a comparison table plus a sequence diagram; `{ "path": "docs/<id>-<topic>.html" }` when the person has to *see* the options: components side by side, a coloured comparison table, a screen before and after, an annotated mock-up. Build HTML explainers from the kit, under [HTML explainers](#html-explainers).
+- **`input.options[]`** — every option carries `label`, `description`, and **`consequences`**: what picking it implies downstream — a new plan phase, a one-way door, a dependency on another team, a cost. Mark the default with `recommended: true` (at most one). Use `tags` for the one-glance signal (`{label: "One-way door", tone: "warn"}`). Set `allow_other: true` when the list might be incomplete. An option's own `explainer` shows behind **Show details** on its card: use it when one option has to be seen before it is picked (what its screen would look like), and keep it narrow.
 - **`input.type`** — `single`, `multi`, `text`, or `confirm`. Use `text` only for genuinely open answers (the problem narrative, a journey walk-through). Everything with a finite answer set gets options, same rule as `AskUserQuestion` in chat.
 - **`waivable`** — leave on (default) so the user can mark a decision not applicable; the answer comes back as `waived`, which is an explicit out-of-scope signal, not an unknown.
 
 Round-level: **`intro`** says what this round is about and what changed. **`replies[]`** answers every question the user asked in the previous round's `questions[]` — quote the question, answer in Markdown, set `decision_id` so it shows next to the decision. If an answer could change a decision already made, re-ask that decision in this round with the new information in its `context`.
 
-See [resources/examples/round-01.json](resources/examples/round-01.json) and [resources/examples/docs/D4-concurrency.md](resources/examples/docs/D4-concurrency.md) for a complete round with an explainer document.
+See [resources/examples/round-01.json](resources/examples/round-01.json) for a complete round, with a Markdown explainer ([docs/D4-concurrency.md](resources/examples/docs/D4-concurrency.md)), an HTML explainer built from the kit ([docs/X1-existing-labels.html](resources/examples/docs/X1-existing-labels.html)) and an option-level explainer.
 
 ### 3. Block until the round is submitted
 
@@ -103,6 +103,32 @@ After the artefact is written. `status` prints the server state and which rounds
 - Markdown renders with GitHub-flavoured tables and Mermaid fences; HTML explainers render in a sandboxed iframe (`allow-scripts`, no same-origin). Raw HTML inside Markdown is shown as text.
 - Light and dark themes follow the OS, or the toggle in the top bar — the same theme setting as maestro's run monitor.
 
+## HTML explainers
+
+An HTML explainer is your own page inside the decision. [resources/explainer-kit.html](resources/explainer-kit.html) holds a small set of patterns that read well there, each shown once with invented data:
+
+| Pattern | For |
+| --- | --- |
+| **Evidence** | What the request says next to what the project does today, each with its source line |
+| **Side by side** | Two or three options or components as cards, the recommended one marked, each with its gains and costs |
+| **Comparison table** | Options as columns, criteria as rows, each cell coloured *and* worded |
+| **Before and after** | The same screen or text today and as proposed, with what changes outlined |
+| **Annotated mock-up** | A neutral wireframe of a screen with numbered pins explained below it; `.ghost` and the **Not designed** tag for a case nobody has designed |
+| **Lanes** | Something that unfolds over time, one lane per path, the bad ending marked |
+
+Copy the kit's `<script>` and `<style>` blocks into `docs/<id>-<topic>.html`, then the markup of the patterns the decision needs. Drop the patterns you do not use. Flows, state machines and sequences stay in Mermaid, in `context` or a `.md` explainer: the page draws those itself.
+
+What the page gives an HTML explainer, and the rules that follow from it:
+
+- **A sandboxed iframe with no same-origin access.** Scripts run; the document cannot reach the page, the interview API or its token.
+- **Self-contained.** Relative links to other files under `docs/` do not carry the access token, so a separate stylesheet, script or image fails to load. Inline everything. Images are inline SVG.
+- **No network.** No web fonts, CDNs, analytics or remote images. The interview may be read offline, and a remote request leaks that it happened. Use the system font stack the kit uses.
+- **A fixed frame.** The decision's explainer is about 700 px wide and 480 px tall; anything taller scrolls inside the frame. An option's explainer is about 330 px wide. Fit one screen: if the picture needs more, split it between the decision's explainer and the options' explainers, or move the table to Markdown. No wide tables in an option explainer.
+- **Light and dark.** Inside the frame, `prefers-color-scheme` follows the OS, not the page's theme toggle. So the page passes its own theme in the frame's URL as `#theme=light` or `#theme=dark`, and reloads the frame when the person flips the toggle. The kit reads that fragment, falls back to the OS when it is absent (an older maestro), and paints its own background in both modes. Keep the kit's `<script>` and colour variables rather than writing colours by hand, so both modes stay readable.
+- **Small.** At most 50 KB per file, kit included. A bigger file means too much in one picture.
+- **Invented data.** No real customer, person or record; `example.com` addresses. A screen drawn in the product's look takes its colours from the project's theme tokens or design file, overriding the kit's variables, never from a guess.
+- **Colour never carries meaning alone.** Every coloured cell or step also says what it means.
+
 ## Pitfalls
 
 - **Dumping the whole question bank into round 1.** The form removes the friction that kept chat rounds small; keep them small anyway. Later groups depend on earlier answers, and the context you quote back is what makes the screens worth having.
@@ -111,6 +137,8 @@ After the artefact is written. `status` prints the server state and which rounds
 - **Treating `waived` as unknown.** It is the user saying "not applicable". Put it in negative scope.
 - **Writing `round-2.json`.** Two digits: `round-02.json`. The server lists only `round-NN.json`, and the body's `round` must match the number in the filename.
 - **Explainer paths outside `docs/`.** The server refuses them. Keep docs under `<interview-dir>/docs/` and reference them as `docs/<file>`.
+- **An HTML explainer that loads anything.** A stylesheet next to it, a web font, a CDN script: none of them load in the frame. Inline it, from the kit.
+- **A picture on every decision.** A picture that repeats the text above it teaches the person to skip pictures. Draw one when seeing the options changes the choice.
 - **Forgetting to tell the user the URL.** In headless or sandboxed sessions the browser does not open on its own.
 - **Leaving the server running across interviews.** One server per interview dir; `stop` when the artefact is written.
 - **A `wait` longer than the harness allows.** The default is an hour; a harness that caps a command at ten minutes kills it first. Pass `--timeout` under the cap and loop on exit code `124`.
