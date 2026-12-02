@@ -225,6 +225,12 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A hosted plan session's `DONE` checks the plan the way `vinta-ai-maestro
+  validate` does.** It now layers the workflow over `.vinta-ai-workflows.yaml`
+  first, so a typed gate such as `{"type": "test"}` takes its command from
+  `commands.test_unit` instead of failing the claim with `validate: 1 issue
+  (first at /gates/test)` while `validate` itself passes. The session used to
+  stall there after its retries.
 - **The interview on a New feature session page has room again.** While a
   round waits for answers, the agent's transcript moves under the interview
   instead of beside it, and the interview lays out its decision rail and

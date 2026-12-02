@@ -748,6 +748,7 @@ export class AuthoringHost {
       repoDir,
       interviewDir: this.interviewDir(record),
       plansDir: join(repoDir, ...plansDir.split('/')),
+      config: readConfig(repoDir),
     }
     const block = ran.askedThroughTool ? null : parseStatusBlock(ran.lastText)
     if (block === null) {

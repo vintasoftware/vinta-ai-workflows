@@ -16,7 +16,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { type Architecture, componentsToBuild } from '../architecture/document.ts'
 import { readArchitectureFile } from '../architecture/files.ts'
 import { hasAnswers, readRound } from '../interview/store.ts'
-import { parseWorkflow } from '../validate.ts'
+import type { ProjectConfig } from '../config/project-config.ts'
+import { resolveWorkflow } from '../config/resolve.ts'
 
 export type StatusBlock =
   | { readonly status: 'AWAITING_ANSWERS'; readonly round: number }
@@ -100,6 +101,12 @@ export interface ClaimContext {
   readonly interviewDir: string
   /** Absolute. */
   readonly plansDir: string
+  /**
+   * The project's `.vinta-ai-workflows.yaml`, which a workflow is layered over
+   * before it is checked, as `validate` and a run do: a typed gate takes its
+   * command from there. Absent or null checks the workflow on its own.
+   */
+  readonly config?: ProjectConfig | null
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -153,7 +160,7 @@ export function checkArtifacts(context: ClaimContext, artifacts: readonly string
       continue
     }
     if (real.endsWith('.workflow.json')) {
-      const issues = workflowIssues(real)
+      const issues = workflowIssues(real, context.config ?? null)
       if (issues !== null) failures.push(`${shown}: validate: ${issues}`)
     }
     if (real.endsWith('.architecture.json')) failures.push(...architectureFailures(context, real, shown))
@@ -210,14 +217,14 @@ export function architectureCoverage(plan: string, architecture: Architecture, s
 }
 
 /** A count and the first issue's path, or null when the document is valid. */
-function workflowIssues(path: string): string | null {
+function workflowIssues(path: string, config: ProjectConfig | null): string | null {
   let raw: unknown
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'))
   } catch {
     return 'not valid JSON'
   }
-  const parsed = parseWorkflow(raw)
+  const parsed = resolveWorkflow(raw, config)
   if (parsed.ok) return null
   const first = parsed.issues[0]
   const where = first === undefined ? '' : ` (first at /${first.path.join('/')})`

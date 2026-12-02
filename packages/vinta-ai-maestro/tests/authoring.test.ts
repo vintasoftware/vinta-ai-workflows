@@ -215,6 +215,30 @@ describe('claims', () => {
     expect(checkRound(context, 1)).toEqual({ ok: false, failures: ['round-01.json: already answered'] })
   })
 
+  it('validates a workflow over the project config, as `validate` does', () => {
+    const { repo } = project()
+    // A typed gate with no command: valid only once the project supplies one.
+    writeFileSync(
+      join(repo, 'ai-plans', 'widgets.workflow.json'),
+      JSON.stringify({
+        schema_version: 1,
+        id: 'widgets',
+        base_branch: 'main',
+        defaults: { model: 'sonnet' },
+        resources: { lane: { capacity: 2, kind: 'worktree' } },
+        gates: { test: { type: 'test', timeout_s: 900 } },
+        nodes: [{ id: 'p1', name: 'One', prompt_ref: 'plan.md#phase-1', gates: ['test'] }],
+      }),
+    )
+    const context = { repoDir: repo, interviewDir: join(repo, 'iv'), plansDir: join(repo, 'ai-plans') }
+    const alone = checkArtifacts(context, ['ai-plans/widgets.workflow.json'])
+    expect(alone.ok).toBe(false)
+    if (!alone.ok) expect(alone.failures[0]).toMatch(/validate: 1 issue \(first at \/gates\/test/)
+    expect(
+      checkArtifacts({ ...context, config: { commands: { test_unit: 'npm test' } } }, ['ai-plans/widgets.workflow.json']),
+    ).toEqual({ ok: true, artifacts: ['ai-plans/widgets.workflow.json'] })
+  })
+
   it('holds artifacts only inside the plans directory, symlinks followed, workflows validated', () => {
     const { repo } = project()
     const context = { repoDir: repo, interviewDir: join(repo, 'iv'), plansDir: join(repo, 'ai-plans') }
