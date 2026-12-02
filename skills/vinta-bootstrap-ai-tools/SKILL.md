@@ -295,7 +295,7 @@ Write the file now (before any sub-skill runs). Populate from the interview grou
 # yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows@<pkg version>/schemas/vinta-ai-workflows-config.v1.schema.json
 
 schema_version: 1
-vinta_ai_workflows_version: <pkg version detected at install time>
+vinta_ai_workflows_version: <the installed package's version: the `version:` line of this skill's `.installed-by-vinta-ai-workflows` on a copy install, else `version` in the `package.json` two directories above this skill's real path>
 last_synced_at: <ISO 8601 now>
 
 project:

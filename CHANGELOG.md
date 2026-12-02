@@ -225,6 +225,17 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`install --copy` makes each copied skill self-contained.** A copy has no
+  package around it, so the bootstrap skills' links to the package's
+  `schemas/` dangled, and the bootstrap agent fetched the published schema
+  from unpkg instead. That schema can be older than the skills it is checked
+  against: a fresh-project run rejected `project.design_md`, required
+  `commands.lint` and left out `commands.typecheck`, none of which the
+  installed skills say. The CLI now copies each schema a skill's markdown
+  links to into `<skill>/schemas/` and points the link there. The
+  `.installed-by-vinta-ai-workflows` marker also records `version:`, which
+  `vinta-bootstrap-ai-tools` writes as `vinta_ai_workflows_version`. It says
+  where to read it for both copy and link installs.
 - **`plan-feature` for a project without e2e no longer mentions e2e specs.**
   One line about the phase's request-level test sat outside the
   `<!-- e2e:start/end -->` markers, so `vinta-derive-skills`' promise of a

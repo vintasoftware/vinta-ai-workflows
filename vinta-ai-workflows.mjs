@@ -25,7 +25,8 @@
 //   --skills <a,b,c>          Subset of skills (default: all skills under ./skills).
 //   --copy                    Copy files instead of symlinking. Survives repo
 //                             deletion but won't pick up upstream skill updates
-//                             without re-running `update`.
+//                             without re-running `update`. Each copy carries the
+//                             schemas its markdown links to.
 //   --dry-run, -n             Show planned changes; touch nothing.
 //
 // The vinta- skills are one-shot bootstrappers — install, run them once via
@@ -44,6 +45,8 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const SKILLS_SRC = resolve(SCRIPT_DIR, 'skills');
+const SCHEMAS_SRC = resolve(SCRIPT_DIR, 'schemas');
+const PKG_VERSION = JSON.parse(readFileSync(join(SCRIPT_DIR, 'package.json'), 'utf8')).version;
 const MARKER = '.installed-by-vinta-ai-workflows';
 
 // ── Vendor target paths ──────────────────────────────────────────────────
@@ -287,9 +290,10 @@ function install(opts) {
 
       if (opts.copy) {
         cpSync(src, dest, { recursive: true });
+        bundleSchemas(src, dest);
         writeFileSync(
           join(dest, MARKER),
-          `Installed by vinta-ai-workflows (vinta-ai-workflows.mjs)\nsource: ${src}\n`,
+          `Installed by vinta-ai-workflows (vinta-ai-workflows.mjs)\nsource: ${src}\nversion: ${PKG_VERSION}\n`,
         );
       } else {
         // Relative to where the link really lives: a target reached through a symlinked
@@ -302,6 +306,37 @@ function install(opts) {
     }
     if (git && installed.length) addExcludes(git, installed);
   }
+}
+
+// A copy has no package around it, so the skill's `](../../schemas/…)` links would
+// dangle. Copy each schema a markdown file links to into `<dest>/schemas/` and point the
+// link there.
+function bundleSchemas(src, dest) {
+  const linked = new Set();
+  for (const file of markdownFiles(dest)) {
+    const from = dirname(join(src, relative(dest, file)));
+    const text = readFileSync(file, 'utf8');
+    const next = text.replace(/\]\(([^)\s#]+)(#[^)\s]*)?\)/g, (whole, target, anchor = '') => {
+      const abs = resolve(from, target);
+      if (!abs.startsWith(SCHEMAS_SRC + sep) || !existsSync(abs)) return whole;
+      const name = relative(SCHEMAS_SRC, abs);
+      linked.add(name);
+      return `](${relative(dirname(file), join(dest, 'schemas', name)).split(sep).join('/')}${anchor})`;
+    });
+    if (next !== text) writeFileSync(file, next);
+  }
+  for (const name of linked) {
+    mkdirSync(dirname(join(dest, 'schemas', name)), { recursive: true });
+    cpSync(join(SCHEMAS_SRC, name), join(dest, 'schemas', name));
+  }
+}
+
+function markdownFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) return markdownFiles(p);
+    return e.isFile() && e.name.endsWith('.md') ? [p] : [];
+  });
 }
 
 function ownedByInstaller(dest, st) {

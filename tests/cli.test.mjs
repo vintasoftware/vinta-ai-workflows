@@ -109,3 +109,24 @@ test('a plain vendor skills dir installs as before', () => {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('a copy carries the schemas its skill links to, and records the package version', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'vaw-cli-'));
+  try {
+    cli(tmp, 'install', '--tool', 'claude-code', '--skills', 'vinta-bootstrap-ai-tools', '--copy');
+    const skill = join(tmp, '.claude/skills/vinta-bootstrap-ai-tools');
+    const body = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+    assert.doesNotMatch(body, /\]\(\.\.\/\.\.\/schemas\//);
+    assert.match(body, /\]\(schemas\/vinta-ai-workflows-config\.v1\.schema\.json\)/);
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(skill, 'schemas/vinta-ai-workflows-config.v1.schema.json'), 'utf8')),
+      JSON.parse(readFileSync(join(REPO_ROOT, 'schemas/vinta-ai-workflows-config.v1.schema.json'), 'utf8')),
+    );
+    const { version } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+    assert.match(readFileSync(join(skill, '.installed-by-vinta-ai-workflows'), 'utf8'), new RegExp(`^version: ${version}$`, 'm'));
+    cli(tmp, 'uninstall', '--tool', 'claude-code', '--skills', 'vinta-bootstrap-ai-tools');
+    assert.equal(existsSync(join(tmp, '.claude/skills')), false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
