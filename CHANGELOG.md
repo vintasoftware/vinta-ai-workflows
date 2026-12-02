@@ -43,6 +43,17 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   wide for an option's explainer, 50 KB at most. Its example round gains
   an HTML explainer and an option-level explainer. Both skills now copy as
   whole directories (`SKILL.md` + `resources/`).
+- **A renderer for the plan-execution skills.** `vinta-derive-skills` now
+  ships `resources/render-plan-execution.mjs`, which is dependency-free.
+  The bootstrap agent writes the project's placeholder values to a JSON
+  file. The script then expands the includes, binds the commit-strategy
+  blocks, substitutes the values and applies the no-linter rewrites. It
+  writes `implement-plan`, `implement-phase`, `review-phase`,
+  `integrate-phase` (both variants under `ask`) and `amend-plan`. `list`
+  prints the values a strategy needs, and `render` writes nothing when a
+  value is missing or a marker would survive. `check` validates every
+  rendered skill: names, leftovers, dead links and a complete unit.
+  Before this, each bootstrap agent wrote its own throwaway renderer.
 
 ### Changed
 
@@ -119,6 +130,12 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`integrate-phase`'s branch-naming section rendered from one rule.**
+  Its template included `partials/commit-strategy/<RESOLVED>.md`, while
+  `vinta-derive-skills` documented a `{{BRANCH_NAMING_BLOCK}}` placeholder
+  and also listed `<RESOLVED>` as a runtime slot to leave verbatim. The
+  template now uses `{{BRANCH_NAMING_BLOCK}}`, like the section's other
+  commit-strategy blocks.
 - **HTML explainers on maestro's interview page follow its theme toggle.**
   Inside the sandboxed frame, dark mode followed the OS, so a person who
   picked dark on a light OS saw a light explainer, and the frame painted
