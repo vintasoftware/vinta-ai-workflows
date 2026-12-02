@@ -225,6 +225,12 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A Mermaid diagram that cannot be drawn no longer breaks maestro's page.**
+  Mermaid used to leave its "Syntax error in text" graphic at the end of the
+  document, outside the layout. Now the interview, spec, plan and
+  architecture views show the diagram's source in its place, under a warning
+  that it could not be drawn, with a **Show error** button that opens
+  Mermaid's full error in a dialog.
 - **`install --copy` makes each copied skill self-contained.** A copy has no
   package around it, so the bootstrap skills' links to the package's
   `schemas/` dangled, and the bootstrap agent fetched the published schema
