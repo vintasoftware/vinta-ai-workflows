@@ -15,7 +15,7 @@ The flow is destructive (force-push). Every modification is gated on user confir
 ## Working assumptions
 
 - Repo: {{PROJECT_NAME}} ({{STACK_SUMMARY}}). Conventions: [AGENTS.md](../../../AGENTS.md).
-- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_PLAN.md`](../../../{{PLAN_DIR}}/).
+- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-feature-name/YYYY-MM-DD-FEATURE_NAME_PLAN.md`](../../../{{PLAN_DIR}}/), one folder per feature holding its spec, architecture, plan, workflow and tracking. Below, `{plan-path}` is the plan file and `{plan-dir}` the folder holding it (`{{PLAN_DIR}}/` itself for a plan written before feature folders).
 - Lint: `{{LINT_CMD}}`.{{FORMAT_NOTE}}
 - Type / build gate: `{{BUILD_CMD}}`{{TYPECHECK_NOTE}}.
 - Unit / integration tests: `{{TEST_CMD}}`{{SCOPED_TEST_NOTE}}.
@@ -45,7 +45,7 @@ The flow is destructive (force-push). Every modification is gated on user confir
 
 ## Step 0 — Understand the change + parse the plan
 
-1. **Identify the plan file.** Same logic as the [implement-plan "Locate + parse plan" step](../implement-plan/SKILL.md#step-0--locate--parse-plan): an `AskUserQuestion` (header `Plan file`) offering the 2–4 best-matching plans from `ls -t {{PLAN_DIR}}/` (most recent first; the free-text field covers any other path).
+1. **Identify the plan file.** Same logic as the [implement-plan "Locate + parse plan" step](../implement-plan/SKILL.md#step-0--locate--parse-plan): an `AskUserQuestion` (header `Plan file`) offering the 2–4 best-matching plans from `ls -t {{PLAN_DIR}}/*/*_PLAN.md {{PLAN_DIR}}/*_PLAN.md` (most recent first; the free-text field covers any other path).
 
 2. **Capture the requested change.** The user's prompt is the source. If vague, interview via `AskUserQuestion`:
    - *"Which phases are affected?"* — enumerate phase ids from the plan's **Phased Rollout** section.
@@ -55,7 +55,7 @@ The flow is destructive (force-push). Every modification is gated on user confir
 
 3. **Parse the plan.** Same structured fields as [implement-plan's "Extract structured fields" step](../implement-plan/SKILL.md#step-0--locate--parse-plan): plan id, **Goals + Non-goals** / **Guiding Decisions** / **Data Model Changes** / phase records from **Phased Rollout** / **Risk & Rollout Notes** through **Touch List**.
 
-4. **Read the tracking directory** `{{PLAN_DIR}}/TRACKING_{plan-id}/` if present: `run.md` carries the `run_options` (including worktree state → `WORKROOT`, and the resolved dependency graph), each `phase-{id}.md` carries that phase's branch, base, and model, and `waves/wave-{N}.md` records which lane branches were merged where. A plan run before the directory layout has a single `TRACKING_{plan-id}.md` — read it the same way. If neither exists → `git -C <WORKROOT> branch -a | grep plan/{plan-id-kebab}` to enumerate pushed phase, `integ-`, and `wave-` branches.
+4. **Read the tracking directory** `{plan-dir}/TRACKING_{plan-id}/` if present: `run.md` carries the `run_options` (including worktree state → `WORKROOT`, and the resolved dependency graph), each `phase-{id}.md` carries that phase's branch, base, and model, and `waves/wave-{N}.md` records which lane branches were merged where. A plan run before the directory layout has a single `TRACKING_{plan-id}.md` — read it the same way. If neither exists → `git -C <WORKROOT> branch -a | grep plan/{plan-id-kebab}` to enumerate pushed phase, `integ-`, and `wave-` branches.
 
 5. **Build a per-phase state map.** For every phase in the plan, record:
 
@@ -209,7 +209,7 @@ Work inside `<WORKROOT>`. `cd` into it before any command.
 
 ## Read first
 1. AGENTS.md — repo conventions.
-2. {{PLAN_DIR}}/{plan-filename}, the **Goals + Non-goals**, **Guiding Decisions**, and **Data Model Changes** sections, plus the rewritten phase body inside **Phased Rollout**.
+2. {plan-path}, the **Goals + Non-goals**, **Guiding Decisions**, and **Data Model Changes** sections, plus the rewritten phase body inside **Phased Rollout**.
 3. The current diff: `git -C <WORKROOT> diff {base}...HEAD` — what's already on this branch.
 
 ## What changed in the plan (verbatim)
@@ -321,7 +321,7 @@ Always include in the publish-log block at the bottom of the file:
 
 ### 4g. Update tracking
 
-Update `{{PLAN_DIR}}/TRACKING_{plan-id}/phase-{id}.md` for the rewritten phase (and `run.md` when the graph itself changed):
+Update `{plan-dir}/TRACKING_{plan-id}/phase-{id}.md` for the rewritten phase (and `run.md` when the graph itself changed):
 - Append to its `Completed Phases` entry: `Amended YYYY-MM-DD: <summary>; new SHA <x>; force-pushed`.
 - Don't remove the original summary — keep history.
 

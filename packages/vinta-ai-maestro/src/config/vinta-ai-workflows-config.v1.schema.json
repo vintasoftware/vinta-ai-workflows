@@ -259,6 +259,11 @@
           "type": "string",
           "enum": ["enabled", "disabled"]
         },
+        "plan-architecture": {
+          "description": "Decide and record a feature's architecture between its spec (and agreed prototype) and its implementation plan. The agent interviews the person first (in `interview-ui`'s browser rounds with Mermaid context, container, sequence, data-model and state diagrams, or in chat), then writes `<feature-folder>/<id>.architecture.json` (`architecture.v1`: components, key flows, data model, ADR-style decisions, risks, open questions, traceability, build order) beside the spec, plus its rendered `_ARCHITECTURE.md`, and takes it through review on `vinta-ai-maestro`'s architecture page or in chat until the person approves it. `plan-feature` then plans from the approved architecture. Copy-verbatim foundation skill (bucket A), opt-in, user-invoked and optional per feature. Recommended when `interview-ui` is `enabled`; works in chat without it.",
+          "type": "string",
+          "enum": ["enabled", "disabled"]
+        },
         "deslop-comments": {
           "description": "Rewrite comments and doc blocks touched during the current task into Simple English — strip AI-slop vocabulary and negative framing, comment-only (no renames, no behavior change). Copy-verbatim foundation skill (bucket A), always shipped: `vinta-ai-maestro`'s `deslop` chore runs it on every phase once the review approves, and `integrate-phase` / `amend-plan` run it over the PR-context prose they write. Set `disabled` only if a project deliberately opts out of both comment passes.",
           "type": "string",
@@ -355,7 +360,7 @@
       "default": []
     },
     "maestro": {
-      "description": "Project-wide defaults for `vinta-ai-maestro` runs, layered UNDER every plan's `ai-plans/*.workflow.json`: a plan's own value wins, and a run's mid-run amendments win over both. Maps keyed by id (`resources`, `chores`, `codegen`, `project.databases`, `project.services`) merge per id with the plan's entry replacing the project's whole; a typed gate merges field by field; lists replace. Shapes are the workflow schema's (`workflow.v1.schema.json`) — maestro validates them strictly at load. A run follows its plan branch (`plan/<workflow-id>/base`): committing a change to this file on that branch applies it to the live run. Absent: every plan carries everything itself.",
+      "description": "Project-wide defaults for `vinta-ai-maestro` runs, layered UNDER every plan's `ai-plans/<feature>/<feature>.workflow.json`: a plan's own value wins, and a run's mid-run amendments win over both. Maps keyed by id (`resources`, `chores`, `codegen`, `project.databases`, `project.services`) merge per id with the plan's entry replacing the project's whole; a typed gate merges field by field; lists replace. Shapes are the workflow schema's (`workflow.v1.schema.json`) — maestro validates them strictly at load. A run follows its plan branch (`plan/<workflow-id>/base`): committing a change to this file on that branch applies it to the live run. Absent: every plan carries everything itself.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

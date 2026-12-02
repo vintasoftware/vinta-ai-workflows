@@ -52,6 +52,7 @@ export const interviewDirFor = (id: string): string => `${INTERVIEWS_ROOT.replac
 
 const SESSION_PREFIX: Readonly<Record<AuthoringSkill, string>> = {
   'create-spec': 'spec',
+  'plan-architecture': 'arch',
   'plan-feature': 'plan',
   'build-prototype': 'proto',
 }

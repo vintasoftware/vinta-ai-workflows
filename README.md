@@ -38,12 +38,17 @@ After bootstrap, the project ships with **three foundation skills** that take a 
    raw prompt / ticket
             │
             ▼
-   ┌─────────────────┐    ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md
+   ┌─────────────────┐    ai-plans/<date>-<feature>/…_SPEC.md
    │   create-spec   │───►  what + why (Business Context, Hypothesis,
    └─────────────────┘      Use-cases, Acceptance, Negative scope,
             │               Open questions, Risks)
             ▼
-   ┌─────────────────┐    ai-plans/YYYY-MM-DD-FEATURE_NAME_PLAN.md
+   ┌─────────────────┐    optional: ai-plans/<date>-<feature>/….architecture.json
+   │plan-architecture│───►  structure (diagrams, components, flows,
+   └─────────────────┘      data model, decisions with options weighed)
+            │
+            ▼
+   ┌─────────────────┐    ai-plans/<date>-<feature>/…_PLAN.md
    │  plan-feature   │───►  how + when (Goals, Decisions, Data Model,
    └─────────────────┘      Phased Rollout, Touch List, Risks)
             │
@@ -67,7 +72,7 @@ The bootstrap skills are **one-shot**. They scaffold the project once and are re
 
 **What it does:** interviews the requester before drafting — never turns a vague prompt into a plausible-sounding spec by guessing. The interview covers Business Context, Hypothesis, Objectives, Use-cases, State transitions, Acceptance scenarios, Negative scope, Alternatives considered, Open questions, and Risks assumed.
 
-**Output:** `ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md` with the fixed section structure above. `YYYY-MM-DD` = today; `FEATURE_NAME` = `UPPERCASE_WITH_UNDERSCORES`.
+**Output:** `ai-plans/YYYY-MM-DD-feature-name/YYYY-MM-DD-FEATURE_NAME_SPEC.md` with the fixed section structure above. `YYYY-MM-DD` = today; `FEATURE_NAME` = `UPPERCASE_WITH_UNDERSCORES`. The spec creates the feature's folder, and everything later for the feature (architecture, plan, workflow, reviews, tracking) is written into it.
 
 **Hand-off:** confirm scope with the requester, then move to `plan-feature`. The spec is the contract; the plan is the build pipeline. Plans without specs produce plausible-sounding but unverified work.
 
@@ -85,7 +90,7 @@ The bootstrap skills are **one-shot**. They scaffold the project once and are re
 
 Phases are sized so the slowest path (e.g. cross-repo producer wiring, external integration approval) starts in Phase 1 and fast in-repo work fills in behind. Large mutation phases get split (`4a / 4b / 4c`) rather than monolithic.
 
-**Output:** `ai-plans/YYYY-MM-DD-FEATURE_NAME_PLAN.md`. Same `FEATURE_NAME` prefix as the spec so `ls ai-plans/` groups pairs.
+**Output:** `ai-plans/YYYY-MM-DD-feature-name/YYYY-MM-DD-FEATURE_NAME_PLAN.md` and its `YYYY-MM-DD-feature-name.workflow.json`, in the spec's folder.
 
 **Hand-off:** review the plan with the team — feature-flag decision, phase boundaries, cross-repo dependencies, rollback story. Once approved, move to `implement-plan`.
 
@@ -129,7 +134,7 @@ Each phase's PR (or branch, depending on the project's PR policy captured at boo
 
 **Alternative: modular commits.** Teams that prefer one branch + one PR per plan can set `policies.commit_strategy: modular-commits` in `.vinta-ai-workflows.yaml`. Under that mode, every phase pushes its **atomic unit commits** (one per service, use-case wire-up, init export, serializer field, refactor, or bug fix — tests in the same commit as code) to a single `plan/<feature-kebab>` branch; the PR opens once after Phase 1 review and gets updated as later phases push. The third option, `commit_strategy: ask`, prompts `implement-plan` at Step 0 (alongside the existing `pause_between_phases` / `generate_inline_comments` opt-ins) and caches the answer in the tracking file. Default is `stacked-branches` — the model documented above. See [`schemas/vinta-ai-workflows-config.v1.schema.json`](schemas/vinta-ai-workflows-config.v1.schema.json) for the field definition.
 
-**Tracking directory** — `ai-plans/TRACKING_<feature-kebab>/`. The orchestrator writes it from `git diff` + the agent's report (not the agent's narration): `run.md` for run options, the resolved dependency graph, and the lane pool; one `phase-<id>.md` per phase (status, model used, branch, base, wave, e2e+screenshots when applicable, 5–15 line summary); `waves/wave-<N>.md` for each integration merge. It is a directory rather than one file so concurrent lanes never write the same path — each phase's entry is committed on that phase's own branch, which keeps wave merges clean. Acts as the durable context handoff between phase prompts, scoped per phase to its own dependencies. Deleted on plan completion.
+**Tracking directory** — `ai-plans/<feature-folder>/TRACKING_<feature-kebab>/`, beside the plan. The orchestrator writes it from `git diff` + the agent's report (not the agent's narration): `run.md` for run options, the resolved dependency graph, and the lane pool; one `phase-<id>.md` per phase (status, model used, branch, base, wave, e2e+screenshots when applicable, 5–15 line summary); `waves/wave-<N>.md` for each integration merge. It is a directory rather than one file so concurrent lanes never write the same path — each phase's entry is committed on that phase's own branch, which keeps wave merges clean. Acts as the durable context handoff between phase prompts, scoped per phase to its own dependencies. Deleted on plan completion.
 
 **Phases the orchestrator never auto-executes:**
 
@@ -188,11 +193,15 @@ The script bails early with `missing dependency: <name>` if any are absent. If a
 
 ```
 # Day 1 — discovery + scoping
-/create-spec           # interview → ai-plans/2026-05-12-CHECKOUT_FLOW_SPEC.md
+/create-spec           # interview → ai-plans/2026-05-12-checkout-flow/2026-05-12-CHECKOUT_FLOW_SPEC.md
 # review with team, iterate
 
+# Optional — architecture, when the feature crosses a boundary or has more than one shape
+/plan-architecture     # interview with diagrams → ai-plans/2026-05-12-checkout-flow/2026-05-12-checkout-flow.architecture.json
+                       # + its rendered _ARCHITECTURE.md; reviewed and approved before planning
+
 # Day 2 — planning
-/plan-feature          # reads spec → ai-plans/2026-05-12-CHECKOUT_FLOW_PLAN.md
+/plan-feature          # reads spec (and the approved architecture) → ai-plans/2026-05-12-checkout-flow/2026-05-12-CHECKOUT_FLOW_PLAN.md
 # review feature flag, phase boundaries, rollback story
 
 # Day 3+ — execution
@@ -211,7 +220,7 @@ Standalone re-invocation works at every step — kick `create-spec` again when t
 
 Quick inventory of what `vinta-bootstrap-ai-tools` writes into your repo's `ai-tools/` layout — plus `AGENTS.md` at the repo root, the one artifact that lives outside it — and exposes via per-vendor wiring at `.claude/skills/`, `.agents/skills/`, etc. Two disclaimers up front:
 
-> **Optional foundation skills are gated by the bootstrap interview.** `systematic-debugging`, `add-e2e-test`, `add-env-var`, `add-one-off-script`, `prepare-worktree`, `thermo-nuclear-code-quality-review`, and `handoff-to-client` ship **only** if the user says yes during `vinta-bootstrap-ai-tools` Step 0 (or later opts in via `vinta-sync-ai-tools`). They are not in every bootstrapped project. The opt-in is recorded in `.vinta-ai-workflows.yaml` under `foundation_skills.*.enabled` and is sticky across syncs.
+> **Optional foundation skills are gated by the bootstrap interview.** `systematic-debugging`, `add-e2e-test`, `add-env-var`, `add-one-off-script`, `prepare-worktree`, `thermo-nuclear-code-quality-review`, `handoff-to-client`, and `plan-architecture` ship **only** if the user says yes during `vinta-bootstrap-ai-tools` Step 0 (or later opts in via `vinta-sync-ai-tools`). They are not in every bootstrapped project. The opt-in is recorded in `.vinta-ai-workflows.yaml` under `foundation_skills.*.enabled` and is sticky across syncs.
 >
 > **Stack-specific skills and sub-agents are user-supplied.** This package ships **detection signals + category lists** per stack ([resources/stacks/](skills/vinta-bootstrap-ai-tools/resources/stacks/) — Django, Medplum, Next.js App Router, Python package, TypeScript monorepo), not the bodies. When a stack is detected, the orchestrator asks the user for a path / URL to their team's existing template. If no template exists, the category is recorded as a gap in the final summary, not auto-drafted. Bodies are project- and team-specific; one shared template doesn't fit every team's conventions.
 
@@ -233,8 +242,9 @@ Land at `ai-tools/skills/<name>/SKILL.md`. Always-on unless flagged optional.
 
 | Skill | Status | What it does |
 |---|---|---|
-| [`create-spec`](skills/vinta-derive-skills/resources/foundation-skills/create-spec/SKILL.md) | always | Interview-driven spec doc from a raw prompt / ticket → `ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. |
-| [`plan-feature`](skills/vinta-derive-skills/resources/foundation-skills/plan-feature/SKILL.md) | always | Phased delivery plan from the matching spec → `ai-plans/YYYY-MM-DD-FEATURE_NAME_PLAN.md`. |
+| [`create-spec`](skills/vinta-derive-skills/resources/foundation-skills/create-spec/SKILL.md) | always | Interview-driven spec doc from a raw prompt / ticket → `ai-plans/<date>-<feature>/…_SPEC.md`, in a new folder for the feature. |
+| [`plan-architecture`](skills/vinta-derive-skills/resources/foundation-skills/plan-architecture/SKILL.md) | opt-in (recommended with `interview-ui`) | Optional step between spec and plan: interviews the structural decisions with Mermaid diagrams per option, then writes `ai-plans/<date>-<feature>/<id>.architecture.json` (`architecture.v1`: context, components, flows, data model, ADRs with the options weighed, risks, traceability, build order) and its rendered `_ARCHITECTURE.md`. Reviewed on maestro's architecture page or in chat; `plan-feature` then follows it and cites its ids. |
+| [`plan-feature`](skills/vinta-derive-skills/resources/foundation-skills/plan-feature/SKILL.md) | always | Phased delivery plan from the matching spec → `ai-plans/<date>-<feature>/…_PLAN.md` plus its `.workflow.json`. |
 | [`create-qa-use-cases`](skills/vinta-derive-skills/resources/foundation-skills/create-qa-use-cases/SKILL.md) | always | Bootstrap `QA_USE_CASES.md` from the active spec / plan. Called by `plan-feature` when missing. |
 | [`open-pr-from-context`](skills/vinta-derive-skills/resources/foundation-skills/open-pr-from-context/SKILL.md) | always | Publish a `.vinta-ai-workflows/prs-context/<feature>/<phase>.md` file as a real PR + inline comments via `gh` / `glab`. Bundles [`open-pr.sh`](skills/vinta-derive-skills/resources/foundation-skills/open-pr-from-context/scripts/open-pr.sh). |
 | `implement-plan` | always (generated) | Phase-by-phase plan execution. Thin **conductor**: parses the plan, resolves one `WORKROOT`, and runs a fixed pipeline per phase (`implement-phase` → `review-phase` → `integrate-phase`), tracking + reporting. Generated from a template with project commands + branch / PR / co-author policy. |
@@ -620,7 +630,7 @@ vinta-ai-workflows/
 
 `vinta-bootstrap-ai-tools` is the entry point — walks a fresh repo, runs the others in order. The rest can also be invoked individually to refresh a single artifact.
 
-The repository is also a pnpm workspace. `packages/` holds **private, unpublished** packages that are not part of what `install` puts in your project — the `files` whitelist excludes the directory. The one worth knowing about is [`packages/vinta-ai-maestro`](packages/vinta-ai-maestro/README.md): an opt-in daemon that executes the `ai-plans/<feature>.workflow.json` files `plan-feature` emits, scheduling independent phases across worktree lanes. Each phase there is implemented, gated, then reviewed by its own implementer through the `thermo-nuclear-review-loop` skill until the loop's reviewer approves, comment-cleaned by `deslop-comments`, and gated once more before it integrates. Nothing requires it; the skills path runs the same plans with no daemon installed.
+The repository is also a pnpm workspace. `packages/` holds **private, unpublished** packages that are not part of what `install` puts in your project — the `files` whitelist excludes the directory. The one worth knowing about is [`packages/vinta-ai-maestro`](packages/vinta-ai-maestro/README.md): an opt-in daemon that executes the `ai-plans/<feature>/<feature>.workflow.json` files `plan-feature` emits, scheduling independent phases across worktree lanes. Each phase there is implemented, gated, then reviewed by its own implementer through the `thermo-nuclear-review-loop` skill until the loop's reviewer approves, comment-cleaned by `deslop-comments`, and gated once more before it integrates. Nothing requires it; the skills path runs the same plans with no daemon installed.
 
 ### Why the `vinta-` prefix?
 

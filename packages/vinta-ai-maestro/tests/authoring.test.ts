@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { Hono } from 'hono'
 import { afterAll, describe, expect, it } from 'vitest'
 
+import { readArchitectureFile } from '../src/architecture/index.ts'
 import { checkArtifacts, checkRound, parseStatusBlock } from '../src/authoring/claims.ts'
 import { AuthoringHost, defaultAdapterFor, MAESTRO_ROLE, plansDirOf } from '../src/authoring/host.ts'
 import { AUTHORING_SESSION_ENV, readRecord, readTranscript, writeRecord } from '../src/authoring/record.ts'
@@ -29,7 +30,7 @@ import { createWorkflowStore } from '../src/daemon/workflows.ts'
 import type { AgentEvent, AgentSession, AgentTask, HarnessAdapter, SpawnOutcome } from '../src/harness/adapter.ts'
 import { scopeDenyRules } from '../src/harness/read-access.ts'
 import { InterviewRoundSchema, roundPath, serializeInterviewRoundSchema } from '../src/interview/index.ts'
-import { approve, createReviewStore, postMessage, undelivered } from '../src/review/index.ts'
+import { approve, ARCHITECTURE_SUBJECT, createReviewStore, postMessage, undelivered } from '../src/review/index.ts'
 
 const temps: string[] = []
 const makeTemp = (): string => {
@@ -740,7 +741,7 @@ describe('hosted reviewer (§21.3–21.4)', () => {
     cpSync(join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_PLAN.md'), join(repo, PLAN_MD))
   }
   const reviewOf = (repo: string, store: string) =>
-    createReviewStore({ plansDir: join(repo, 'ai-plans'), stateRoot: store, workflowId: PLAN_ID })
+    createReviewStore({ dir: join(repo, 'ai-plans'), stateRoot: store, id: PLAN_ID })
   const agentReplies = (repo: string, store: string) => () =>
     reviewOf(repo, store).update((review) =>
       postMessage(review, { body: 'Plan is up for review.', author: { kind: 'agent' } }, new Date().toISOString()),
@@ -966,3 +967,136 @@ function recording(): Io & { readonly outs: string[]; readonly errs: string[] } 
   const errs: string[] = []
   return { outs, errs, out: (line) => outs.push(line), err: (line) => errs.push(line), confirm: async () => false }
 }
+
+describe('hosted architecture (§23.3–23.4)', () => {
+  const EXAMPLE = join(import.meta.dirname, '..', '..', '..', 'tests', 'schema-fixtures', 'architecture.v1', 'valid', 'order-tags.json')
+  const ID = '2026-12-01-order-tags'
+  const DIR = `ai-plans/${ID}`
+  const SPEC = `${DIR}/2026-12-01-ORDER_TAGS_SPEC.md`
+  const ARCH = `${DIR}/${ID}.architecture.json`
+  const ARCH_MD = `${DIR}/2026-12-01-ORDER_TAGS_ARCHITECTURE.md`
+  const DONE_ARCH = `status: DONE\nartifacts:\n  - ${ARCH}\n  - ${ARCH_MD}`
+  const HUMAN = { kind: 'human' } as const
+
+  function setup() {
+    const { repo, store } = project()
+    mkdirSync(join(repo, 'ai-tools', 'skills', 'plan-architecture'), { recursive: true })
+    writeFileSync(join(repo, 'ai-tools', 'skills', 'plan-architecture', 'SKILL.md'), '---\nname: plan-architecture\n---\n')
+    mkdirSync(join(repo, DIR), { recursive: true })
+    mkdirSync(join(repo, 'prototypes', 'order-tags'), { recursive: true })
+    writeFileSync(join(repo, 'prototypes', 'order-tags', 'prototype.md'), '# Order tags prototype\n')
+    writeFileSync(join(repo, SPEC), '# Order tags\n')
+    return { repo, store }
+  }
+  /** What the agent does: write the JSON, maybe edit it, and render the Markdown. */
+  const writeArchitecture = (repo: string, change: (doc: Record<string, any>) => void = () => {}, render = true): void => {
+    const doc = JSON.parse(readFileSync(EXAMPLE, 'utf8'))
+    change(doc)
+    writeFileSync(join(repo, ARCH), JSON.stringify(doc, null, 2))
+    const file = readArchitectureFile(join(repo, ARCH))
+    if (render && file.ok) writeFileSync(file.markdownPath, file.rendered)
+  }
+  const reviewOf = (repo: string, store: string) =>
+    createReviewStore({ dir: join(repo, DIR), stateRoot: store, id: ID, subject: ARCHITECTURE_SUBJECT })
+  const start = (h: AuthoringHost) => {
+    const made = h.create({
+      skill: 'plan-architecture',
+      harness: 'claude-code',
+      model: 'opus',
+      effort: null,
+      prompt: '',
+      spec: SPEC,
+      prototype: 'prototypes/order-tags',
+      origin: 'spec-20261201-abcdef',
+    })
+    if (!made.ok) throw new Error(made.code)
+    return made.value
+  }
+
+  it('turns an architecture session into its reviewer, and ends once it is approved, agreed and rendered', async () => {
+    const { repo, store } = setup()
+    const { adapter, tasks } = scripted([
+      { act: () => writeArchitecture(repo), text: DONE_ARCH },
+      { text: 'Posted.\nstatus: AWAITING_REVIEW' },
+      { text: 'status: DONE' },
+      { act: () => writeArchitecture(repo, (doc) => void (doc.status = 'agreed')), text: 'status: DONE' },
+    ])
+    const h = host(repo, store, adapter)
+    const session = start(h)
+    expect(session.id).toMatch(/^arch-\d{8}-[0-9a-f]{6}$/)
+    await h.idle()
+
+    expect(tasks[0]?.prompt).toContain(SPEC)
+    expect(tasks[0]?.prompt).toContain('architecture.v1.schema.json')
+    expect(readRecord(store, session.id)).toMatchObject({ status: 'awaiting_review', review: ARCH })
+    expect(tasks[1]?.prompt).toContain(`vinta-ai-maestro review reply ${ARCH} --as claude-code`)
+    expect(reviewOf(repo, store).presence()).toMatchObject({ state: 'hosted', session: session.id })
+
+    reviewOf(repo, store).update((review) => approve(review, HUMAN, new Date().toISOString()))
+    h.reviewSent(ID, 'architecture')
+    await h.idle()
+    expect(tasks[2]?.prompt).toContain('"kind": "approved"')
+    expect(tasks[2]?.prompt).toContain(`"architecture_id": "${ID}"`)
+    // Approved, but the document still says draft: answered once.
+    expect(tasks[3]?.prompt).toContain(`${ARCH}: /status: set it to "agreed"`)
+    await h.idle()
+    expect(readRecord(store, session.id)?.status).toBe('done')
+    expect(reviewOf(repo, store).hosted()).toBeNull()
+  })
+
+  it('holds an architecture DONE to the schema, its inputs and a fresh Markdown', async () => {
+    const { repo, store } = setup()
+    const { adapter, tasks } = scripted([
+      {
+        act: () =>
+          writeArchitecture(
+            repo,
+            (doc) => {
+              doc.build_order[0].component = 'missing'
+              doc.inputs.prototype = 'prototypes/gone'
+            },
+            false,
+          ),
+        text: DONE_ARCH,
+      },
+      { text: `status: DONE\nartifacts:\n  - ${SPEC}` },
+    ])
+    const h = host(repo, store, adapter)
+    const session = start(h)
+    await h.idle()
+    const brief = tasks[1]?.prompt ?? ''
+    expect(brief).toContain(`${ARCH}: validate: /build_order/0/component: no component "missing"`)
+    expect(brief).toContain(`${ARCH}: /inputs/prototype: prototypes/gone does not exist`)
+    expect(brief).toContain(`${ARCH_MD}: not what \`vinta-ai-maestro architecture render\` writes`)
+    expect(readRecord(store, session.id)).toMatchObject({ status: 'stalled', reason: 'artifacts: an architecture lists its .architecture.json' })
+  })
+
+  it('a plan from an architecture must name every component it builds', async () => {
+    const { repo, store } = setup()
+    writeArchitecture(repo, (doc) => void (doc.status = 'agreed'))
+    const PLAN_MD = `${DIR}/2026-12-01-ORDER_TAGS_PLAN.md`
+    const WORKFLOW = `${DIR}/${ID}.workflow.json`
+    const writePlan = (lines: string) => () => {
+      writeFileSync(join(repo, PLAN_MD), `# Plan\n\n### Phase 1\n\n${lines}\n`)
+      const workflow = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'plan-feature-example.workflow.json'), 'utf8'))
+      writeFileSync(join(repo, WORKFLOW), JSON.stringify({ ...workflow, id: ID }))
+    }
+    const done = `status: DONE\nartifacts:\n  - ${PLAN_MD}\n  - ${WORKFLOW}`
+    const { adapter, tasks } = scripted([
+      { act: writePlan('**Architecture**: `tag-model`, `nope`'), text: done },
+      { act: writePlan('**Architecture**: `tag-model`, `orders-api`, `order-page`, `AD1`'), text: done },
+      { text: 'status: AWAITING_REVIEW' },
+    ])
+    const h = host(repo, store, adapter)
+    expect(
+      h.create({ skill: 'plan-feature', harness: 'claude-code', model: 'opus', effort: null, prompt: '', spec: SPEC, architecture: `${DIR}/missing.architecture.json` }),
+    ).toEqual({ ok: false, code: 'architecture_missing' })
+    const made = h.create({ skill: 'plan-feature', harness: 'claude-code', model: 'opus', effort: null, prompt: '', spec: SPEC, architecture: ARCH })
+    if (!made.ok) throw new Error(made.code)
+    await h.idle()
+    expect(tasks[0]?.prompt).toContain(ARCH)
+    expect(tasks[1]?.prompt).toContain("no phase's **Architecture** line names `orders-api`, `order-page`")
+    expect(tasks[1]?.prompt).toContain('names `nope`, which the architecture does not have')
+    expect(readRecord(store, made.value.id)).toMatchObject({ status: 'awaiting_review', review: WORKFLOW, inputs: { architecture: ARCH } })
+  })
+})

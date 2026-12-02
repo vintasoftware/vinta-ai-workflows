@@ -11,7 +11,7 @@ import { EFFORT_LEVELS, HARNESS_IDS } from '../types.ts'
 /** The variable the skills read as "maestro hosts you" (`interview-ui`'s Hosted section). */
 export const AUTHORING_SESSION_ENV = 'VINTA_AI_MAESTRO_AUTHORING_SESSION'
 
-export const AUTHORING_SKILLS = ['create-spec', 'plan-feature', 'build-prototype'] as const
+export const AUTHORING_SKILLS = ['create-spec', 'plan-architecture', 'plan-feature', 'build-prototype'] as const
 export type AuthoringSkill = (typeof AUTHORING_SKILLS)[number]
 
 export const AUTHORING_STATUSES = [
@@ -38,7 +38,7 @@ export const FINAL_STATUSES: ReadonlySet<AuthoringStatus> = new Set(['done', 'fa
  * `<skill short name>-<yyyymmdd>-<6 hex>`. One path segment by construction,
  * so it is safe as a directory name on every platform and in a URL.
  */
-export const SESSION_ID = /^(spec|plan|proto)-\d{8}-[0-9a-f]{6}$/
+export const SESSION_ID = /^(spec|arch|plan|proto)-\d{8}-[0-9a-f]{6}$/
 
 export const AuthoringRecordSchema = z.strictObject({
   version: z.literal(1),
@@ -55,16 +55,24 @@ export const AuthoringRecordSchema = z.strictObject({
   interview_dir: z.string().min(1),
   /** The person's feature text. Never logged (§11). */
   prompt: z.string(),
-  /** A plan session's prototype is the agreed UI it builds (§22.7): the folder, repo-relative. */
-  inputs: z.strictObject({ spec: z.string().optional(), prototype: z.string().optional() }),
+  /**
+   * What the session works from, repo-relative. A plan or architecture
+   * session's spec; a plan session's agreed prototype folder (§22.7) and its
+   * approved architecture (§23.4); an architecture session's prototype too.
+   */
+  inputs: z.strictObject({
+    spec: z.string().optional(),
+    prototype: z.string().optional(),
+    architecture: z.string().optional(),
+  }),
   /** Repo-relative paths the last checked `DONE` listed. */
   artifacts: z.array(z.string()),
   /** The session this one was started from (a plan session's spec session). */
   origin: z.string().nullable(),
   /**
-   * The `.workflow.json` this session is the hosted reviewer of (§21.4),
-   * repo-relative. Set by a plan session's first checked `DONE`, or at start by
-   * **Host an agent here**.
+   * The document this session is the hosted reviewer of, repo-relative: a
+   * `.workflow.json` (§21.4) or an `.architecture.json` (§23.3). Set by the
+   * session's first checked `DONE`, or at start by **Host an agent here**.
    */
   review: z.string().nullable().default(null),
   /**
@@ -116,8 +124,10 @@ export const CreateSessionRequestSchema = z
     ...AgentChoice,
     prompt: z.string().max(MAX_PROMPT_CHARS),
     spec: z.string().min(1).max(1000).optional(),
-    /** A plan session's agreed prototype folder (§22.7), inside the prototypes directory. */
+    /** A plan or architecture session's agreed prototype folder (§22.7), inside the prototypes directory. */
     prototype: z.string().min(1).max(1000).optional(),
+    /** A plan session's approved `.architecture.json` (§23.4), inside the plans directory. */
+    architecture: z.string().min(1).max(1000).optional(),
     origin: z.string().regex(SESSION_ID).optional(),
   })
   .superRefine((request, context) => {
@@ -127,21 +137,36 @@ export const CreateSessionRequestSchema = z
     if (request.skill === 'plan-feature' && request.spec === undefined) {
       context.addIssue({ code: 'custom', path: ['spec'], message: 'A plan session needs the spec it plans' })
     }
+    if (request.skill === 'plan-architecture' && request.spec === undefined) {
+      context.addIssue({ code: 'custom', path: ['spec'], message: 'An architecture session needs the spec it designs' })
+    }
     if (request.skill === 'build-prototype' && request.spec === undefined) {
       context.addIssue({ code: 'custom', path: ['spec'], message: 'A prototype session needs the spec it shows' })
     }
-    if (request.prototype !== undefined && request.skill !== 'plan-feature') {
-      context.addIssue({ code: 'custom', path: ['prototype'], message: 'Only a plan session takes a prototype' })
+    if (request.prototype !== undefined && request.skill !== 'plan-feature' && request.skill !== 'plan-architecture') {
+      context.addIssue({ code: 'custom', path: ['prototype'], message: 'Only a plan or architecture session takes a prototype' })
+    }
+    if (request.architecture !== undefined && request.skill !== 'plan-feature') {
+      context.addIssue({ code: 'custom', path: ['architecture'], message: 'Only a plan session takes an architecture' })
     }
   })
 export type CreateSessionRequest = z.input<typeof CreateSessionRequestSchema>
 
-/** **Host an agent here** (§21.4): a reviewer for a plan written elsewhere. */
-export const HostReviewRequestSchema = z.strictObject({
-  /** The workflow id: kebab-case, so it names no path. */
-  workflow: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(200),
-  ...AgentChoice,
-})
+/**
+ * **Host an agent here** (§21.4): a reviewer for a plan, or an architecture
+ * (§23.3), written elsewhere. Exactly one of the two ids.
+ */
+export const HostReviewRequestSchema = z
+  .strictObject({
+    /** The workflow id: kebab-case, so it names no path. */
+    workflow: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(200).optional(),
+    /** The architecture id, the same rule. */
+    architecture: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(200).optional(),
+    ...AgentChoice,
+  })
+  .refine((request) => (request.workflow === undefined) !== (request.architecture === undefined), {
+    message: 'Name a workflow or an architecture',
+  })
 export type HostReviewRequest = z.input<typeof HostReviewRequestSchema>
 
 export const MessageRequestSchema = z.strictObject({
@@ -156,7 +181,12 @@ export const AuthoringIndexSchema = z.strictObject({
   /** Repo-relative. */
   plansDir: z.string(),
   /** Which skills the project has: under `ai-tools/skills/`, or for `build-prototype` where §22.2 looks. */
-  skills: z.strictObject({ 'create-spec': z.boolean(), 'plan-feature': z.boolean(), 'build-prototype': z.boolean() }),
+  skills: z.strictObject({
+    'create-spec': z.boolean(),
+    'plan-architecture': z.boolean(),
+    'plan-feature': z.boolean(),
+    'build-prototype': z.boolean(),
+  }),
   /** The command a project without them runs. */
   bootstrap: z.string(),
   /** The `ui`'s `--permission`, which every session runs under. */

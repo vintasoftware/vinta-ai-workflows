@@ -57,6 +57,8 @@ import { PhaseInspector } from './PhaseInspector.tsx'
 import { PlanDocument } from './PlanDocument.tsx'
 import { PlanGates } from './PlanGates.tsx'
 import { PlanSchedule } from './PlanSchedule.tsx'
+import { ArchitecturesTable } from './ArchitectureReview.tsx'
+import type { ArchitecturesClient } from './architectures-client.ts'
 import { ReviewChat } from './ReviewChat.tsx'
 import type { Choice } from './agent-choice.tsx'
 import { AuthoringRefused, type AuthoringClient } from './authoring-client.ts'
@@ -73,6 +75,7 @@ import { Segmented } from './Segmented.tsx'
 import { StartRun } from './StartRun.tsx'
 import type { WorkflowClient } from './editor-client.ts'
 import {
+  anchorLabel,
   isUnsent,
   issueNode,
   phaseCounts,
@@ -90,6 +93,8 @@ import { ago } from './time.ts'
 
 /** How often the review and the plan's stamp are re-read. A file read, on loopback. */
 const POLL_MS = 2_000
+
+const WHOLE_PLAN = { kind: 'plan' } as const
 
 type MainTab = 'graph' | 'plan' | 'gates' | 'schedule' | 'issues'
 type SideTab = 'comments' | 'chat'
@@ -123,7 +128,14 @@ const REFUSALS: Readonly<Record<string, string>> = {
 // The plan list
 // ---------------------------------------------------------------------------
 
-export function PlansList({ plans }: { readonly plans: PlansClient }) {
+export function PlansList({
+  plans,
+  architectures,
+}: {
+  readonly plans: PlansClient
+  /** §23.2: the feature architectures, listed under the plans. */
+  readonly architectures?: ArchitecturesClient
+}) {
   const [list, setList] = useState<readonly PlanSummary[] | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -148,7 +160,7 @@ export function PlansList({ plans }: { readonly plans: PlansClient }) {
         <PageHeaderHeading>
           <PageHeaderTitle>Plans</PageHeaderTitle>
           <PageHeaderMeta>
-            <span>ai-plans/*.workflow.json — review a plan before it runs</span>
+            <span>ai-plans/&lt;feature&gt;/*.workflow.json — review a plan before it runs</span>
           </PageHeaderMeta>
         </PageHeaderHeading>
       </PageHeader>
@@ -202,6 +214,7 @@ export function PlansList({ plans }: { readonly plans: PlansClient }) {
           </Table>
         </Card>
       )}
+      {architectures !== undefined && <ArchitecturesTable architectures={architectures} />}
     </div>
   )
 }
@@ -233,7 +246,7 @@ function usePlanData(plans: PlansClient, planId: string) {
       } catch (error) {
         setLoadError(
           error instanceof PlanRefused && error.code === 'unknown_plan'
-            ? `There is no ai-plans/${planId}.workflow.json in this project.`
+            ? `There is no ${planId}.workflow.json under ai-plans/ in this project.`
             : 'The plan could not be loaded.',
         )
       }
@@ -412,7 +425,7 @@ export function PlanReviewView({
   const waveCount = waves.length === 0 ? 0 : Math.max(...waves)
   const approved = review?.status === 'approved'
   const node = workflow?.nodes.find((candidate) => candidate.id === selected) ?? null
-  const workflowPath = (state?.path ?? `ai-plans/${planId}.review.json`).replace(
+  const workflowPath = (state?.path ?? `ai-plans/${planId}/${planId}.review.json`).replace(
     /\.review\.json$/,
     '.workflow.json',
   )
@@ -645,7 +658,9 @@ export function PlanReviewView({
           {side === 'comments' ? (
             <ReviewComments
               review={review}
-              workflow={workflow}
+              label={(anchor) => anchorLabel(anchor, workflow)}
+              noun="plan"
+              whole={WHOLE_PLAN}
               target={target}
               focusToken={focusToken}
               onClearTarget={() => setTarget({ anchor: { kind: 'plan' } })}
@@ -676,7 +691,7 @@ export function PlanReviewView({
             <ReviewChat
               review={review}
               presence={state?.presence ?? null}
-              workflowPath={workflowPath}
+              documentPath={workflowPath}
               onSend={(body) => mutate(() => plans.message(planId, body, 'none'))}
               onReveal={reveal}
               {...(authoring === undefined

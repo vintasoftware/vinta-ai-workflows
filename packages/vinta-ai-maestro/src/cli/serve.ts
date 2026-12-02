@@ -33,17 +33,16 @@
  * `--repo` is the only thing this command tells the daemon about the project,
  * and it settles both halves of §10's Editor row: the journal it serves lives
  * under `<repo>/.vinta-ai-maestro`, and the workflows it lists are
- * `<repo>/ai-plans/*.workflow.json` — the committed documents `plan-feature`
+ * `<repo>/ai-plans/<feature>/<feature>.workflow.json` — the committed documents `plan-feature`
  * wrote and `vinta-ai-maestro run` is pointed at. Neither is passed separately, so
  * they cannot come to disagree about which checkout is open.
  */
 import { networkInterfaces } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import {
   TOKEN_QUERY,
-  WORKFLOW_SUFFIX,
   createWorkflowStore,
   isWorkflowId,
   plansDirFor,
@@ -89,7 +88,7 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
   resumed from the UI is launched as such a job, with the run settings below.
 
   --repo <dir>   The project whose .vinta-ai-maestro/ store is served, and whose
-                 ai-plans/*.workflow.json the editor opens.
+                 ai-plans/<feature>/*.workflow.json the editor opens.
                  Defaults to the current directory.
   --host <host>  Bind address. Defaults to 127.0.0.1 — this machine only.
                  Pass 0.0.0.0 to reach it from the local network; the printed
@@ -531,7 +530,7 @@ export function jobStarter(options: StarterOptions): RunStartPort {
         const workflow: Workflow = parsed.workflow
         target = {
           kind: 'workflow',
-          path: join(plansDir, `${workflow.id}${WORKFLOW_SUFFIX}`),
+          path: store.pathOf(workflow.id),
           runId: `${workflow.id}-${Date.now().toString(36)}`,
         }
       } else {

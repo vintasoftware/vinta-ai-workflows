@@ -2,7 +2,7 @@
 
 Runs a `plan-feature` plan as a real, code-orchestrated run: independent phases are scheduled concurrently across git worktree lanes, each phase's branch is cut from its own dependencies, expensive gates queue behind capacity limits instead of stampeding, and a browser UI shows the graph, the transcripts and the queue while it happens.
 
-The executable artifact is `ai-plans/<feature>.workflow.json` — the file `plan-feature` writes beside every plan. Its schema is [`schemas/workflow.v1.schema.json`](../../schemas/workflow.v1.schema.json) at the repo root, generated from [`src/types.ts`](src/types.ts).
+The executable artifact is `ai-plans/<feature>/<feature>.workflow.json` — the file `plan-feature` writes beside every plan, in the feature's folder. Its schema is [`schemas/workflow.v1.schema.json`](../../schemas/workflow.v1.schema.json) at the repo root, generated from [`src/types.ts`](src/types.ts).
 
 [SPEC.md](SPEC.md) is the authority for everything below. Where this README and the spec disagree, the spec is right and this file is stale.
 
@@ -87,9 +87,10 @@ Every command runs against a project checkout — your project, not this one. `-
 | Command | What it does |
 |---|---|
 | `validate <workflow.json> [--repo <dir>] [--json]` | Checks a workflow without running anything. It checks the document's shape and its graph, layered over the project's `.vinta-ai-workflows.yaml`, as a run loads it. It also checks that the file is named `<id>.workflow.json`, and that `plan_ref` and every `prompt_ref`, `plan_context_refs` and chore anchor name a heading that exists in the plan. `--json` prints one object for an agent. `plan-feature` runs this on every workflow it writes. Exits 1 on any issue. |
-| `review open <workflow.json> [--repo <dir>] [--host <host>] [--port <n>]` | Serves the UI and prints the URL of that plan's [review page](#reviewing-a-plan-before-it-runs). |
+| `review open <workflow.json\|architecture.json> [--repo <dir>] [--host <host>] [--port <n>]` | Serves the UI and prints the URL of that plan's [review page](#reviewing-a-plan-before-it-runs), or that [architecture's](#deciding-the-architecture-before-the-plan). The `review` commands take either document. |
 | `review wait <workflow.json> [--timeout <s>]` | The authoring agent's side of the review chat. It blocks until the person sends something, prints it as JSON, and marks it delivered. It gives up after `--timeout` (default 110 s) with `{"kind":"timeout"}`. |
 | `review reply <workflow.json> -m <text\|-> [--comment <id> [--resolve]] [--as <name>]` | Answers in the chat, or on a comment thread, as the agent. |
+| `architecture validate\|render <id>.architecture.json` | `plan-architecture`'s tools. `validate [--json]` checks an [architecture](#deciding-the-architecture-before-the-plan) against `architecture.v1` and its cross-references, and says whether the Markdown beside it is up to date. `render` writes that Markdown. `architecture schema` prints the schema. Exits 1 on any issue. |
 | `interview start --dir <interview-dir> [--port <n>] [--no-open]` | Serves the [interview page](#running-an-interview-in-the-browser) for one interview in the background and prints its URL — the token is in it. |
 | `interview wait --dir <interview-dir> --round <n> [--timeout <s>]` | The agent's side: blocks until the person submits round `<n>` and prints the answers file's path. Exits 124 after `--timeout` (default 3600 s), 1 when no server is up. |
 | `interview status\|stop --dir <interview-dir>` | The server and every round with whether it is answered, as JSON; and stopping the server. |
@@ -922,7 +923,7 @@ The answer resumes the agent's own session, so it carries on from where it stopp
 A plan is cheapest to fix before anything has run. The **Plans** section of the UI is a review page for a plan in `ai-plans/` that has not run yet. You can read and comment on all of it, and talk to the agent that wrote it, which revises the plan while you watch.
 
 ```bash
-npx vinta-ai-maestro review open ai-plans/2026-03-04-bookmark-folders.workflow.json
+npx vinta-ai-maestro review open ai-plans/2026-03-04-bookmark-folders/2026-03-04-bookmark-folders.workflow.json
 ```
 
 `review open` serves the UI, as `ui` does, and prints a URL that opens on that plan's page. The page has four tabs and a sidebar:
@@ -955,7 +956,7 @@ The chat shows the agent's state:
 
 When the agent edits the plan or the workflow, the page notices and reloads them. **Approve plan** ends the loop: the agent's next `wait` returns `{"kind": "approved"}`. If you write again after approving, the review reopens.
 
-**Where it lives.** The review is a committed document, `ai-plans/<id>.review.json`, written beside the plan and its workflow and validated by [`plan-review.v1.schema.json`](../../schemas/plan-review.v1.schema.json). The next reader of the plan can see what was questioned and what changed. The agent's presence (pid and heartbeat) and the file lock are per-machine state under `.vinta-ai-maestro/reviews/`. Both the page and the agent write the review under that lock, so neither can overwrite the other. The browser can only write as the person. Agent replies come only through `review reply`.
+**Where it lives.** The review is a committed document, `<id>.review.json`, written beside the plan and its workflow in the feature's folder and validated by [`plan-review.v1.schema.json`](../../schemas/plan-review.v1.schema.json). The next reader of the plan can see what was questioned and what changed. The agent's presence (pid and heartbeat) and the file lock are per-machine state under `.vinta-ai-maestro/reviews/`. Both the page and the agent write the review under that lock, so neither can overwrite the other. The browser can only write as the person. Agent replies come only through `review reply`.
 
 ## Running an interview in the browser
 
@@ -1022,18 +1023,39 @@ The tab holds a token scoped to that one session's `/prototype` routes, and the 
 
 [SPEC.md § 22](SPEC.md#22-hosted-prototyping) has the protocol.
 
+## Deciding the architecture before the plan
+
+A plan decides the feature's structure one phase at a time unless someone decides it first: where it lives, which components it adds or changes, how the data flows, and what the data model becomes. The optional `plan-architecture` step decides all of that with the person before the plan. It records each decision with the options weighed, as diagrams, and the plan then follows what was decided.
+
+**Setup.** Bootstrap with the `plan-architecture` foundation skill. The bootstrap offers it, and recommends it when `interview-ui` is on. With the skill installed, a finished spec and an approved prototype both show **Plan architecture** beside **Generate plan**.
+
+**The session.** It interviews in rounds like the plan's. Each structural choice is drawn as a Mermaid diagram per option: context and container diagrams for placement, a sequence diagram per flow, an `erDiagram` for the data. Each option states what picking it costs. The agent then writes the feature folder's `<id>.architecture.json` ([`architecture.v1`](../../schemas/architecture.v1.schema.json)) and renders `<DATE>-<FEATURE>_ARCHITECTURE.md` beside it:
+
+```bash
+vinta-ai-maestro architecture validate ai-plans/2026-12-01-order-tags/2026-12-01-order-tags.architecture.json
+vinta-ai-maestro architecture render   ai-plans/2026-12-01-order-tags/2026-12-01-order-tags.architecture.json
+```
+
+The Markdown is generated, never edited by hand. A hosted session cannot finish while the `.md` differs from what `render` writes.
+
+**The review page.** `#/architectures/<id>`, listed under Plans. The tabs are Overview, Components, Flows, Data, Decisions (each decision's options side by side, the chosen one marked) and Risks & questions, and every diagram is drawn. You can comment on a section, a component, a decision, a risk or a diagram. Sending, the agent chat, **Host an agent here** and approval work as on a plan's page, with the same `review wait|reply` commands pointed at the `.architecture.json`. The review is `<id>.architecture-review.json` beside it ([`architecture-review.v1`](../../schemas/architecture-review.v1.schema.json)). When you approve, the agent sets the document to `agreed` and renders it again.
+
+**Into the plan.** **Generate plan** on the approved architecture starts `plan-feature` with the spec, the prototype if there is one, and the architecture. Each phase of the plan carries an `**Architecture**:` line naming the component ids it builds. Maestro refuses the plan's `DONE` while a component the architecture adds, changes or removes is on no phase's line, or while a line names an id the architecture does not have.
+
+[SPEC.md § 23](SPEC.md#23-architecture) has the protocol.
+
 ## Walkthrough — two phases in parallel
 
 A repository with two phases that depend on nothing, so both belong to wave 1 and both run at once.
 
-**1. Have a workflow.** `plan-feature` writes one beside every plan, as `ai-plans/YYYY-MM-DD-<feature-kebab>.workflow.json` — sharing the date prefix of the plan and spec it belongs to, so a feature's three files sort together — committed, reviewed with the markdown plan, and the same file every command below is pointed at. By hand, save the smallest one that runs two phases in parallel as `ai-plans/widget-tags.workflow.json`:
+**1. Have a workflow.** `plan-feature` writes one beside every plan, as `ai-plans/YYYY-MM-DD-<feature-kebab>/YYYY-MM-DD-<feature-kebab>.workflow.json`. The folder holds everything for the feature: spec, architecture, plan, workflow, reviews and tracking. The workflow is committed, reviewed with the markdown plan, and the same file every command below is pointed at. By hand, save the smallest one that runs two phases in parallel as `ai-plans/widget-tags/widget-tags.workflow.json`:
 
 ```jsonc
 {
   "$schema": "https://github.com/vintasoftware/vinta-ai-workflows/schemas/workflow.v1.schema.json",
   "schema_version": 1,
   "id": "widget-tags",
-  "plan_ref": "ai-plans/2026-09-10-WIDGET_TAGS_PLAN.md",
+  "plan_ref": "ai-plans/widget-tags/2026-09-10-WIDGET_TAGS_PLAN.md",
   "base_branch": "main",
   "defaults": { "harness": "claude-code", "model": "claude-sonnet-5", "pipeline": "standard-phase" },
   "resources": {
@@ -1046,10 +1068,10 @@ A repository with two phases that depend on nothing, so both belong to wave 1 an
   },
   "nodes": [
     { "id": "p1", "name": "Tag model", "depends_on": [],
-      "prompt_ref": "ai-plans/2026-09-10-WIDGET_TAGS_PLAN.md#phase-1",
+      "prompt_ref": "ai-plans/widget-tags/2026-09-10-WIDGET_TAGS_PLAN.md#phase-1",
       "touches": ["src/tag.js"], "gates": ["types", "unit"] },
     { "id": "p2", "name": "Tag list endpoint", "depends_on": [],
-      "prompt_ref": "ai-plans/2026-09-10-WIDGET_TAGS_PLAN.md#phase-2",
+      "prompt_ref": "ai-plans/widget-tags/2026-09-10-WIDGET_TAGS_PLAN.md#phase-2",
       "touches": ["src/list.js"], "gates": ["types", "unit"] }
   ]
 }
@@ -1066,7 +1088,7 @@ A repository with two phases that depend on nothing, so both belong to wave 1 an
 
   Scope it to what your phases actually need; this is the permissive end.
 
-**3. Review and approve it in the editor.** `ui` serves the browser UI for the project. Its Editor lists every `ai-plans/*.workflow.json` in the project — the file you just wrote, or the one `plan-feature` wrote — and saving writes back to that same file:
+**3. Review and approve it in the editor.** `ui` serves the browser UI for the project. Its Editor lists every `*.workflow.json` under `ai-plans/` in the project — the file you just wrote, or the one `plan-feature` wrote — and saving writes back to that same file:
 
 ```console
 $ vinta-ai-maestro ui
@@ -1078,7 +1100,7 @@ Open this URL. It carries the access token, so treat it as a secret:
 The document's `id` and its filename must agree: `widget-tags` lives in `widget-tags.workflow.json`. The id lands in every branch a run cuts (`plan/widget-tags/phase-p1`), so a file that disagrees with itself is refused rather than quietly opened. A save is a rewrite of a committed file, in place and atomically — review it the way you review the plan beside it, with `git diff`:
 
 ```console
-$ git diff ai-plans/widget-tags.workflow.json
+$ git diff ai-plans/widget-tags/widget-tags.workflow.json
 ```
 
 A save writes the *validated* document — the one the executor would run — so the first save of a hand-written file also normalizes it: two-space indentation, and the fields the schema defaults made explicit (`plan_context_refs: []`, each node's `depends_on`, `gates`, `touches`). That is a one-time diff; every save after it shows only what you changed.
@@ -1088,7 +1110,7 @@ Nothing here is copied into `.vinta-ai-maestro/`. The store holds run state; `ai
 **4. Preflight.**
 
 ```console
-$ vinta-ai-maestro doctor ai-plans/widget-tags.workflow.json
+$ vinta-ai-maestro doctor ai-plans/widget-tags/widget-tags.workflow.json
 vinta-ai-maestro doctor
 
   PASS  harness claude-code: installed and authenticated (2.1.236 (Claude Code))
@@ -1107,7 +1129,7 @@ Every check runs even after one fails, so one report names everything wrong at m
 **5. Project the schedule.** `simulate` drives the real scheduler on a virtual clock against a mock harness. It is the cheapest way to see whether the graph is actually parallel, and whether the lane count or a gate pool is the constraint:
 
 ```console
-$ vinta-ai-maestro simulate ai-plans/widget-tags.workflow.json
+$ vinta-ai-maestro simulate ai-plans/widget-tags/widget-tags.workflow.json
 Simulated run — projection, not a prediction.
 
 Projected wall clock: 1h
@@ -1131,7 +1153,7 @@ Both phases start at `0s` — that is the parallelism the plan claimed, confirme
 **6. Run it.**
 
 ```console
-$ vinta-ai-maestro run ai-plans/widget-tags.workflow.json
+$ vinta-ai-maestro run ai-plans/widget-tags/widget-tags.workflow.json
 vinta-ai-maestro: starting run widget-tags-mtvodosx in the background…
 vinta-ai-maestro: run widget-tags-mtvodosx started (job pid 48213).
   status   vinta-ai-maestro status widget-tags-mtvodosx

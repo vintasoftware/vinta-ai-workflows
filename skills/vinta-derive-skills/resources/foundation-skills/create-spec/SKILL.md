@@ -1,6 +1,6 @@
 ---
 name: create-spec
-description: Turn raw feature prompt into structured spec doc at `ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. Sections fixed — Business Context, Hypothesis, Objectives, Decisions (Use-cases / State transitions & edge cases / Acceptance scenarios / Negative scope / What exists today), Alternatives considered (optional), Open questions, Risks assumed. Use when user asks "write a spec", "draft a spec doc", "turn this idea into a spec", or hands one-line / paragraph feature description needing structure before plan. Skill ALWAYS reads what the project already does for the request, then interviews requester before drafting — each overlap with existing features asked with its file evidence, and comparisons shown as diagrams or HTML mock-ups when the browser interview runs — never turn vague prompt into plausible-sounding spec by guessing.
+description: Turn raw feature prompt into structured spec doc at `ai-plans/YYYY-MM-DD-feature-name/YYYY-MM-DD-FEATURE_NAME_SPEC.md`, in a new folder for the feature. Sections fixed — Business Context, Hypothesis, Objectives, Decisions (Use-cases / State transitions & edge cases / Acceptance scenarios / Negative scope / What exists today), Alternatives considered (optional), Open questions, Risks assumed. Use when user asks "write a spec", "draft a spec doc", "turn this idea into a spec", or hands one-line / paragraph feature description needing structure before plan. Skill ALWAYS reads what the project already does for the request, then interviews requester before drafting — each overlap with existing features asked with its file evidence, and comparisons shown as diagrams or HTML mock-ups when the browser interview runs — never turn vague prompt into plausible-sounding spec by guessing.
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,9 @@ disable-model-invocation: true
 
 Spec **frame problem + solution boundaries** before plan. Precedes [plan-feature](../plan-feature/SKILL.md): spec answer *"what + why?"*; plan answer *"how, in what order, with what tests"*. Different artefact, different audience (spec → product + eng leadership; plan → implementer).
 
-Output: `ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md` (uppercase + underscores, today date prefix). Structure fixed; content from interview, not inference.
+Optional step between, when `ai-tools/skills/plan-architecture/SKILL.md` exists: `plan-architecture` — components, data model, key flows + their decisions settled with user, reviewed, approved; plan-feature then plans from it. Worth it when feature crosses boundary, adds store or queue, changes contract, or has more than one reasonable shape. Small feature: straight to plan.
+
+Output: `ai-plans/YYYY-MM-DD-feature-name/YYYY-MM-DD-FEATURE_NAME_SPEC.md` (folder kebab-case, file uppercase + underscores, today date prefix on both). Structure fixed; content from interview, not inference.
 
 ## Step 0 — Interrogate before drafting (NON-NEGOTIABLE)
 
@@ -241,7 +243,9 @@ Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation
 
 ## Filename + date
 
-`ai-plans/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. Today's date ISO. `FEATURE_NAME` `UPPERCASE_WITH_UNDERSCORES`. Matching plan file use same prefix with `_PLAN.md` so spec/plan pair groupable in `ls`.
+`ai-plans/YYYY-MM-DD-feature-name/YYYY-MM-DD-FEATURE_NAME_SPEC.md`. Today's date ISO. `FEATURE_NAME` `UPPERCASE_WITH_UNDERSCORES`; the folder is the same name in `kebab-case` with the same date.
+
+**Every feature has its own folder.** Spec creates it. Everything later for the feature goes in it, every file keeping its full stem: architecture (`YYYY-MM-DD-feature-name.architecture.json` + `_ARCHITECTURE.md`), plan (`_PLAN.md`), workflow (`YYYY-MM-DD-feature-name.workflow.json`), reviews, `TRACKING_…/`. Folder name = workflow id. A folder that already exists for the name means a spec for this feature already exists — read it and ask whether to revise it or start a new feature under another name; never overwrite.
 
 ## Style rules
 
@@ -258,7 +262,7 @@ Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation
 ## Will not
 
 - **Generate spec from one-liner without interviewing.** Even with 200 words pasted, interview still runs. Only override is explicit *"just write the spec, I'll fix it"*; then every assumption goes in **Open questions** or **Risks assumed**.
-- **Use existing spec files in `ai-plans/` as structural templates.** Prior-art prompts, not specs in this skill's form. Read only if user explicitly asks.
+- **Use existing spec files under `ai-plans/` as structural templates.** Prior-art prompts, not specs in this skill's form. Read only if user explicitly asks.
 - **Pre-decide implementation strategy.** Storage shape, partitioning, API surface, feature-flag mechanics — plan-level. Spec stops at "what" + "why".
 - **Skip Open questions when real unknowns exist.** Spec with no open questions on non-trivial feature suspicious.
 - **Pretty up rough thinking.** "I dunno, maybe we add tags" → don't paraphrase as "to enable tenants to enrich order metadata for downstream routing decisions". Either ask for the why or quote them: "Stated motivation: 'I dunno, maybe we add tags' — see **Open questions**, item 1."
@@ -269,7 +273,7 @@ Bulleted. Each: risk, assumption (which if violated makes risk real), mitigation
 - [ ] Project read before the first question; every extends / duplicates / contradicts relation asked in group X with its evidence; every cited file opened.
 - [ ] Every decision matching a row of `resources/visual-decisions.md` had its picture (browser) or its evidence in the question text (chat); no picture on the others.
 - [ ] Step 0 interview run; load-bearing decisions echoed back; user confirmed before drafting.
-- [ ] Filename: `ai-plans/{YYYY-MM-DD}-{FEATURE_NAME}_SPEC.md`.
+- [ ] Filename: `ai-plans/{YYYY-MM-DD}-{feature-name}/{YYYY-MM-DD}-{FEATURE_NAME}_SPEC.md`, in a new folder.
 - [ ] All seven sections in order.
 - [ ] **Business Context** cites stakeholders + rough cost-of-doing-nothing.
 - [ ] **Hypothesis** falsifiable — or known-requirement with driver named. Not silently both.

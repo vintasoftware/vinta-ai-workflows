@@ -9,11 +9,14 @@
  *
  * Two files, in two places, on purpose:
  *
- * - **The review** is `ai-plans/<id>.review.json` — the committed document
- *   (`document.ts`). Written atomically, like the workflow beside it.
+ * - **The review** is `ai-plans/<feature>/<id>.review.json` — the committed document
+ *   (`document.ts`). Written atomically, like the workflow beside it. An
+ *   architecture's is `<id>.architecture-review.json` beside the
+ *   architecture (§23); `subject.ts` lists everything the two differ in.
  * - **The presence** of an agent is `.vinta-ai-maestro/reviews/<id>.listener.json`
- *   — a pid and a heartbeat, which is per-machine state and must not be
- *   committed. So is the lock.
+ *   (`<id>.architecture.listener.json` for an architecture) — a pid and a
+ *   heartbeat, which is per-machine state and must not be committed. So is
+ *   the lock.
  *
  * **A hosted reviewer** (§21.4) is a claim in the same presence file: `host`
  * names the authoring session that answers this plan's review. A claim stands
@@ -33,17 +36,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { readRecord } from '../authoring/record.ts'
 import type { AuthoringStatus } from '../authoring/wire.ts'
-import {
-  REVIEW_SUFFIX,
-  ReviewRefusal,
-  awaitingAgent,
-  emptyReview,
-  PlanReviewSchema,
-  type PlanReview,
-} from './document.ts'
+import { ReviewRefusal, awaitingAgent, type AnyReview, type PlanReview } from './document.ts'
+import { type AnySubject, PLAN_SUBJECT, type ReviewSubject, subjectOf } from './subject.ts'
 
 /** Under the project's gitignored store, beside the journal. */
 export const REVIEWS_DIRNAME = 'reviews'
@@ -69,8 +66,8 @@ export const LISTENING_WINDOW_MS = 15_000
  */
 export const WORKING_WINDOW_MS = 30 * 60_000
 
-export type ReviewRead =
-  | { readonly ok: true; readonly review: PlanReview; readonly exists: boolean }
+export type ReviewRead<R extends AnyReview = PlanReview> =
+  | { readonly ok: true; readonly review: R; readonly exists: boolean }
   | { readonly ok: false; readonly reason: 'unreadable' | 'invalid' }
 
 /**
@@ -102,13 +99,13 @@ export interface HostedListener {
 
 const CLAIM_ENDS: ReadonlySet<AuthoringStatus> = new Set(['done', 'failed', 'cancelled'])
 
-export interface ReviewStore {
+export interface ReviewStore<R extends AnyReview = PlanReview> {
   /** The committed document's path. */
   readonly path: string
   /** A missing file is an empty review, not an error: nobody has commented yet. */
-  read(): ReviewRead
+  read(): ReviewRead<R>
   /** One read-modify-write under the lock. Returns what was written. */
-  update(change: (review: PlanReview) => PlanReview): PlanReview
+  update(change: (review: R) => R): R
   presence(now?: number): Presence
   /** Called by `review wait` while it blocks. */
   heartbeat(since: string, now?: string): void
@@ -123,11 +120,12 @@ export interface ReviewStore {
 }
 
 export interface ReviewStoreOptions {
-  /** The directory holding `<id>.workflow.json` — the review is its sibling. */
-  readonly plansDir: string
+  /** The directory holding the reviewed document — its feature folder. The review is its sibling. */
+  readonly dir: string
   /** `<project>/.vinta-ai-maestro`. */
   readonly stateRoot: string
-  readonly workflowId: string
+  /** The reviewed document's id: the workflow's, or the architecture's. */
+  readonly id: string
   /** Liveness of a pid. Injected so a test can say a process died. */
   readonly alive?: (pid: number) => boolean
   /** An authoring session's status, or null when it has no record. Injected for tests. */
@@ -144,27 +142,39 @@ export function repoRelative(repoDir: string, path: string): string {
   return relative(repoDir, path).split(sep).join('/')
 }
 
-export function reviewPathFor(plansDir: string, workflowId: string): string {
-  return join(plansDir, `${workflowId}${REVIEW_SUFFIX}`)
+export function reviewPathFor(
+  dir: string,
+  id: string,
+  subject: { readonly reviewSuffix: string } = PLAN_SUBJECT,
+): string {
+  return join(dir, `${id}${subject.reviewSuffix}`)
 }
 
-export function createReviewStore(options: ReviewStoreOptions): ReviewStore {
-  const { plansDir, workflowId } = options
-  const path = reviewPathFor(plansDir, workflowId)
+/** A plan's review store, unless `subject` says it is an architecture's. */
+export function createReviewStore(options: ReviewStoreOptions): ReviewStore<PlanReview>
+export function createReviewStore<R extends AnyReview>(
+  options: ReviewStoreOptions & { readonly subject: ReviewSubject<R> },
+): ReviewStore<R>
+export function createReviewStore(
+  options: ReviewStoreOptions & { readonly subject?: ReviewSubject<AnyReview> },
+): ReviewStore<AnyReview> {
+  const { dir, id } = options
+  const subject: ReviewSubject<AnyReview> = options.subject ?? PLAN_SUBJECT
+  const path = reviewPathFor(dir, id, subject)
   const stateDir = join(options.stateRoot, REVIEWS_DIRNAME)
-  const lockPath = join(stateDir, `${workflowId}.lock`)
-  const listenerPath = join(stateDir, `${workflowId}.listener.json`)
+  const lockPath = join(stateDir, `${subject.stateStem(id)}.lock`)
+  const listenerPath = join(stateDir, `${subject.stateStem(id)}.listener.json`)
   const alive = options.alive ?? processAlive
   const sessionStatus =
     options.sessionStatus ?? ((session: string) => readRecord(options.stateRoot, session)?.status ?? null)
 
-  function read(): ReviewRead {
+  function read(): ReviewRead<AnyReview> {
     let text: string
     try {
       text = readFileSync(path, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return { ok: true, review: emptyReview(workflowId), exists: false }
+        return { ok: true, review: subject.empty(id), exists: false }
       }
       return { ok: false, reason: 'unreadable' }
     }
@@ -174,8 +184,8 @@ export function createReviewStore(options: ReviewStoreOptions): ReviewStore {
     } catch {
       return { ok: false, reason: 'invalid' }
     }
-    const parsed = PlanReviewSchema.safeParse(raw)
-    if (!parsed.success || parsed.data.workflow_id !== workflowId) return { ok: false, reason: 'invalid' }
+    const parsed = subject.schema.safeParse(raw)
+    if (!parsed.success || subject.idOf(parsed.data) !== id) return { ok: false, reason: 'invalid' }
     return { ok: true, review: parsed.data, exists: true }
   }
 
@@ -189,8 +199,8 @@ export function createReviewStore(options: ReviewStoreOptions): ReviewStore {
         // A file somebody broke by hand is not overwritten: their edit is the
         // only copy of whatever they were trying to say.
         if (!current.ok) throw new ReviewRefusal('invalid_review')
-        const next = PlanReviewSchema.parse(change(current.review))
-        mkdirSync(plansDir, { recursive: true })
+        const next = subject.schema.parse(change(current.review))
+        mkdirSync(dir, { recursive: true })
         writeAtomic(path,`${JSON.stringify(next, null, 2)}\n`)
         return next
       })
@@ -328,4 +338,23 @@ function processAlive(pid: number): boolean {
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
 function sleepSync(ms: number): void {
   Atomics.wait(sleeper, 0, 0, ms)
+}
+
+/**
+ * The review store beside a reviewed document — a `.workflow.json` or an
+ * `.architecture.json` — or null when the filename names neither.
+ */
+export function storeForDocument(
+  path: string,
+  stateRoot: string,
+): { readonly store: ReviewStore<AnyReview>; readonly id: string; readonly subject: AnySubject } | null {
+  const named = subjectOf(path)
+  if (named === null) return null
+  const store = createReviewStore({
+    dir: dirname(path),
+    stateRoot,
+    id: named.id,
+    subject: named.subject as ReviewSubject<AnyReview>,
+  })
+  return { store, id: named.id, subject: named.subject }
 }

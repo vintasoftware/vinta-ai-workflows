@@ -23,7 +23,7 @@ Execution counterpart to [plan-feature](../plan-feature/SKILL.md). Plan = contra
 ## Working assumptions
 
 - Repo: {{PROJECT_NAME}} ({{STACK_SUMMARY}}). Conventions: [AGENTS.md](../../../AGENTS.md).
-- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-FEATURE_NAME_PLAN.md`](../../../{{PLAN_DIR}}/).
+- Plan files: [`{{PLAN_DIR}}/YYYY-MM-DD-feature-name/YYYY-MM-DD-FEATURE_NAME_PLAN.md`](../../../{{PLAN_DIR}}/), one folder per feature holding its spec, architecture, plan, workflow and tracking. Below, `{plan-path}` is the plan file and `{plan-dir}` the folder holding it (`{{PLAN_DIR}}/` itself for a plan written before feature folders).
 - Lint: `{{LINT_CMD}}`.{{FORMAT_NOTE}}
 - Type / build gate: `{{BUILD_CMD}}`{{TYPECHECK_NOTE}}.
 - Unit / integration tests: `{{TEST_CMD}}` (everything){{SCOPED_TEST_NOTE}}.
@@ -38,7 +38,7 @@ Execution counterpart to [plan-feature](../plan-feature/SKILL.md). Plan = contra
 
 Parse once, reuse for every phase:
 
-1. **Identify plan file.** When the user's prompt names a path, use it. Otherwise `ls -t {{PLAN_DIR}}/*_PLAN.md` (grep for the feature name when one was given) and ask via `AskUserQuestion` (header `Plan file`), offering the 2–4 best matches, most recent first, each described by its feature name + date + whether a `TRACKING_*.md` exists. The free-text field covers any other path. A single unambiguous match still gets the question, with that plan as the only option plus `Cancel`.
+1. **Identify plan file.** When the user's prompt names a path, use it. Otherwise `ls -t {{PLAN_DIR}}/*/*_PLAN.md {{PLAN_DIR}}/*_PLAN.md` (grep for the feature name when one was given) and ask via `AskUserQuestion` (header `Plan file`), offering the 2–4 best matches, most recent first, each described by its feature name + date + whether a `TRACKING_*` directory exists beside it. The free-text field covers any other path. A single unambiguous match still gets the question, with that plan as the only option plus `Cancel`.
 2. **Extract structured fields**, in order:
    - **Feature name** + **plan id** — derived from filename's `FEATURE_NAME` portion only: strip `YYYY-MM-DD-` prefix + `_PLAN.md` suffix (`_IMPLEMENTATION_PLAN.md` on an older plan, which the `*_PLAN.md` glob above also lists). Kebab variant for branch names.
    - **Goals + Non-goals** section — verbatim, used in every phase prompt.
@@ -174,7 +174,7 @@ What this skill does instead:
 
 User invokes the skill against a partially-done plan:
 
-1. Read `{{PLAN_DIR}}/TRACKING_{plan-id}/run.md` plus every `phase-*.md` beside it. Extract `run_options.*` — including the lane pool and the resolved dependency graph. Never re-prompt the Step 0 opt-in questions on resume; the original answers stick. **Legacy single-file tracking** (`TRACKING_{plan-id}.md`) → migrate it into the directory first, per [Tracking directory](#1d-update-tracking).
+1. Read `{plan-dir}/TRACKING_{plan-id}/run.md` plus every `phase-*.md` beside it. Extract `run_options.*` — including the lane pool and the resolved dependency graph. Never re-prompt the Step 0 opt-in questions on resume; the original answers stick. **Legacy single-file tracking** (`TRACKING_{plan-id}.md`) → migrate it into the directory first, per [Tracking directory](#1d-update-tracking).
 2. **Rebuild the graph from the plan file and diff it against the recorded one.** The plan may have been edited between runs. A changed `**Depends on**:` line on a phase that is already `done` is a warning (its branch is already based on the old graph — surface it); on a pending phase it simply takes effect.
 3. **Lane pool resume.** When `run_options.use_worktree = true`, for **every** lane in the pool plus the integration worktree:
    - Confirm it still exists (`git worktree list | grep <workroot>`). Missing → ask via `AskUserQuestion`: `Reprovision that lane`, `Shrink the pool and carry on with fewer lanes`, `Stop`.

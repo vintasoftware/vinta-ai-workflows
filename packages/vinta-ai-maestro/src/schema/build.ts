@@ -20,7 +20,7 @@ export function buildSchema(): Record<string, unknown> {
     $id: 'https://github.com/vintasoftware/vinta-ai-workflows/schemas/workflow.v1.schema.json',
     title: 'vinta-ai-maestro workflow',
     description:
-      `${String(description)} Lives at \`ai-plans/<feature-kebab>.workflow.json\` in a target ` +
+      `${String(description)} Lives at \`ai-plans/<date>-<feature-kebab>/<date>-<feature-kebab>.workflow.json\` in a target ` +
       'project, emitted by `plan-feature` alongside the human-readable plan and executed by ' +
       '`vinta-ai-maestro`. GENERATED from packages/vinta-ai-maestro/src/types.ts — edit there, not here. ' +
       'See schemas/README.md for versioning rules.',

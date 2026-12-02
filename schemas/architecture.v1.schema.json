@@ -1,0 +1,826 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/vintasoftware/vinta-ai-workflows/schemas/architecture.v1.schema.json",
+  "title": "vinta-ai-workflows feature architecture",
+  "description": "A feature’s architecture: context, components and boundaries, key flows, the data model, decisions with the options weighed, risks and open questions, and how it follows from the spec and the agreed prototype. Lives at `ai-plans/<feature>/<feature>.architecture.json` in a target project, beside the spec, and is committed with it. Written by the `plan-architecture` skill, rendered to `<date>-<FEATURE>_ARCHITECTURE.md` by `vinta-ai-maestro architecture render`, and read by `plan-feature`. GENERATED from packages/vinta-ai-maestro/src/architecture/document.ts — edit there, not here. See schemas/README.md for versioning rules.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "The feature folder’s name and this file’s stem: `2026-12-01-order-tags`."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "e.g. `Order tags — architecture`."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "agreed"
+      ],
+      "description": "`agreed` once the person approved it on the review page."
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Repo-relative path of the spec."
+        },
+        "prototype": {
+          "description": "Repo-relative path of the agreed prototype folder, when there is one.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Three to six sentences: the shape of the solution and the decisions that matter most."
+    },
+    "diagrams": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagram"
+      }
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Markdown. No Mermaid fences: diagrams go in `diagrams[]`."
+        },
+        "diagram": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "A `context` diagram id."
+        },
+        "actors": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/actor"
+          }
+        }
+      },
+      "required": [
+        "summary",
+        "diagram"
+      ],
+      "additionalProperties": false
+    },
+    "components": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component"
+      }
+    },
+    "flows": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/flow"
+      }
+    },
+    "data_model": {
+      "default": {
+        "entities": [],
+        "migrations": []
+      },
+      "$ref": "#/$defs/data_model"
+    },
+    "decisions": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/decision"
+      }
+    },
+    "risks": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/risk"
+      }
+    },
+    "open_questions": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/open_question"
+      }
+    },
+    "traceability": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/trace"
+      }
+    },
+    "build_order": {
+      "default": [],
+      "description": "A hint for the plan’s waves: which components must exist before which.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/build_step"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "title",
+    "status",
+    "inputs",
+    "summary",
+    "diagrams",
+    "context",
+    "components"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "diagram": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "context",
+            "container",
+            "component",
+            "sequence",
+            "data",
+            "state",
+            "deployment",
+            "other"
+          ],
+          "description": "`context` and `container`: a Mermaid `flowchart` (subgraphs are boundaries). `component`: a `flowchart` inside one boundary. `sequence`: a `sequenceDiagram`. `data`: an `erDiagram`. `state`: a `stateDiagram-v2`. `deployment`: a `flowchart` of where things run."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mermaid": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Mermaid source, without the fence."
+        },
+        "caption": {
+          "description": "Markdown: what to notice in the diagram.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "mermaid"
+      ],
+      "additionalProperties": false
+    },
+    "actor": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "person",
+            "system",
+            "external"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "service",
+            "module",
+            "ui",
+            "job",
+            "store",
+            "queue",
+            "external",
+            "library",
+            "other"
+          ]
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "new",
+            "changed",
+            "unchanged",
+            "removed"
+          ],
+          "description": "What this feature does to it. A `new`, `changed` or `removed` component must be built by at least one phase of the plan; `unchanged` ones are context."
+        },
+        "responsibility": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What it owns and what it does not."
+        },
+        "boundary": {
+          "description": "The boundary it sits in (a service, an app, a bounded context), as the container diagram names it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "interfaces": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/interface"
+          }
+        },
+        "depends_on": {
+          "default": [],
+          "description": "Component ids it calls or reads.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          }
+        },
+        "paths": {
+          "default": [],
+          "description": "Where it lives or will live in the repository: paths or globs. Read before you name one; leave empty for an external system.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "change",
+        "responsibility"
+      ],
+      "additionalProperties": false
+    },
+    "interface": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. `POST /orders/{id}/tags`, `order.tagged`, `TagService.apply()`."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "http",
+            "event",
+            "function",
+            "db",
+            "queue",
+            "ui",
+            "cli",
+            "file",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "flow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "trigger": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Who or what starts it."
+        },
+        "diagram": {
+          "description": "A `sequence` diagram id.",
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "steps": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The flow in order, one Markdown step each."
+        },
+        "covers": {
+          "default": [],
+          "description": "What in the spec or prototype it realizes, e.g. `spec: Decisions → Use-cases 2`, `prototype: screen choose-time`.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "trigger",
+        "steps"
+      ],
+      "additionalProperties": false
+    },
+    "data_model": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Markdown. No Mermaid fences: diagrams go in `diagrams[]`."
+        },
+        "diagram": {
+          "description": "A `data` diagram id.",
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "entities": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entity"
+          }
+        },
+        "migrations": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/migration"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "entity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "new",
+            "changed",
+            "unchanged",
+            "removed"
+          ],
+          "description": "What this feature does to it. A `new`, `changed` or `removed` component must be built by at least one phase of the plan; `unchanged` ones are context."
+        },
+        "fields": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "invariants": {
+          "default": [],
+          "description": "Rules the data must always satisfy.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "new",
+            "changed",
+            "unchanged",
+            "removed"
+          ],
+          "description": "What this feature does to it. A `new`, `changed` or `removed` component must be built by at least one phase of the plan; `unchanged` ones are context."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "migration": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reversible": {
+          "type": "boolean",
+          "description": "Whether it can be rolled back without losing data. `false` is a one-way door: say why in `notes`."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "description",
+        "reversible"
+      ],
+      "additionalProperties": false
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "`AD1`, `AD2`, … — a plan cites them."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "proposed",
+            "superseded"
+          ],
+          "description": "`accepted` has exactly one chosen option. `proposed` waits on the person, and is an open question too."
+        },
+        "context": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The forces at play: what the spec, the prototype and the codebase require."
+        },
+        "options": {
+          "minItems": 2,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/decision_option"
+          },
+          "description": "Every option weighed, the chosen one included."
+        },
+        "decision": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What was decided, and why it beats the other options."
+        },
+        "consequences": {
+          "default": [],
+          "description": "What follows: for the plan, for operations, for later features.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "reversibility": {
+          "type": "string",
+          "enum": [
+            "two_way",
+            "one_way"
+          ],
+          "description": "`one_way` when undoing it later costs a migration, a contract break or lost data."
+        },
+        "affects": {
+          "default": [],
+          "description": "Component or entity ids it shapes.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          }
+        },
+        "interview": {
+          "description": "The interview decision id that settled it, e.g. `D4`.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "context",
+        "options",
+        "decision",
+        "reversibility"
+      ],
+      "additionalProperties": false
+    },
+    "decision_option": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Markdown. No Mermaid fences: diagrams go in `diagrams[]`."
+        },
+        "pros": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cons": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "chosen": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "risk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "risk": {
+          "type": "string",
+          "minLength": 1
+        },
+        "likelihood": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "impact": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "mitigation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "components": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "risk",
+        "likelihood",
+        "impact",
+        "mitigation"
+      ],
+      "additionalProperties": false
+    },
+    "open_question": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Unique across the whole document. Letters, digits, `-` and `_`, e.g. `tag-service`, `F1`, `AD2`, `R3`."
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "default": {
+          "description": "What the plan assumes until it is answered.",
+          "type": "string",
+          "minLength": 1
+        },
+        "owner": {
+          "description": "Who can answer it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "blocks": {
+          "default": [],
+          "description": "Ids it holds up.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "question"
+      ],
+      "additionalProperties": false
+    },
+    "trace": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "spec",
+            "prototype"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where in the source, in words: `Decisions → Acceptance scenarios 3`, `screen review, state empty`."
+        },
+        "addressed_by": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          },
+          "description": "The ids that realize it."
+        }
+      },
+      "required": [
+        "source",
+        "ref",
+        "addressed_by"
+      ],
+      "additionalProperties": false
+    },
+    "build_step": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "after": {
+          "default": [],
+          "description": "Component ids that must exist first.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          }
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

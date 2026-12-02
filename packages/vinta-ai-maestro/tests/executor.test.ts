@@ -2276,6 +2276,15 @@ describe('the git verbs', () => {
     }
   })
 
+  it('tracks inside the feature folder, beside the plan', () => {
+    const workflow = {
+      id: '2026-03-04-bookmark-folders',
+      plan_ref: 'ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md',
+    }
+
+    expect(trackingDir(workflow)).toBe('ai-plans/2026-03-04-bookmark-folders/TRACKING_2026-03-04-bookmark-folders')
+  })
+
   it('tracks at the repository root when the workflow names no plan', () => {
     // The one location that needs no guess, and the branch where there is no
     // directory to join — so it must not gain a leading separator either.

@@ -156,7 +156,7 @@ Expressing parallel phase execution inside a single state machine would require 
   "$schema": "https://…/workflow.v1.schema.json",
   "schema_version": 1,
   "id": "bookmark-folders",
-  "plan_ref": "ai-plans/PLAN_bookmark-folders.md",
+  "plan_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md",
   "base_branch": "main",
 
   "defaults": { "harness": "claude-code", "model": "opus", "pipeline": "standard-phase" },
@@ -184,7 +184,7 @@ Expressing parallel phase execution inside a single state machine would require 
       "id": "p1",
       "name": "BookmarkFolder model + migration",
       "depends_on": [],
-      "prompt_ref": "ai-plans/PLAN_bookmark-folders.md#phase-1",
+      "prompt_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-1",
       "touches": ["apps/bookmarks/models.py", "apps/bookmarks/migrations/"],
       "pipeline": "standard-phase",
       "gates": ["types", "unit"],
@@ -1325,7 +1325,7 @@ This does not make maestro a plan author, so the §1 non-goal stands. The agent 
 
 ### 19.2 The review document
 
-`ai-plans/<id>.review.json` sits beside the plan and is committed with it. It is generated from `src/review/document.ts` as `schemas/plan-review.v1.schema.json`. It holds:
+`<id>.review.json` sits beside the plan, in its feature folder (§21.3), and is committed with it. It is generated from `src/review/document.ts` as `schemas/plan-review.v1.schema.json`. It holds:
 
 - **Comments.** Each comment has an anchor: the plan, a section, a phase, a role's prompt, or a gate, optionally on a phase. It can carry a quote, replies, and a status of open or resolved.
 - **A conversation.** Messages and one approval.
@@ -1336,6 +1336,8 @@ A person's comment is a **draft** until it is sent. One "Send to agent" message 
 Every change is a pure function over the document. `src/review/store.ts` applies it as a read-modify-write under an exclusive lock file, with atomic writes. The daemon and the agent's CLI are separate processes editing one file, and the lock is what lets them do it safely. A review file that does not parse is never overwritten.
 
 **The browser writes only as the person.** A request body names no author; the route stamps `human`. The agent writes only through `review reply`. A page that could post as the agent would let anyone holding the token put words in its mouth that the agent would later read back as its own.
+
+**One protocol, two subjects.** §23.2's architecture review is this document, store, lock, listener and hosted claim on a second subject (`src/review/subject.ts`). The subject decides the reviewed document's suffix, the review's filename and schema, the key its id is kept under (`workflow_id` or `architecture_id`, in the file and in the handover alike), the page, and the per-machine state files' stem. A plan and its architecture share an id, the feature folder's name, so the architecture's lock and listener are `<id>.architecture.lock` and `<id>.architecture.listener.json`. `review open|wait|reply` take either document and pick the subject from its filename.
 
 ### 19.3 The agent's loop
 
@@ -1403,7 +1405,7 @@ Hosted authoring starts the whole path from the `ui`. A person types the feature
 
 ### 21.1 The session
 
-An **authoring session** is one hosted agent conversation running one skill in the main checkout: `create-spec`, or `plan-feature`. A lane is the wrong place for it, because a spec and a plan are written beside the code they describe, on the branch the person is on, and nothing about either needs isolation from a run. Its record is `.vinta-ai-maestro/authoring/<id>/session.json`: the skill, harness, model and effort; the permission it runs under; its status; the vendor's session id; its interview directory; its inputs (the spec, for a plan session); the artifacts it reported; and the session it was started from. The transcript is `transcript.jsonl` beside it, in the normalized entries a phase's transcript uses, so the run view's transcript renderer draws it unchanged. All of it lives in the project, gitignored, for §11's reasons. The feature prompt is the person's text about their codebase, so it is stored there and nowhere else. It is never logged, and `purge --authoring [<id>]` removes the record.
+An **authoring session** is one hosted agent conversation running one skill in the main checkout: `create-spec`, `plan-architecture` (§23), or `plan-feature`. A lane is the wrong place for it, because a spec and a plan are written beside the code they describe, on the branch the person is on, and nothing about either needs isolation from a run. Its record is `.vinta-ai-maestro/authoring/<id>/session.json`: the skill, harness, model and effort; the permission it runs under; its status; the vendor's session id; its interview directory; its inputs (the spec for a plan or architecture session, and the prototype and architecture they were given); the artifacts it reported; and the session it was started from. The transcript is `transcript.jsonl` beside it, in the normalized entries a phase's transcript uses, so the run view's transcript renderer draws it unchanged. All of it lives in the project, gitignored, for §11's reasons. The feature prompt is the person's text about their codebase, so it is stored there and nowhere else. It is never logged, and `purge --authoring [<id>]` removes the record.
 
 **The brief names the skill by path.** Since workflow skills load only when invoked by name, the first turn says to follow `ai-tools/skills/<skill>/SKILL.md`. It quotes the person's feature prompt verbatim in a fence, gives the interview directory, and says the session is hosted, which is the contract in §21.2. The skill file must exist. A project without it is refused `skill_missing`, and the page prints the bootstrap command instead of a session that would improvise the skill from memory. The session's environment carries `VINTA_AI_MAESTRO_AUTHORING_SESSION=<id>`, which the skills read as the same signal.
 
@@ -1433,7 +1435,23 @@ Statuses: `starting`, `working`, `awaiting_answers`, `awaiting_review`, `awaitin
 
 ### 21.3 From spec to plan
 
-A `create-spec` session that ends `done` shows its spec rendered from the artifact, beside **Generate plan**. That starts a `plan-feature` session with the spec as its input and the spec session as its origin. Harness and model start from the spec session's and can be changed. `plan-feature`'s Step 0 has the same browser surface `create-spec`'s has, and reads the spec first, so its rounds hold the decisions a plan adds (phase granularity, flag, rollout, staffing) rather than the spec's again.
+**Every feature has a folder.** Each artifact written for one feature sits in `<ai_plans_dir>/<date>-<feature-kebab>/`. That covers the spec, the architecture (§23), the plan, the workflow, the reviews and the run's tracking. Every file keeps its full stem, so a file moved out of its folder still says what it is:
+
+```
+ai-plans/2026-03-04-bookmark-folders/
+  2026-03-04-BOOKMARK_FOLDERS_SPEC.md
+  2026-03-04-bookmark-folders.architecture.json
+  2026-03-04-BOOKMARK_FOLDERS_ARCHITECTURE.md
+  2026-03-04-bookmark-folders.architecture-review.json
+  2026-03-04-BOOKMARK_FOLDERS_PLAN.md
+  2026-03-04-bookmark-folders.workflow.json
+  2026-03-04-bookmark-folders.review.json
+  TRACKING_2026-03-04-bookmark-folders/
+```
+
+`create-spec` makes the folder. Every later skill writes into the folder of the spec it was given. The workflow's id is the folder's name, so the workflow store (`daemon/workflows.ts`) looks for a workflow in three places, in order: its own folder, then flat in `ai-plans/` (a plan written before folders existed), then any other folder. The id rule still bounds every path, because folder names come from `readdir` and never from a request. A new workflow saved from the editor is written into its id's folder. Plan review, the hosted reviewer and a run's start all resolve a workflow through the store, and a review document is the sibling of the workflow it reviews. A flat legacy plan keeps working where it is: nothing moves a committed file.
+
+A `create-spec` session that ends `done` shows its spec rendered from the artifact, beside **Generate plan**. That starts a `plan-feature` session with the spec as its input and the spec session as its origin. Harness and model start from the spec session's and can be changed. `plan-feature`'s Step 0 has the same browser surface `create-spec`'s has, and reads the spec first, so its rounds hold the decisions a plan adds (phase granularity, flag, rollout, staffing) rather than the spec's again. Where the project has the `plan-architecture` skill, the same panel offers **Plan architecture** (§23.1), the optional step that settles the structure before the plan.
 
 A plan session's `DONE` is checked as above, and then the session does not end. It becomes the plan's reviewer (§21.4), its status `awaiting_review`, and the page hands over to `#/plans/<workflow-id>`.
 
@@ -1584,7 +1602,7 @@ It also prints the tabs module above, for the team to add. The index the page re
 
 ### 22.7 Into the plan
 
-**Generate plan** on an approved prototype session starts a `plan-feature` session with two inputs, the spec and the prototype folder, and with the prototype session as its origin. A spec session with an approved prototype offers the same button, with its latest approved prototype ticked by default. The create request's `prototype` field takes the folder's path. Only a plan session takes one, and the folder must be inside the prototypes directory, after following symlinks, and hold a `prototype.md`; otherwise the request is refused `prototype_missing`. The record keeps it as `inputs.prototype`. The plan's write scope is unchanged, so the prototype is read-only to it.
+**Generate plan** on an approved prototype session starts a `plan-feature` session with two inputs, the spec and the prototype folder, and with the prototype session as its origin. A spec session with an approved prototype offers the same button, with its latest approved prototype ticked by default. The create request's `prototype` field takes the folder's path. Only a plan or architecture session (§23.1) takes one, and the folder must be inside the prototypes directory, after following symlinks, and hold a `prototype.md`; otherwise the request is refused `prototype_missing`. The record keeps it as `inputs.prototype`. The plan's write scope is unchanged, so the prototype is read-only to it.
 
 The plan brief names the folder as the agreed UI:
 
@@ -1602,3 +1620,65 @@ The plan brief names the folder as the agreed UI:
 - **Editing the project's components from a prototype session.** §22.2's scope keeps the session in the prototypes folder.
 - **Hosting `build-guided-tour`.** The tour is written for a finished prototype, from a terminal.
 - **Write scoping on codex and opencode.** As §21.5 says.
+
+---
+
+## 23. Architecture
+
+Between an agreed spec (and prototype) and a plan sit decisions a plan otherwise makes silently, phase by phase: where the feature lives, which components it adds or changes, how data flows, what the data model becomes, and which option on each was chosen. The `plan-architecture` skill makes them with the person and records them as a document the person reviews and approves before the plan is written. The step is optional. **Generate plan** still works straight from a spec or a prototype.
+
+§1's non-goal holds as in §21: the skill's agent writes the architecture, and maestro hosts it, checks it, renders it and serves its review.
+
+### 23.1 Where it sits
+
+```
+spec ──► [prototype] ──► [architecture] ──► plan ──► run
+```
+
+A finished `create-spec` session, and an approved prototype session, show **Plan architecture** beside **Generate plan** when the project's index says the skill is installed (`skills['plan-architecture']`). It starts a `plan-architecture` session (id prefix `arch-`) with the spec as its input, the prototype folder when there is one, and the session it came from as its origin. A create request for `plan-architecture` without a spec is invalid. Its `prototype` is checked as §22.7's is.
+
+The session interviews the way `plan-feature` does (§21.2), with Mermaid in its rounds' `context` and per-option explainers, and HTML explainers only where Mermaid cannot carry a comparison. Its write scope is a plan session's: the plans directory and its interview directory.
+
+### 23.2 The document and its page
+
+`<id>.architecture.json` sits in the feature folder (§21.3) and follows `schemas/architecture.v1.schema.json`, generated from `src/architecture/document.ts` (`architecture:schema:gen`, checked by `architecture:schema:check` and a test). It is diagram-first. `diagrams[]` holds every Mermaid diagram once, typed `context`, `container`, `component`, `sequence`, `data`, `state`, `deployment` or `other`. The sections point at diagrams by id:
+
+- `summary`, and `context` with its actors;
+- `components`, each with what the feature does to it (`new`, `changed`, `unchanged`, `removed`), its responsibility, boundary, interfaces, dependencies and paths;
+- `flows`, each with the use cases it covers;
+- `data_model`: entities, fields, invariants and migrations, each migration marked reversible or not;
+- `decisions`: ADRs with every option weighed (at least two), pros and cons, the chosen one, consequences, reversibility, and what they affect;
+- `risks`, `open_questions` (each with a default), `traceability` to the spec and prototype, and `build_order`.
+
+`checkArchitecture` adds what a JSON Schema cannot say:
+
+- ids are unique across the document;
+- every reference resolves;
+- a section's diagram is of the right kind;
+- an accepted decision chooses exactly one option;
+- a trace to a prototype needs a prototype input.
+
+Issues are reported by JSON path, never with the document's text.
+
+**The Markdown is rendered.** `vinta-ai-maestro architecture render <json>` writes `<date>-<FEATURE>_ARCHITECTURE.md` beside it from `src/architecture/render.ts`, deterministically. `architecture validate <json> [--json]` reports the issues and whether the `.md` on disk is exactly what `render` would write. That freshness check is how a hosted claim (§23.3) knows the person reads what the JSON says. `architecture schema` prints the schema.
+
+**The page** is `#/architectures/<id>`. It is listed under the plans on the Plans page and has tabs: Overview (summary, context diagram, actors), Components (structural diagrams, components, build order), Flows, Data, Decisions (each ADR with its options side by side, the chosen one marked), and Risks & questions. Every section, item and diagram takes a comment. Its review is §19's protocol on the architecture subject (§19.2): `<id>.architecture-review.json` beside the document, generated as `schemas/architecture-review.v1.schema.json`, with anchors `architecture`, `section`, `item {section, id}` and `diagram {id}`. The routes are `src/daemon/architectures.ts`: `GET /api/architectures`, `GET /api/architectures/:id` (the document, its issues, the Markdown's path and whether it is fresh), and the review routes §19's page has. Ids come from a `readdir` listing of the plans directory, flat or one folder deep, so a request names no path. The page polls the review and a stamp of the JSON and the Markdown, as §19.3's does.
+
+### 23.3 The hosted session and its claims
+
+An architecture session's `DONE` must list the `.architecture.json`, and every listed architecture is checked: it parses, `checkArchitecture` finds nothing, its inputs exist, and the `.md` beside it is fresh. A failed claim is answered by location, as in §21.2. Once the claim holds, the session becomes the architecture's reviewer, as a plan session does (§21.4), and the page hands over to `#/architectures/<id>`. **Host an agent here** on an unattended architecture review starts a `plan-architecture` session on it (`POST /api/authoring/reviews` with `architecture` in place of `workflow`; `architecture_missing` when there is none).
+
+A reviewer's `DONE` holds only when the review is approved, the document says `"status": "agreed"`, and the `.md` was rendered again after that edit. The approval is what the agent records in the document, so a plan never starts from an architecture whose file still says `draft`.
+
+### 23.4 Into the plan
+
+An approved architecture session shows **Generate plan**. It starts `plan-feature` with the spec, the prototype when there was one, and the architecture as `inputs.architecture`. A spec session that already has an approved architecture ticks it by default. The create request's `architecture` field takes a repo-relative `.architecture.json` inside the plans directory that parses, and only a plan session takes one. Anything else is refused `architecture_missing`. The brief names it as the approved architecture and points at the skill's *When an architecture is given* section.
+
+**The plan is checked against it.** Each phase of a plan built from an architecture carries an `**Architecture**:` line naming, in backticks, the components it builds and any decisions, flows or entities it follows. A plan session's `DONE` fails when a component the architecture marks `new`, `changed` or `removed` is on no phase's line, or when a line names an id the architecture does not have (`architectureCoverage` in `src/authoring/claims.ts`). Ids, not prose, because a phrase can be checked only by guessing.
+
+### 23.5 Not done here
+
+- **Editing an agreed architecture from the plan.** The plan reads it and never edits it. A change goes back to the architecture's review, and a plan already written is amended as before.
+- **Diagram editing on the page.** Diagrams are Mermaid in the JSON, and the agent edits them. A comment anchors to a diagram, not a node inside one.
+- **Coverage of decisions and flows.** The check requires every changed component on some phase. A decision or flow no phase names is the reviewer's call, not a refusal.
+- **An architecture without a spec.** The skill stops and points at `create-spec`.

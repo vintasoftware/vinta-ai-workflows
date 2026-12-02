@@ -102,6 +102,7 @@ const REFUSAL_STATUS: Record<HostRefusal, 404 | 409> = {
   not_waiting: 409,
   not_stoppable: 409,
   plan_missing: 404,
+  architecture_missing: 404,
   review_hosted: 409,
   review_attended: 409,
   prototype_lab_missing: 409,
@@ -128,7 +129,12 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
     return c.json({
       sessions: host.list(),
       plansDir: host.plansDir(),
-      skills: { 'create-spec': has('create-spec'), 'plan-feature': has('plan-feature'), 'build-prototype': host.hasPrototypeSkill() },
+      skills: {
+        'create-spec': has('create-spec'),
+        'plan-architecture': has('plan-architecture'),
+        'plan-feature': has('plan-feature'),
+        'build-prototype': host.hasPrototypeSkill(),
+      },
       bootstrap: BOOTSTRAP_COMMAND,
       permission: host.permission,
       prototyping: {
@@ -143,22 +149,28 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
     const body = await readJson(c)
     const parsed = CreateSessionRequestSchema.safeParse(body)
     if (!parsed.success) return fail(c, 400, 'invalid_request')
-    const { spec, prototype, origin, ...rest } = parsed.data
+    const { spec, prototype, architecture, origin, ...rest } = parsed.data
     const made = host.create({
       ...rest,
       ...(spec === undefined ? {} : { spec }),
       ...(prototype === undefined ? {} : { prototype }),
+      ...(architecture === undefined ? {} : { architecture }),
       ...(origin === undefined ? {} : { origin }),
     })
     if (!made.ok) return fail(c, REFUSAL_STATUS[made.code], made.code)
     return c.json({ session: made.value }, 201)
   })
 
-  /** **Host an agent here** on a plan's review page (§21.4). */
+  /** **Host an agent here** on a plan's (§21.4) or an architecture's (§23.3) review page. */
   app.post('/api/authoring/reviews', async (c) => {
     const parsed = HostReviewRequestSchema.safeParse(await readJson(c))
     if (!parsed.success) return fail(c, 400, 'invalid_request')
-    const made = host.hostReview(parsed.data)
+    const { workflow, architecture, ...agent } = parsed.data
+    const made = host.hostReview({
+      ...agent,
+      ...(workflow === undefined ? {} : { workflow }),
+      ...(architecture === undefined ? {} : { architecture }),
+    })
     if (!made.ok) return fail(c, REFUSAL_STATUS[made.code], made.code)
     return c.json({ session: made.value }, 201)
   })

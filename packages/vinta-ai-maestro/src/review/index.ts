@@ -36,6 +36,17 @@ export {
   type PlanReview,
   type PromptRole,
   type Reply,
+  ARCHITECTURE_REVIEW_SCHEMA_URL,
+  ARCHITECTURE_REVIEW_SUFFIX,
+  ArchitectureAnchorSchema,
+  ArchitectureCommentSchema,
+  ArchitectureReviewSchema,
+  emptyArchitectureReview,
+  type AnyAnchor,
+  type AnyComment,
+  type AnyReview,
+  type ArchitectureAnchor,
+  type ArchitectureReview,
 } from './document.ts'
 export {
   LISTENING_WINDOW_MS,
@@ -44,6 +55,7 @@ export {
   createReviewStore,
   repoRelative,
   reviewPathFor,
+  storeForDocument,
   type HostedListener,
   type Presence,
   type ReviewRead,
@@ -73,4 +85,5 @@ export {
   refAnchor,
   refPath,
 } from './references.ts'
-export { deliver, describeAnchor, handover, type Handover, type HandoverTarget } from './handover.ts'
+export { deliver, describeAnchor, handover, idField, type Handover, type HandoverTarget } from './handover.ts'
+export { ARCHITECTURE_SUBJECT, PLAN_SUBJECT, subjectOf, type AnySubject, type ReviewSubject } from './subject.ts'

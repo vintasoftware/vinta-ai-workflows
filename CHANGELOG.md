@@ -9,6 +9,53 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`plan-architecture`, an optional step between the spec and the plan.**
+  A new opt-in foundation skill (`foundation_skills.plan-architecture`;
+  the bootstrap asks, and recommends it when `interview-ui` is on). It
+  interviews the structural decisions in rounds: where the feature lives,
+  which components it adds or changes, the flows, the data model,
+  consistency, permissions, rollout and risks. Each option is drawn as a
+  Mermaid diagram and states what picking it costs, and an HTML explainer
+  is used only where Mermaid cannot show the comparison. It writes
+  `ai-plans/<date>-<feature>/<date>-<feature>.architecture.json` under the
+  new `architecture.v1` schema. The document holds the diagrams, context
+  and actors, components with what the feature does to each, key flows,
+  the data model and its migrations, ADR-style decisions with every
+  option weighed, risks, open questions with defaults, traceability to
+  the spec and the prototype, and a build order. Beside it sits
+  `<date>-<FEATURE>_ARCHITECTURE.md`, rendered from the JSON.
+  `plan-feature` gains *When an architecture is given*. A plan built from
+  an architecture follows its decisions and `build_order`, asks its open
+  questions, and names on each phase's new `**Architecture**:` line the
+  component ids that phase builds.
+- **`vinta-ai-maestro` hosts the architecture step.** A finished spec and
+  an approved prototype show **Plan architecture** beside **Generate plan**
+  when the project has the skill. The session's `DONE` must list the
+  `.architecture.json`. Maestro checks that it parses, passes the
+  cross-reference checks, that its inputs exist, and that the Markdown is
+  exactly what `architecture render` writes. The session then answers the
+  architecture's review on a new page, `#/architectures/<id>`, listed
+  under Plans. Its tabs are Overview, Components, Flows, Data, Decisions
+  and Risks & questions, every diagram is drawn, and a person can comment
+  on any section, item or diagram. Chat, **Host an agent here** and
+  approval work as on a plan's page. After approval the agent marks the
+  document `agreed` and renders it again, and **Generate plan** carries
+  the spec, the prototype and the architecture into `plan-feature`. A
+  plan session's `DONE` from an architecture fails while a component the
+  architecture adds, changes or removes is on no phase's
+  `**Architecture**:` line, or while a line names an unknown id. New CLI:
+  `vinta-ai-maestro architecture validate|render|schema`. New refusal:
+  `architecture_missing`. Session ids gain the `arch-` prefix.
+- **The review protocol takes an architecture too.** The plan review's
+  document, store, lock, presence, hosted claim and handover now serve
+  two subjects. `review open|wait|reply` accept a `.workflow.json` or an
+  `.architecture.json` and pick the subject from the filename. An
+  architecture's review is `<id>.architecture-review.json` under the new
+  `architecture-review.v1` schema, with anchors on the whole
+  architecture, a section, an item or a diagram. The handover keeps its
+  id under `architecture_id`, the key the file itself uses. Plan reviews
+  and their handovers are unchanged.
+
 - **`commands.typecheck` in `.vinta-ai-workflows.yaml`.** The type-check
   command, for projects where it differs from `commands.build`.
   `vinta-ai-maestro` runs it for `typecheck` gates and hands it to agents as
@@ -226,6 +273,23 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and still lists the agent's own edits outside its scope.
 
 ### Changed
+
+- **Every feature has its own folder under `ai-plans/`.** `create-spec`
+  creates `ai-plans/<date>-<feature>/`, and the spec, the plan, the
+  workflow, the reviews and the run's tracking for that feature are all
+  written into it. Each file keeps its full stem
+  (`2026-12-01-ORDER_TAGS_SPEC.md`, `2026-12-01-order-tags.workflow.json`),
+  and the folder's name is the workflow's id. `implement-plan` and
+  `amend-plan` keep tracking beside the plan
+  (`<feature-folder>/TRACKING_<id>/`) and look for plans in feature folders
+  first. `vinta-ai-maestro` finds a workflow in its own folder, then flat in
+  `ai-plans/`, then in any other folder, and saves a new one into its
+  folder. Plan review, the hosted reviewer and run starts resolve it the
+  same way, with the review file beside the workflow. **Migration:** plans
+  written flat keep working where they are, and nothing moves a committed
+  file. `vinta-migrate-plans-specs` now proposes moving flat files into
+  their folder, with the workflow, review and tracking beside them and the
+  workflow's `plan_ref` rewritten. Run it when you want the new layout.
 
 - **`create-spec`'s Open questions say when each answer is needed**:
   before planning, before implementation, or before launch.

@@ -1,18 +1,18 @@
 ---
 name: vinta-migrate-plans-specs
-description: Find existing implementation plans and feature specs scattered across a project (`docs/`, `specs/`, `plans/`, root markdown, branch-named files, etc.) and migrate them to the canonical layout `ai-plans/YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md`. Reads each candidate, proposes a target path (date + feature name + classification PLAN vs SPEC), shows the rename diff, and only renames after the user explicitly accepts each one. Run as step 5 of [vinta-bootstrap-ai-tools](../vinta-bootstrap-ai-tools/SKILL.md), or standalone any time afterwards. Read-only by default — every move is gated on per-file approval.
+description: Find existing implementation plans and feature specs scattered across a project (`docs/`, `specs/`, `plans/`, root markdown, branch-named files, etc.) and migrate them to the canonical layout, one folder per feature: `ai-plans/YYYY-MM-DD-{feature-name}/YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md`. Also moves flat `ai-plans/` files from before feature folders into their folder, with their `.workflow.json`, `.review.json` and tracking. Reads each candidate, proposes a target path (date + feature name + classification PLAN vs SPEC), shows the rename diff, and only renames after the user explicitly accepts each one. Run as step 5 of [vinta-bootstrap-ai-tools](../vinta-bootstrap-ai-tools/SKILL.md), or standalone any time afterwards. Read-only by default — every move is gated on per-file approval.
 ---
 
 # Migrate plans + specs
 
-The Vinta convention: every implementation plan and every feature spec lives under `ai-plans/` at the repo root, named:
+The Vinta convention: every feature has its own folder under `ai-plans/` at the repo root, and its spec, architecture, plan, workflow, reviews and tracking all live in it:
 
 ```
-ai-plans/YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md
+ai-plans/YYYY-MM-DD-{feature-name}/YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md
 ```
 
 - `YYYY-MM-DD` — date the doc was authored (use git log first-commit date when migrating, fall back to file mtime, fall back to ask).
-- `FEATURE_NAME` — `UPPERCASE_WITH_UNDERSCORES`. Same prefix shared by a spec and its plan so `ls ai-plans/` groups pairs.
+- `FEATURE_NAME` — `UPPERCASE_WITH_UNDERSCORES`. The folder is the same date and name in `kebab-case` (`2025-11-15-checkout`), and is the id of the feature's `.workflow.json`. A spec and its plan share the folder, and each file keeps the full stem.
 - `_PLAN` or `_SPEC` — classification. Spec describes *what + why*; plan describes *how + when*.
 
 Real-world repos accumulate these docs in many other shapes:
@@ -26,6 +26,7 @@ Real-world repos accumulate these docs in many other shapes:
 | Date-prefixed but off-format | `2025-11-checkout-plan.md`, `2025_11_checkout_spec.md` |
 | ADR-style | `docs/adr/0007-checkout.md` (sometimes spec-shaped, sometimes not) |
 | Already in `ai-plans/` but off-format | `ai-plans/checkout-plan.md` (no date), `ai-plans/2025-11-CHECKOUT_IMPLEMENTATION_PLAN.md` (legacy `_IMPLEMENTATION_PLAN`) |
+| Flat in `ai-plans/`, from before feature folders | `ai-plans/2025-11-15-CHECKOUT_PLAN.md` beside `ai-plans/2025-11-15-checkout.workflow.json`, `….review.json` and `TRACKING_2025-11-15-checkout/` |
 
 This skill normalizes them. Read-only until the user accepts a move.
 
@@ -37,7 +38,7 @@ This skill normalizes them. Read-only until the user accepts a move.
 ## Output
 
 - A migration proposal listing each candidate doc with: current path, classification (`PLAN` / `SPEC` / `unclear — ask`), proposed target path, source of date.
-- For each candidate the user accepts: `git mv <old> ai-plans/<new>`. Inbound references inside the repo's markdown updated where possible (best-effort grep + rewrite, with diff shown).
+- For each candidate the user accepts: `git mv <old> ai-plans/<folder>/<new>`. Inbound references inside the repo's markdown updated where possible (best-effort grep + rewrite, with diff shown).
 - A summary report at the end: moved, skipped, ambiguous (user deferred), and a list of follow-ups.
 
 ## Steps
@@ -121,24 +122,29 @@ Produce a per-candidate report. Group by status. Example:
 ai-plans migration proposal — 7 candidates
 ==========================================
 
-CLEAR (proposed: git mv to ai-plans/)
+CLEAR (proposed: git mv to ai-plans/<feature folder>/)
   docs/features/checkout/spec.md
-    → ai-plans/2025-11-15-CHECKOUT_SPEC.md
+    → ai-plans/2025-11-15-checkout/2025-11-15-CHECKOUT_SPEC.md
     date: 2025-11-15 (from git log first-commit)
 
   docs/features/checkout/plan.md
-    → ai-plans/2025-11-15-CHECKOUT_PLAN.md
+    → ai-plans/2025-11-15-checkout/2025-11-15-CHECKOUT_PLAN.md
     date: 2025-11-15 (paired with spec)
 
   IMPLEMENTATION_PLAN.md
-    → ai-plans/2026-02-04-WAREHOUSE_AUDIT_PLAN.md
+    → ai-plans/2026-02-04-warehouse-audit/2026-02-04-WAREHOUSE_AUDIT_PLAN.md
     date: 2026-02-04 (from doc body "Date: 2026-02-04")
     feature name: asked user (filename had none)
 
-ALREADY CANONICAL — only filename normalization
+FLAT — move into the feature folder, with every sibling
   ai-plans/2026-04-23-WIDGETS_IMPLEMENTATION_PLAN.md
-    → ai-plans/2026-04-23-WIDGETS_PLAN.md
+    → ai-plans/2026-04-23-widgets/2026-04-23-WIDGETS_PLAN.md
     note: legacy `_IMPLEMENTATION_PLAN` suffix → `_PLAN`
+  ai-plans/2026-04-23-widgets.workflow.json
+    → ai-plans/2026-04-23-widgets/2026-04-23-widgets.workflow.json
+    note: `plan_ref` and every `prompt_ref` rewritten to the new plan path
+  ai-plans/TRACKING_2026-04-23-widgets/
+    → ai-plans/2026-04-23-widgets/TRACKING_2026-04-23-widgets/
 
 UNCLEAR — need user input
   docs/adr/0007-checkout.md
@@ -174,20 +180,20 @@ Do **not** batch under a single "apply all?" prompt. Each move is a separate dec
 
 For each accepted candidate:
 
-1. `mkdir -p ai-plans` (idempotent).
-2. `git mv <old> ai-plans/<new>` (or plain `mv` if not in a git repo).
+1. `mkdir -p ai-plans/<folder>` (idempotent).
+2. `git mv <old> ai-plans/<folder>/<new>` (or plain `mv` if not in a git repo). A flat plan moves with its siblings in the same step: its `.workflow.json`, `.review.json`, `.postmortem.json` and `TRACKING_<id>/`. Its `.workflow.json` names the plan in `plan_ref` and every `prompt_ref`, so the reference rewrite below always has hits there.
 3. Search the repo for inbound references (`grep -rln "<old-relative-path>" --exclude-dir={node_modules,.git,dist,build}`). For each hit:
    - Rewrite the path text to the new path.
    - Show the rewrite diff inline; ask once via `AskUserQuestion` whether to apply: `Apply (Recommended)`, `Skip`, `Edit` (the free-text field takes the corrected text).
-4. Log: `[moved] <old> → ai-plans/<new>`.
+4. Log: `[moved] <old> → ai-plans/<folder>/<new>`.
 
-If the source file had a sidecar (e.g. `docs/features/checkout/diagram.png` next to the spec): ask via `AskUserQuestion`: `Leave in place (Recommended)` (the canonical layout is flat markdown), `Move alongside` (sub-folder `ai-plans/2025-11-15-CHECKOUT/`).
+If the source file had a sidecar (e.g. `docs/features/checkout/diagram.png` next to the spec): ask via `AskUserQuestion`: `Move alongside (Recommended)` (into the feature folder `ai-plans/2025-11-15-checkout/`, where everything for the feature lives), `Leave in place`.
 
 ### 9. Final report
 
 Echo back, in this order:
 
-1. **Moved** — `<old> → ai-plans/<new>` per file. Note inbound-reference rewrites count.
+1. **Moved** — `<old> → ai-plans/<folder>/<new>` per file. Note inbound-reference rewrites count.
 2. **Skipped by user** — files left in place (with reason if the user gave one).
 3. **Unclear, deferred** — files the user said `Show body / Skip — neither` on. Surface them as TODO so they don't get lost.
 4. **Already canonical** — listed for transparency.
@@ -212,7 +218,7 @@ When invoked without explicit dry-run intent, still default to **showing all pro
 - **Mass-renaming based on filename heuristics alone.** A file called `auth-spec.md` might be auto-generated API spec (OpenAPI export). Read the body header before classifying. Strong signals + body shape together — never one alone.
 - **Wrong date prefix.** mtime is the worst source — anything that touched the file (a sweep, a format-on-save) clobbers it. Prefer git log first-commit date. Always show the source so the user can override.
 - **Breaking inbound references.** Wikis, READMEs, prior PRs, and CHANGELOG entries reference plan/spec paths. Run grep for inbound refs *before* moving, show the user what else will change. Apply rewrites in the same batch as the move.
-- **Splitting a paired spec + plan.** When a folder has both, lock the `FEATURE_NAME` so they share the prefix. Don't let the user accidentally rename `spec.md` → `CHECKOUT_FLOW_SPEC.md` and `plan.md` → `CHECKOUT_PLAN.md` (different names break grouping).
+- **Splitting a paired spec + plan.** When a folder has both, lock the `FEATURE_NAME` so they share the feature folder. Don't let the user accidentally rename `spec.md` → `CHECKOUT_FLOW_SPEC.md` and `plan.md` → `CHECKOUT_PLAN.md` (different names break grouping).
 - **Touching ADRs that are decision records, not specs.** `docs/adr/` is its own genre. Default to skip; ask (`AskUserQuestion`: `Skip (Recommended)`, `Reclassify as SPEC`) before reclassifying.
 - **Renaming inside a feature branch.** Concurrent branches that haven't rebased will hit messy conflicts on next merge. Ask via `AskUserQuestion` before applying: `Migrate on main first (Recommended)`, `Migrate on this branch anyway`.
 - **Generated docs.** OpenAPI, Storybook MDX, Typedoc output, etc. — exclude by path, don't classify.
@@ -223,7 +229,7 @@ When invoked without explicit dry-run intent, still default to **showing all pro
 1. **Empty project**: no candidates found; skill exits cleanly with "no plan/spec docs found". `ai-plans/` not created.
 2. **Single clear plan**: one `IMPLEMENTATION_PLAN.md` at root → proposal shows 1 candidate, classification = PLAN, date from git log; user accepts → file moved with `git mv`, inbound refs (if any) rewritten.
 3. **Paired spec + plan in folder**: `docs/features/checkout/{spec,plan}.md` → both proposed under same `FEATURE_NAME=CHECKOUT`, dates synced where one's date is missing.
-4. **Already canonical**: no diffs proposed; report lists them as `Already canonical`.
-5. **Legacy suffix**: `ai-plans/2026-04-23-WIDGETS_IMPLEMENTATION_PLAN.md` → proposed rename to `_PLAN.md`; user accepts → renamed; inbound refs rewritten.
+4. **Already canonical**: files already in their feature folder → no diffs proposed; report lists them as `Already canonical`.
+5. **Legacy suffix, flat**: `ai-plans/2026-04-23-WIDGETS_IMPLEMENTATION_PLAN.md` → proposed move to `ai-plans/2026-04-23-widgets/2026-04-23-WIDGETS_PLAN.md`, with its workflow and tracking; user accepts → moved; inbound refs, including the workflow's `plan_ref`, rewritten.
 6. **Unclear file**: ADR-style file flagged `unclear`; user picks `Skip`; file left untouched and surfaced in final report.
 7. **Dry-run**: user asks for preview → proposal printed, no `git mv` calls executed, exit clean.

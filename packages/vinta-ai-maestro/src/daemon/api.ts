@@ -129,6 +129,7 @@ import {
   type WorkflowListResponse,
   type WorkflowResponse,
 } from './schemas.ts'
+import { registerArchitectureRoutes } from './architectures.ts'
 import { registerPlanRoutes } from './plans.ts'
 import type { AuthoringHost } from '../authoring/host.ts'
 import { prototypeCors, prototypeTokenMayReach, registerAuthoringRoutes } from './authoring.ts'
@@ -1848,7 +1849,7 @@ export function createApi(options: ApiOptions): Hono {
   // -------------------------------------------------------------------------
   // Workflows — the documents §10's Editor row edits.
   //
-  // The documents are `ai-plans/<id>.workflow.json`: source, committed, and
+  // The documents are `ai-plans/<id>/<id>.workflow.json`: source, committed, and
   // the same files `vinta-ai-maestro run` takes a path to. A `PUT` therefore rewrites
   // a *reviewed* file in place — atomically, and only after `parseWorkflow`
   // accepts it — and the review of that rewrite is the project's own diff, the
@@ -2045,6 +2046,14 @@ export function createApi(options: ApiOptions): Hono {
     stateRoot: journal.root,
     workflows: store,
     onSent: (workflowId) => options.authoring?.reviewSent(workflowId),
+  })
+
+  // §23: feature architectures under review, from the same plans directory.
+  registerArchitectureRoutes(app, {
+    repoDir,
+    stateRoot: journal.root,
+    plansDir: store.dir,
+    onSent: (architectureId) => options.authoring?.reviewSent(architectureId, 'architecture'),
   })
 
   // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.

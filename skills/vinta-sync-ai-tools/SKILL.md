@@ -221,7 +221,7 @@ Then re-enter step 1 of the main flow.
 
 ### Explicit-only skills (0.10.0)
 
-**Detect**: a workflow skill under `ai-tools/skills/` whose frontmatter lacks `disable-model-invocation: true`, or whose directory lacks `agents/openai.yaml`. The workflow skills are the ones [vinta-derive-skills](../vinta-derive-skills/SKILL.md) lists under **Workflow skills load only when invoked by name**: `plan-feature`, `create-spec`, `create-qa-use-cases`, `open-pr-from-context`, `thermo-nuclear-review-loop`, `thermo-nuclear-code-quality-review`, `handoff`, `prepare-worktree`, `interview-ui`, the plan-execution unit, `systematic-debugging` and `handoff-to-client`. Other skills keep loading by description, so leave them alone.
+**Detect**: a workflow skill under `ai-tools/skills/` whose frontmatter lacks `disable-model-invocation: true`, or whose directory lacks `agents/openai.yaml`. The workflow skills are the ones [vinta-derive-skills](../vinta-derive-skills/SKILL.md) lists under **Workflow skills load only when invoked by name**: `plan-feature`, `create-spec`, `create-qa-use-cases`, `open-pr-from-context`, `thermo-nuclear-review-loop`, `thermo-nuclear-code-quality-review`, `handoff`, `prepare-worktree`, `interview-ui`, `plan-architecture`, the plan-execution unit, `systematic-debugging` and `handoff-to-client`. Other skills keep loading by description, so leave them alone.
 
 **Why**: workflow skills used to load as soon as their description matched the conversation. A long `plan-feature` or `implement-plan` body could enter context during an unrelated question, and a workflow could start when nobody asked for it. Now they load only when someone invokes them by name. Links between skills still resolve, because the agent reads the linked `SKILL.md` directly.
 

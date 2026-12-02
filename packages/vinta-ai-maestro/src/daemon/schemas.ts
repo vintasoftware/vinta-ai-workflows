@@ -32,12 +32,15 @@ import { AgentAnswersSchema, AgentAskSchema } from '../questions/shape.ts'
 import { EFFORT_LEVELS, WorkflowSchema } from '../types.ts'
 import {
   AnchorSchema,
+  ArchitectureAnchorSchema,
+  ArchitectureReviewSchema,
   COMMENT_STATUSES,
   MAX_BODY,
   MAX_QUOTE,
   PlanReviewSchema,
   REVIEW_STATUSES,
 } from '../review/document.ts'
+import { ArchitectureSchema } from '../architecture/document.ts'
 import { PtyServerFrameSchema } from './pty-frames.ts'
 
 /** Compile-time exhaustiveness: a new status must be added to the enum below. */
@@ -281,7 +284,7 @@ export const AnswerRequestSchema = z
  */
 export const StartRunRequestSchema = z
   .strictObject({
-    /** A workflow id — the basename of `ai-plans/<id>.workflow.json`. */
+    /** A workflow id — the basename of `ai-plans/<id>/<id>.workflow.json`. */
     workflow: z.string().min(1).optional(),
     /** A run id from `GET /api/runs`. */
     resume: z.string().min(1).optional(),
@@ -1220,6 +1223,57 @@ export const ChatRequestSchema = z.strictObject({
   send: z.enum(['unsent', 'none']).default('none'),
 })
 
+// ---------------------------------------------------------------------------
+// Architecture review — §23
+// ---------------------------------------------------------------------------
+
+/** One row of the architecture list. */
+export const ArchitectureSummarySchema = z.strictObject({
+  id: z.string(),
+  title: z.string().nullable(),
+  /** Repo-relative path of the `.architecture.json`. */
+  path: z.string(),
+  /** The document's own status, `null` when it does not parse. */
+  documentStatus: z.enum(['draft', 'agreed']).nullable(),
+  valid: z.boolean(),
+  status: z.enum(REVIEW_STATUSES),
+  openComments: z.number().int(),
+  unsentComments: z.number().int(),
+})
+
+export const ArchitectureListResponseSchema = z.strictObject({ architectures: z.array(ArchitectureSummarySchema) })
+
+/**
+ * Everything the architecture page draws. The document is null when it does
+ * not parse, and the issues then say why, by path: the page still opens, as
+ * the plan page does on a broken plan.
+ */
+export const ArchitectureViewResponseSchema = z.strictObject({
+  id: z.string(),
+  stamp: z.string(),
+  path: z.string(),
+  architecture: ArchitectureSchema.nullable(),
+  valid: z.boolean(),
+  issues: z.array(z.strictObject({ path: z.string(), message: z.string() })),
+  /** Repo-relative path of the rendered Markdown, and whether it matches the JSON. */
+  markdownPath: z.string().nullable(),
+  fresh: z.boolean(),
+})
+
+export const ArchitectureReviewResponseSchema = z.strictObject({
+  id: z.string(),
+  stamp: z.string(),
+  path: z.string(),
+  review: ArchitectureReviewSchema,
+  presence: PresenceSchema,
+})
+
+export const ArchitectureCommentRequestSchema = z.strictObject({
+  anchor: ArchitectureAnchorSchema,
+  body: z.string().trim().min(1).max(MAX_BODY),
+  quote: z.string().max(MAX_QUOTE).optional(),
+})
+
 /** §13.1's projection, for a plan that has not run: when each phase would start and end. */
 export const PlanScheduleResponseSchema = z.strictObject({
   status: z.enum(['completed', 'stopped']),
@@ -1447,6 +1501,10 @@ export type PlanSummary = z.infer<typeof PlanSummarySchema>
 export type PlanListResponse = z.infer<typeof PlanListResponseSchema>
 export type PlanViewResponse = z.infer<typeof PlanViewResponseSchema>
 export type PlanReviewResponse = z.infer<typeof PlanReviewResponseSchema>
+export type ArchitectureSummary = z.infer<typeof ArchitectureSummarySchema>
+export type ArchitectureListResponse = z.infer<typeof ArchitectureListResponseSchema>
+export type ArchitectureViewResponse = z.infer<typeof ArchitectureViewResponseSchema>
+export type ArchitectureReviewResponse = z.infer<typeof ArchitectureReviewResponseSchema>
 export type PresenceResponse = z.infer<typeof PresenceSchema>
 export type PlanScheduleResponse = z.infer<typeof PlanScheduleResponseSchema>
 

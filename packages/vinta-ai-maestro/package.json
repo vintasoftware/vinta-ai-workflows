@@ -36,6 +36,8 @@
     "review:schema:check": "node --experimental-strip-types src/review/generate.ts --check",
     "interview:schema:gen": "node --experimental-strip-types src/interview/generate.ts",
     "interview:schema:check": "node --experimental-strip-types src/interview/generate.ts --check",
+    "architecture:schema:gen": "node --experimental-strip-types src/architecture/generate.ts",
+    "architecture:schema:check": "node --experimental-strip-types src/architecture/generate.ts --check",
     "postinstall": "node scripts/fix-node-pty.mjs"
   },
   "license": "MIT",

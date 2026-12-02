@@ -247,10 +247,10 @@ export function ungatedPhases(workflow: Workflow): ValidationIssue[] {
 
 export async function buildPlanView(
   repoDir: string,
-  plansDir: string,
+  workflowPath: string,
   id: string,
 ): Promise<PlanViewResult> {
-  const inspected = await inspectWorkflow(repoDir, join(plansDir, `${id}${WORKFLOW_FILE_SUFFIX}`), id)
+  const inspected = await inspectWorkflow(repoDir, workflowPath, id)
   if (!inspected.ok) return inspected
   const { workflow, issues, warnings, waves } = inspected
   return {
@@ -273,8 +273,7 @@ export async function buildPlanView(
  * not the view: a stat per file is cheap, and composing every prompt of a
  * plan once a second for a page nobody is editing would not be.
  */
-export function planStamp(repoDir: string, plansDir: string, id: string): string | null {
-  const workflowPath = join(plansDir, `${id}${WORKFLOW_FILE_SUFFIX}`)
+export function planStamp(repoDir: string, workflowPath: string): string | null {
   const parts = [stat(workflowPath), stat(join(repoDir, PROJECT_CONFIG_FILE))]
   if (parts[0] === null) return null
 

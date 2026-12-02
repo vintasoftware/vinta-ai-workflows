@@ -23,7 +23,7 @@ import {
 } from 'node:fs'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 
@@ -2828,15 +2828,21 @@ function workflowsDir(repo: string): string {
   return join(repo, 'ai-plans')
 }
 
-/** `plan-feature`'s filename, spelled out rather than derived, on purpose. */
+/**
+ * `plan-feature`'s path, spelled out rather than derived, on purpose: every
+ * feature has its own folder, named for the id, and the workflow is in it.
+ */
+function workflowFile(repo: string, id: string): string {
+  return join(workflowsDir(repo), id, `${id}.workflow.json`)
+}
+
 function seedWorkflow(repo: string, id: string, body: unknown): string {
-  return seedFile(repo, `${id}.workflow.json`, body)
+  return seedFile(repo, join(id, `${id}.workflow.json`), body)
 }
 
 function seedFile(repo: string, name: string, body: unknown): string {
-  const dir = workflowsDir(repo)
-  mkdirSync(dir, { recursive: true })
-  const path = join(dir, name)
+  const path = join(workflowsDir(repo), name)
+  mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, typeof body === 'string' ? body : JSON.stringify(body), 'utf8')
   return path
 }
@@ -2846,14 +2852,37 @@ describe('workflow editing', () => {
     const r = await rig()
     // Not `seedWorkflow`: the path and the name are the assertion. This is the
     // file `plan-feature`'s "Emit the executable workflow" section describes,
-    // in the directory it describes, in a rig that was told nothing but its
-    // project directory.
-    mkdirSync(join(r.dir, 'ai-plans'), { recursive: true })
+    // in the feature folder it describes, in a rig that was told nothing but
+    // its project directory.
+    mkdirSync(join(r.dir, 'ai-plans', 'editable'), { recursive: true })
     writeFileSync(
-      join(r.dir, 'ai-plans', 'editable.workflow.json'),
+      join(r.dir, 'ai-plans', 'editable', 'editable.workflow.json'),
       JSON.stringify(EDITABLE),
       'utf8',
     )
+
+    const list = await call(r.daemon, '/api/workflows')
+    expect(WorkflowListResponseSchema.parse(list.body).workflows).toEqual([{ id: 'editable' }])
+    expect((await call(r.daemon, '/api/workflows/editable')).status).toBe(200)
+  })
+
+  it('still finds a workflow written flat in ai-plans/, from before feature folders, and saves it in place', async () => {
+    const r = await rig()
+    const flat = join(r.dir, 'ai-plans', 'editable.workflow.json')
+    mkdirSync(dirname(flat), { recursive: true })
+    writeFileSync(flat, JSON.stringify(EDITABLE), 'utf8')
+
+    const list = await call(r.daemon, '/api/workflows')
+    expect(WorkflowListResponseSchema.parse(list.body).workflows).toEqual([{ id: 'editable' }])
+    const edited = { ...EDITABLE, base_branch: 'develop' }
+    expect((await call(r.daemon, '/api/workflows/editable', { method: 'PUT', body: edited })).status).toBe(200)
+    expect(JSON.parse(readFileSync(flat, 'utf8')).base_branch).toBe('develop')
+    expect(existsSync(workflowFile(r.dir, 'editable'))).toBe(false)
+  })
+
+  it('lists a workflow whose folder is named for the feature, not the id', async () => {
+    const r = await rig()
+    seedFile(r.dir, join('2026-12-01-tags', 'editable.workflow.json'), EDITABLE)
 
     const list = await call(r.daemon, '/api/workflows')
     expect(WorkflowListResponseSchema.parse(list.body).workflows).toEqual([{ id: 'editable' }])
@@ -2864,8 +2893,8 @@ describe('workflow editing', () => {
     const r = await rig()
     seedWorkflow(r.dir, 'editable', EDITABLE)
     // Both of these live in `ai-plans/` beside a plan. Neither is a workflow.
-    seedFile(r.dir, 'editable.postmortem.json', { runs: [] })
-    seedFile(r.dir, 'notes.json', EDITABLE)
+    seedFile(r.dir, join('editable', 'editable.postmortem.json'), { runs: [] })
+    seedFile(r.dir, join('editable', 'notes.json'), EDITABLE)
 
     const list = await call(r.daemon, '/api/workflows')
     expect(WorkflowListResponseSchema.parse(list.body).workflows).toEqual([{ id: 'editable' }])
@@ -2939,7 +2968,7 @@ describe('workflow editing', () => {
     const r = await rig()
     // The reviewed, committed document — the state a save actually finds.
     const path = seedWorkflow(r.dir, 'editable', EDITABLE)
-    const before = readdirSync(workflowsDir(r.dir))
+    const before = readdirSync(dirname(path))
 
     const edited = { ...EDITABLE, base_branch: 'develop' }
     expect(
@@ -2947,7 +2976,7 @@ describe('workflow editing', () => {
     ).toBe(200)
 
     // Same file, not a new one beside it, and nothing else in the directory.
-    expect(readdirSync(workflowsDir(r.dir))).toEqual(before)
+    expect(readdirSync(dirname(path))).toEqual(before)
     expect(JSON.parse(readFileSync(path, 'utf8')).base_branch).toBe('develop')
     // A subsequent read returns the edit, over the wire.
     const served = await call(r.daemon, '/api/workflows/editable')
@@ -2968,7 +2997,7 @@ describe('workflow editing', () => {
     expect(result.status).toBe(200)
     expect(OkResponseSchema.parse(result.body)).toEqual({ ok: true })
 
-    const onDisk = JSON.parse(readFileSync(join(workflowsDir(r.dir), 'editable.workflow.json'), 'utf8'))
+    const onDisk = JSON.parse(readFileSync(workflowFile(r.dir, 'editable'), 'utf8'))
     expect(onDisk.nodes[1].depends_on).toEqual([{ node: 'p1', artifact: 'the folder model' }])
 
     const served = await call(r.daemon, '/api/workflows/editable')
@@ -2990,7 +3019,7 @@ describe('workflow editing', () => {
     expect(body.error).toBe('invalid_workflow')
     expect(body.issues?.map((issue) => issue.path)).toContain('nodes[1].depends_on[0].artifact')
     // Refused means nothing was written.
-    expect(existsSync(join(workflowsDir(r.dir), 'editable.workflow.json'))).toBe(false)
+    expect(existsSync(workflowFile(r.dir, 'editable'))).toBe(false)
   })
 
   it('refuses a cycle, a body that is not JSON, and an id that is not the path', async () => {
@@ -3029,7 +3058,7 @@ describe('workflow editing', () => {
     expect(body.issues?.map((issue) => issue.path)).toEqual(['nodes[0]'])
     expect(body.issues?.[0]?.message).toContain('node "a" is running')
     // A refused amendment writes nothing, to the store or to the run.
-    expect(existsSync(join(workflowsDir(r.dir), 'daemon-flow.workflow.json'))).toBe(false)
+    expect(existsSync(workflowFile(r.dir, 'daemon-flow'))).toBe(false)
     expect(r.journal.readWorkflow(RUN_ID).nodes.map((node) => node.id)).toEqual(['a', 'b'])
   })
 
@@ -3061,7 +3090,7 @@ describe('workflow editing', () => {
     // The run's frozen snapshot moved, and so did the source document.
     expect(r.journal.readWorkflow(RUN_ID).nodes[1]?.prompt_ref).toBe('plan.md#b2')
     expect(
-      JSON.parse(readFileSync(join(workflowsDir(r.dir), 'daemon-flow.workflow.json'), 'utf8')).nodes[1]
+      JSON.parse(readFileSync(workflowFile(r.dir, 'daemon-flow'), 'utf8')).nodes[1]
         .prompt_ref,
     ).toBe('plan.md#b2')
     // The snapshot the API caches per run was invalidated with it, so the run
@@ -3132,7 +3161,7 @@ describe('workflow editing', () => {
     expect(adopted.map((workflow) => workflow.nodes[1]?.name)).toEqual(['B, from ui'])
     // And `ui` wrote the source document once the run had accepted it.
     expect(
-      JSON.parse(readFileSync(join(workflowsDir(r.dir), 'daemon-flow.workflow.json'), 'utf8')).nodes[1].name,
+      JSON.parse(readFileSync(workflowFile(r.dir, 'daemon-flow'), 'utf8')).nodes[1].name,
     ).toBe('B, from ui')
   })
 
@@ -3148,7 +3177,7 @@ describe('workflow editing', () => {
     expect(result.status).toBe(409)
     expect(ErrorResponseSchema.parse(result.body).error).toBe('nodes_in_flight')
     expect(adopted).toEqual([])
-    expect(existsSync(join(workflowsDir(r.dir), 'daemon-flow.workflow.json'))).toBe(false)
+    expect(existsSync(workflowFile(r.dir, 'daemon-flow'))).toBe(false)
   })
 
   it('refuses a save it cannot deliver rather than amending a snapshot nobody adopts', async () => {
@@ -3163,7 +3192,7 @@ describe('workflow editing', () => {
     expect(ErrorResponseSchema.parse(result.body).error).toBe('run_host_unreachable')
     expect(adopted).toEqual([])
     expect(r.journal.readWorkflow(RUN_ID).nodes[1]?.name).not.toBe('lost')
-    expect(existsSync(join(workflowsDir(r.dir), 'daemon-flow.workflow.json'))).toBe(false)
+    expect(existsSync(workflowFile(r.dir, 'daemon-flow'))).toBe(false)
   })
 
   it('answers the amend route only where the run is hosted', async () => {
@@ -3240,7 +3269,7 @@ describe('workflow editing', () => {
     expect(put.status).toBe(401)
     expect(ErrorResponseSchema.parse(put.body).error).toBe('unauthorized')
     // The unauthenticated save changed nothing.
-    expect(JSON.parse(readFileSync(join(workflowsDir(r.dir), 'editable.workflow.json'), 'utf8'))).toEqual(
+    expect(JSON.parse(readFileSync(workflowFile(r.dir, 'editable'), 'utf8'))).toEqual(
       EDITABLE,
     )
   })

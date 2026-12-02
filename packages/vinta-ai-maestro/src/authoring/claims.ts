@@ -13,6 +13,8 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
+import { type Architecture, componentsToBuild } from '../architecture/document.ts'
+import { readArchitectureFile } from '../architecture/files.ts'
 import { hasAnswers, readRound } from '../interview/store.ts'
 import { parseWorkflow } from '../validate.ts'
 
@@ -154,9 +156,57 @@ export function checkArtifacts(context: ClaimContext, artifacts: readonly string
       const issues = workflowIssues(real)
       if (issues !== null) failures.push(`${shown}: validate: ${issues}`)
     }
+    if (real.endsWith('.architecture.json')) failures.push(...architectureFailures(context, real, shown))
     kept.push(shown)
   }
   return failures.length === 0 ? { ok: true, artifacts: kept } : { ok: false, failures }
+}
+
+/**
+ * An architecture holds (§23.3) when it parses under architecture.v1, passes
+ * `checkArchitecture`, names inputs that exist, and its Markdown is exactly
+ * what `render` writes. Located failures, the first few of each kind.
+ */
+function architectureFailures(context: ClaimContext, path: string, shown: string): string[] {
+  const read = readArchitectureFile(path)
+  if (!read.ok) return read.issues.slice(0, 10).map((issue) => `${shown}: ${issue.path === '' ? '' : `${issue.path}: `}${issue.message}`)
+  const failures = read.issues.slice(0, 10).map((issue) => `${shown}: validate: ${issue.path}: ${issue.message}`)
+  for (const [key, input] of Object.entries(read.architecture.inputs)) {
+    if (input !== undefined && !existsSync(resolve(context.repoDir, input))) failures.push(`${shown}: /inputs/${key}: ${input} does not exist`)
+  }
+  if (!read.fresh) {
+    failures.push(`${relativeName(context, read.markdownPath)}: not what \`vinta-ai-maestro architecture render\` writes; render it again`)
+  }
+  return failures
+}
+
+/**
+ * A plan built from an architecture (§23.4) builds every component the
+ * architecture adds, changes or removes: each one is named on some phase's
+ * `**Architecture**:` line, in backticks (`` **Architecture**: `tag-service`, `AD2` ``).
+ * Ids the lines name that the architecture does not
+ * have are failures too, since a plan citing a component nobody designed has
+ * drifted from it.
+ */
+export function architectureCoverage(plan: string, architecture: Architecture, shown: string): string[] {
+  const named = new Set<string>()
+  for (const match of plan.matchAll(/^\s*[-*]?\s*\*\*Architecture\*\*:\s*(.+)$/gm)) {
+    for (const id of (match[1] as string).matchAll(/`([A-Za-z0-9][A-Za-z0-9_-]*)`/g)) named.add(id[1] as string)
+  }
+  const known = new Set([
+    ...architecture.components.map((component) => component.id),
+    ...architecture.decisions.map((decision) => decision.id),
+    ...architecture.data_model.entities.map((entity) => entity.id),
+    ...architecture.flows.map((flow) => flow.id),
+  ])
+  const failures: string[] = []
+  const missing = componentsToBuild(architecture).filter((id) => !named.has(id))
+  if (missing.length > 0) {
+    failures.push(`${shown}: no phase's **Architecture** line names ${missing.map((id) => `\`${id}\``).join(', ')}`)
+  }
+  return failures.concat(
+    [...named].filter((id) => !known.has(id)).slice(0, 5).map((id) => `${shown}: **Architecture** names \`${id}\`, which the architecture does not have`),
+  )
 }
 
 /** A count and the first issue's path, or null when the document is valid. */

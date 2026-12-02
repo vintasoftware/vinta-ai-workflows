@@ -5,7 +5,7 @@ Included by `amend-plan`. A plan run by [vinta-ai-maestro](https://github.com/vi
 <!-- block-begin: AMEND_LIVE_RUN -->
 ### Is a maestro run live for this plan?
 
-Run `npx --no-install vinta-ai-maestro status --json` from the main checkout. It lists every run in the project; the ones for this plan carry the workflow id of `{{PLAN_DIR}}/<plan>.workflow.json`. When maestro is not installed, or no run of this workflow is `running`, `paused`, `interrupted` or `failed`, there is no live run: skip this block and continue with Step 1. A run that is `done` or `cancelled` is over, and its branches are amended like any other, as below.
+Run `npx --no-install vinta-ai-maestro status --json` from the main checkout. It lists every run in the project; the ones for this plan carry the workflow id of the `<plan>.workflow.json` beside the plan. When maestro is not installed, or no run of this workflow is `running`, `paused`, `interrupted` or `failed`, there is no live run: skip this block and continue with Step 1. A run that is `done` or `cancelled` is over, and its branches are amended like any other, as below.
 
 When a live run exists, ask via `AskUserQuestion` (header `Live run`), naming the run id and its state:
 

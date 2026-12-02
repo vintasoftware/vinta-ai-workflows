@@ -32,6 +32,14 @@ export const INTERVIEW_SCHEMA_FILES = {
   answers: 'interview-answers.v1.schema.json',
 } as const
 
+/** The architecture schema's file name, beside them (§23). */
+export const ARCHITECTURE_SCHEMA_FILE = 'architecture.v1.schema.json'
+
+/** Which document a reviewer answers for, by its filename. */
+function reviewedKind(document: string): 'architecture' | 'plan' {
+  return document.endsWith('.architecture.json') ? 'architecture' : 'plan'
+}
+
 const skillPath = (skill: string): string => `ai-tools/skills/${skill}/SKILL.md`
 
 /** The skill file a session needs, repo-relative. */
@@ -53,8 +61,8 @@ const STATUS_BLOCKS = [
   '`status: AWAITING_ANSWERS` with `round: NN` after writing a round;',
   '`status: DONE` with an `artifacts:` list once the artefact is written;',
   '`status: BLOCKED` with a one-line `reason:` when you cannot go on.',
-  'While a plan you wrote is under review: `status: AWAITING_REVIEW`, and a bare',
-  '`status: DONE` after the person approves it.',
+  'While a plan or architecture you wrote is under review: `status: AWAITING_REVIEW`, and a',
+  'bare `status: DONE` after the person approves it.',
 ]
 
 function hostedContract(record: AuthoringRecord, context: BriefContext): string[] {
@@ -86,13 +94,23 @@ function hostedContract(record: AuthoringRecord, context: BriefContext): string[
   ]
 }
 
-function inputsOf(record: AuthoringRecord): string[] {
-  const { spec, prototype } = record.inputs
+function inputsOf(record: AuthoringRecord, context: BriefContext): string[] {
+  const { spec, prototype, architecture } = record.inputs
+  const designing = record.skill === 'plan-architecture'
+  const what = designing ? 'architecture' : 'plan'
   return [
-    ...(spec === undefined ? [] : ['', `The spec this plan is built from: \`${spec}\`. Read it first.`]),
+    ...(spec === undefined ? [] : ['', `The spec this ${what} is built from: \`${spec}\`. Read it first.`]),
     ...(prototype === undefined
       ? []
-      : [
+      : designing
+        ? [
+            '',
+            `**The agreed UI is the prototype in \`${prototype}/\`.** Read its \`prototype.md\`, every`,
+            'screen under `screens/` and `annotations.json` before the interview: the data each view needs,',
+            'its states and its actions are requirements on the components and the data model. Trace',
+            'every screen in `traceability`. The prototype is read-only here.',
+          ]
+        : [
           '',
           `**The agreed UI is the prototype in \`${prototype}/\`.** Follow the "When a prototype is`,
           'given" section of the skill. In short:',
@@ -105,6 +123,25 @@ function inputsOf(record: AuthoringRecord): string[] {
           '  in the plan, asked in a round when the prototype does not settle them.',
           '- The prototype is read-only here. Do not edit it.',
         ]),
+    ...(architecture === undefined
+      ? []
+      : [
+          '',
+          `**The approved architecture is \`${architecture}\`.** Follow the "When an architecture is`,
+          'given" section of the skill. In short: its decisions are settled and not asked again; every',
+          'phase carries an `**Architecture**:` line naming the component and decision ids it builds;',
+          'every component it marks `new`, `changed` or `removed` is built by some phase, which maestro',
+          'checks at `DONE`; its `build_order` seeds the waves. It is read-only here.',
+        ]),
+    ...(designing && context.schemasDir !== undefined
+      ? [
+          '',
+          `The architecture follows \`${context.schemasDir}/${ARCHITECTURE_SCHEMA_FILE}\`, the schema maestro checks`,
+          'it with. After every edit run `vinta-ai-maestro architecture validate <json>` and',
+          '`vinta-ai-maestro architecture render <json>`; your `DONE` lists the `.architecture.json` and',
+          'the `_ARCHITECTURE.md` it rendered.',
+        ]
+      : []),
   ]
 }
 
@@ -117,7 +154,7 @@ export function firstBrief(record: AuthoringRecord, context: BriefContext, cold 
     'the start: it decides what to ask and what to write.',
     '',
     ...hostedContract(record, context),
-    ...inputsOf(record),
+    ...inputsOf(record, context),
     ...(cold
       ? [
           '',
@@ -178,48 +215,66 @@ export function contractBrief(askedThroughTool: boolean): string {
 }
 
 /** Where the review steps live in the skill, so every brief points at the same place. */
-const REVIEW_SECTION =
-  '"Review the plan with the human" in `ai-tools/skills/plan-feature/SKILL.md`, and its **Hosted by maestro** steps'
+function reviewSection(kind: 'architecture' | 'plan'): string {
+  return kind === 'architecture'
+    ? '"Review the architecture with the human" in `ai-tools/skills/plan-architecture/SKILL.md`, and its **Hosted by maestro** steps'
+    : '"Review the plan with the human" in `ai-tools/skills/plan-feature/SKILL.md`, and its **Hosted by maestro** steps'
+}
 
-function reviewContract(record: AuthoringRecord, workflow: string, context: BriefContext): string[] {
+function reviewContract(record: AuthoringRecord, document: string, context: BriefContext): string[] {
+  const kind = reviewedKind(document)
   return [
-    `The plan under review is \`${workflow}\` (its markdown is the workflow's \`plan_ref\`). Maestro has`,
+    kind === 'architecture'
+      ? `The architecture under review is \`${document}\` (its Markdown is rendered beside it). Maestro has`
+      : `The plan under review is \`${document}\` (its markdown is the workflow's \`plan_ref\`). Maestro has`,
     'opened its review page, and **this session is its listener**: never run',
     '`vinta-ai-maestro review open` or `review wait`. Answer the person only through',
-    `\`vinta-ai-maestro review reply ${workflow} --as ${record.harness} …\`, and edit the plan as the skill says.`,
+    kind === 'architecture'
+      ? `\`vinta-ai-maestro review reply ${document} --as ${record.harness} …\`, and edit the JSON, validate and render as the skill says.`
+      : `\`vinta-ai-maestro review reply ${document} --as ${record.harness} …\`, and edit the plan as the skill says.`,
     `Write only under \`${context.plansDir}/\`. Nobody reads this terminal, so ask nothing here.`,
     '',
     'End every turn with a status block as the last thing in your final message:',
     '`status: AWAITING_REVIEW` while the review goes on; a bare `status: DONE` once the',
-    'person has approved the plan; `status: BLOCKED` with a one-line `reason:` when you cannot',
+    `person has approved the ${kind}; \`status: BLOCKED\` with a one-line \`reason:\` when you cannot`,
     'go on.',
   ]
 }
 
+/** The review file beside a reviewed document. */
+function reviewFileOf(document: string): string {
+  return reviewedKind(document) === 'architecture'
+    ? document.replace(/\.architecture\.json$/, '.architecture-review.json')
+    : document.replace(/\.workflow\.json$/, '.review.json')
+}
+
 /**
- * A plan session that reviews (§21.4): started by **Host an agent here**, or a
- * generated plan's session after its conversation was lost.
+ * A session that reviews (§21.4, §23.3): started by **Host an agent here**,
+ * or a generated plan's or architecture's session after its conversation was
+ * lost.
  */
-export function reviewerBrief(record: AuthoringRecord, workflow: string, context: BriefContext, cold = false): string {
+export function reviewerBrief(record: AuthoringRecord, document: string, context: BriefContext, cold = false): string {
+  const kind = reviewedKind(document)
   return [
-    `You are hosted by vinta-ai-maestro to answer the review of a plan. Read ${REVIEW_SECTION}, and`,
-    'follow them. Skip the interview: the plan is written.',
+    `You are hosted by vinta-ai-maestro to answer the review of a ${kind}. Read ${reviewSection(kind)}, and`,
+    `follow them. Skip the interview: the ${kind} is written.`,
     '',
-    ...reviewContract(record, workflow, context),
+    ...reviewContract(record, document, context),
     '',
     cold
-      ? `**This session's conversation was lost.** The review file beside the plan (\`${workflow.replace(/\.workflow\.json$/, '.review.json')}\`) holds every comment, reply and message so far. Read it first, carry on from where it stands, and do not post the opening message again.`
+      ? `**This session's conversation was lost.** The review file beside the ${kind} (\`${reviewFileOf(document)}\`) holds every comment, reply and message so far. Read it first, carry on from where it stands, and do not post the opening message again.`
       : 'Begin at item 1 of those steps: post the opening message, then end the turn.',
   ].join('\n')
 }
 
-/** After a plan session's `DONE` held: the same session now answers the review. */
-export function reviewOpenBrief(record: AuthoringRecord, workflow: string, context: BriefContext): string {
+/** After a plan or architecture session's `DONE` held: the same session now answers the review. */
+export function reviewOpenBrief(record: AuthoringRecord, document: string, context: BriefContext): string {
+  const kind = reviewedKind(document)
   return [
-    `Maestro checked the plan and opened its review. Continue with ${REVIEW_SECTION}, from item 1:`,
+    `Maestro checked the ${kind} and opened its review. Continue with ${reviewSection(kind)}, from item 1:`,
     'post the opening message, then end the turn.',
     '',
-    ...reviewContract(record, workflow, context),
+    ...reviewContract(record, document, context),
   ].join('\n')
 }
 
@@ -227,13 +282,14 @@ export function reviewOpenBrief(record: AuthoringRecord, workflow: string, conte
 export function reviewTurnBrief(handed: Handover): string {
   const json = JSON.stringify(handed, null, 2)
   const mark = fence(json)
+  const kind = 'architecture_id' in handed ? 'architecture' : 'plan'
   return [
     'The person sent this on the review page. It is the object `review wait` would print:',
     '',
     `${mark}json\n${json}\n${mark}`,
     '',
     handed.kind === 'approved'
-      ? 'The person approved the plan. Do what the skill says for an approval, then end the turn with `status: DONE`.'
+      ? `The person approved the ${kind}. Do what the skill says for an approval, then end the turn with \`status: DONE\`.`
       : 'Handle it as the skill says, answering every thread through `review reply`, then end the turn with `status: AWAITING_REVIEW`.',
   ].join('\n')
 }

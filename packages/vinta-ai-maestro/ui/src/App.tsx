@@ -25,6 +25,8 @@ import {
   AppTopbar,
   AppTopbarActions,
 } from 'vinta-design-system/layout'
+import { ArchitectureReviewView } from './ArchitectureReview.tsx'
+import { pageArchitecturesClient, type ArchitecturesClient } from './architectures-client.ts'
 import { AuthoringList, AuthoringView } from './Authoring.tsx'
 import { pageAuthoringClient, type AuthoringClient } from './authoring-client.ts'
 import { BrandMark } from './Brand.tsx'
@@ -62,6 +64,7 @@ const ANALYTICS_ROUTE = /^#\/runs\/([^/]+)\/analytics$/
 const EDITOR_ROUTE = /^#\/editor(?:\/([^/]+))?$/
 const LOGS_ROUTE = /^#\/logs$/
 const PLANS_ROUTE = /^#\/plans(?:\/([^/]+))?$/
+const ARCHITECTURES_ROUTE = /^#\/architectures(?:\/([^/]+))?$/
 const SETTINGS_ROUTE = /^#\/settings$/
 const AUTHORING_ROUTE = /^#\/authoring(?:\/([^/]+))?$/
 
@@ -89,6 +92,8 @@ type Route =
   // plan and its review rather than the bare workflow, and it writes comments
   // rather than the document.
   | { readonly kind: 'plans'; readonly workflowId: string | null }
+  // §23.2: a feature's architecture under review. Listed on the plans page.
+  | { readonly kind: 'architecture'; readonly architectureId: string }
   // Not addressed by a run, because the records worth reading most are the
   // ones with no run to address them by: a bind that failed, a start request
   // refused before a run id existed, a crash with three runs in flight.
@@ -110,6 +115,7 @@ export function App({
   replay,
   logs,
   plans,
+  architectures,
   settings,
   authoring,
 }: {
@@ -121,6 +127,8 @@ export function App({
   readonly logs?: LogsClient
   /** §19's plan review, for the same reason again. */
   readonly plans?: PlansClient
+  /** §23.2's architecture review, for the same reason again. */
+  readonly architectures?: ArchitecturesClient
   /** §18.6's configuration editor, for the same reason again. */
   readonly settings?: SettingsClient
   /** §21's hosted authoring, for the same reason again. */
@@ -131,6 +139,7 @@ export function App({
   const replayClient = useMemo(() => replay ?? pageReplayClient(), [replay])
   const logsClient = useMemo(() => logs ?? pageLogsClient(), [logs])
   const plansClient = useMemo(() => plans ?? pagePlansClient(), [plans])
+  const architecturesClient = useMemo(() => architectures ?? pageArchitecturesClient(), [architectures])
   const settingsClient = useMemo(() => settings ?? pageSettingsClient(), [settings])
   const authoringClient = useMemo(() => authoring ?? pageAuthoringClient(), [authoring])
   // §9.1: a pause is announced whatever is on screen, not only on its run.
@@ -147,7 +156,7 @@ export function App({
       ? 'editor'
       : route?.kind === 'logs'
         ? 'logs'
-        : route?.kind === 'plans'
+        : route?.kind === 'plans' || route?.kind === 'architecture'
           ? 'plans'
           : route?.kind === 'settings'
             ? 'settings'
@@ -208,9 +217,19 @@ export function App({
         <AuthoringView key={route.sessionId} authoring={authoringClient} sessionId={route.sessionId} />
       )
     }
+    if (route.kind === 'architecture') {
+      return (
+        <ArchitectureReviewView
+          key={route.architectureId}
+          architectures={architecturesClient}
+          architectureId={route.architectureId}
+          authoring={authoringClient}
+        />
+      )
+    }
     if (route.kind === 'plans') {
       return route.workflowId === null ? (
-        <PlansList plans={plansClient} />
+        <PlansList plans={plansClient} architectures={architecturesClient} />
       ) : (
         <PlanReviewView
           key={route.workflowId}
@@ -274,6 +293,11 @@ function routeOf(hash: string): Route | null {
   if (authoring !== null) {
     const id = authoring[1]
     return { kind: 'authoring', sessionId: id === undefined ? null : decodeURIComponent(id) }
+  }
+  const architecture = ARCHITECTURES_ROUTE.exec(hash)
+  if (architecture !== null) {
+    const id = architecture[1]
+    return id === undefined ? { kind: 'plans', workflowId: null } : { kind: 'architecture', architectureId: decodeURIComponent(id) }
   }
   const plans = PLANS_ROUTE.exec(hash)
   if (plans !== null) {

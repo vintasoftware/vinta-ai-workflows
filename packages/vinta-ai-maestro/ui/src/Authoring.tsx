@@ -10,6 +10,11 @@
  * **Generate plan**, which starts a `plan-feature` session on it. A plan
  * session hands over to its plan's review page when the plan is written.
  *
+ * §23: a project with the plan-architecture skill also gets **Plan
+ * architecture** on a finished spec or an approved prototype. That session
+ * hands over to the architecture's review page, and once approved its
+ * **Generate plan** carries the architecture to the planner.
+ *
  * §22: a project set up for prototyping also gets **Build prototype** on a
  * finished spec. A prototype session shows **Open prototype**, which opens
  * prototype-lab's viewer where the person talks to the agent from its Maestro
@@ -87,6 +92,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   skill_missing: 'This project is missing the skill under ai-tools/skills/.',
   spec_missing: 'The spec is no longer in the plans directory.',
   plan_missing: 'The plan is no longer in the plans directory.',
+  architecture_missing: 'The architecture is no longer in the plans directory.',
   review_hosted: 'Another maestro session already answers this plan’s review.',
   review_attended: 'An agent is listening on this review from a terminal already.',
   session_closed: 'This session is closed.',
@@ -130,9 +136,23 @@ function StatusChip({ status }: { readonly status: AuthoringStatus }) {
 
 const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
-/** The workflow id a plan session reviews, for the `#/plans/<id>` link. */
-const planIdOf = (session: AuthoringRecord): string | null =>
-  session.review === null ? null : fileName(session.review).replace(/\.workflow\.json$/, '')
+/** What a session reviews, if anything: a plan (§21.3) or an architecture (§23.3), and its page. */
+interface Reviewing {
+  readonly id: string
+  readonly noun: 'plan' | 'architecture'
+  readonly href: string
+}
+
+const reviewOf = (session: AuthoringRecord): Reviewing | null => {
+  if (session.review === null) return null
+  const name = fileName(session.review)
+  if (name.endsWith('.architecture.json')) {
+    const id = name.slice(0, -'.architecture.json'.length)
+    return { id, noun: 'architecture', href: `#/architectures/${encodeURIComponent(id)}` }
+  }
+  const id = name.replace(/\.workflow\.json$/, '')
+  return { id, noun: 'plan', href: `#/plans/${encodeURIComponent(id)}` }
+}
 
 const titleOf = (session: AuthoringRecord): string => {
   const line = session.prompt.split('\n').find((text) => text.trim() !== '')?.trim()
@@ -140,10 +160,17 @@ const titleOf = (session: AuthoringRecord): string => {
     if (session.skill === 'build-prototype' && session.inputs.spec !== undefined) {
       return `Prototype of ${fileName(session.inputs.spec)}`
     }
+    if (session.skill === 'plan-architecture' && session.inputs.spec !== undefined) {
+      return `Architecture for ${fileName(session.inputs.spec)}`
+    }
     if (session.inputs.spec !== undefined) return `Plan for ${fileName(session.inputs.spec)}`
-    const plan = planIdOf(session)
-    if (plan !== null) return `Review of ${plan}`
-    return session.skill === 'create-spec' ? 'Spec session' : 'Plan session'
+    const reviewing = reviewOf(session)
+    if (reviewing !== null) return `Review of ${reviewing.id}`
+    return session.skill === 'create-spec'
+      ? 'Spec session'
+      : session.skill === 'plan-architecture'
+        ? 'Architecture session'
+        : 'Plan session'
   }
   return line.length > 90 ? `${line.slice(0, 87)}…` : line
 }
@@ -341,17 +368,19 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
     return () => clearInterval(timer)
   }, [load, status])
 
-  // §21.3: the page hands over to the plan's review when the plan is written —
-  // on the change this page saw, not on every later visit to a session in review.
+  // §21.3, §23.3: the page hands over to the review when the plan or the
+  // architecture is written — on the change this page saw, not on every later
+  // visit to a session in review.
   const seen = useRef<AuthoringStatus | undefined>(undefined)
-  const reviewing = detail === null ? null : planIdOf(detail.session)
+  const reviewing = detail === null ? null : reviewOf(detail.session)
+  const reviewHref = reviewing?.href ?? null
   useEffect(() => {
     const before = seen.current
     seen.current = status
-    if (before !== undefined && before !== 'awaiting_review' && status === 'awaiting_review' && reviewing !== null) {
-      location.hash = `#/plans/${encodeURIComponent(reviewing)}`
+    if (before !== undefined && before !== 'awaiting_review' && status === 'awaiting_review' && reviewHref !== null) {
+      location.hash = reviewHref
     }
-  }, [status, reviewing])
+  }, [status, reviewHref])
 
   const act = async (work: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
@@ -397,6 +426,20 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
     session.skill === 'build-prototype' && session.approved_at !== null && session.prototype !== null
       ? session.inputs.spec
       : undefined
+  // §23.4: an approved architecture leads to Generate plan, carrying it.
+  const approvedArchitecture =
+    session.skill === 'plan-architecture' && session.status === 'done' && session.review !== null && session.reason === null
+      ? session.review
+      : undefined
+  // §23.1: the architecture this spec already has, ticked by default on Generate plan.
+  const specArchitecture =
+    spec === undefined
+      ? null
+      : (index?.sessions
+          .filter((other) => other.skill === 'plan-architecture' && other.origin === session.id && other.status === 'done')
+          .filter((other) => other.review !== null && other.reason === null)
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]?.review ?? null)
+  const canArchitect = index?.skills['plan-architecture'] === true
   // A reviewer started on a written plan has no interview to show.
   const interviewed = !(session.review !== null && session.inputs.spec === undefined)
 
@@ -463,10 +506,10 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
 
       {reviewing !== null && !closed && (
         <Alert data-authoring="reviewing">
-          <AlertTitle>This session answers the plan’s review</AlertTitle>
+          <AlertTitle>This session answers the {reviewing.noun}’s review</AlertTitle>
           <AlertDescription>
-            Comment on the plan and send it to the agent on the{' '}
-            <a className="underline" href={`#/plans/${encodeURIComponent(reviewing)}`} data-action="open-review">
+            Comment on the {reviewing.noun} and send it to the agent on the{' '}
+            <a className="underline" href={reviewing.href} data-action="open-review">
               review page
             </a>
             . Approving it there ends this session.
@@ -476,8 +519,8 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
       {reviewing !== null && session.status === 'done' && (
         <p className="text-sm text-muted-foreground" data-authoring="reviewed">
           The review of{' '}
-          <a className="underline" href={`#/plans/${encodeURIComponent(reviewing)}`}>
-            {reviewing}
+          <a className="underline" href={reviewing.href}>
+            {reviewing.id}
           </a>{' '}
           {session.reason === 'review_taken_over' ? 'was taken over by a terminal.' : 'is approved.'}
         </p>
@@ -511,11 +554,32 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
               session={session}
               spec={spec}
               prototype={specPrototype?.prototype ?? null}
+              architecture={specArchitecture}
+              canArchitect={canArchitect}
               prototyping={index?.prototyping ?? null}
             />
           )}
           {approvedPrototype !== undefined && (
-            <NextFromSpec authoring={authoring} session={session} spec={approvedPrototype} prototype={session.prototype} prototyping={null} />
+            <NextFromSpec
+              authoring={authoring}
+              session={session}
+              spec={approvedPrototype}
+              prototype={session.prototype}
+              architecture={null}
+              canArchitect={canArchitect}
+              prototyping={null}
+            />
+          )}
+          {approvedArchitecture !== undefined && session.inputs.spec !== undefined && (
+            <NextFromSpec
+              authoring={authoring}
+              session={session}
+              spec={session.inputs.spec}
+              prototype={session.inputs.prototype ?? null}
+              architecture={approvedArchitecture}
+              canArchitect={false}
+              prototyping={null}
+            />
           )}
           {prototype !== null && prototype.prototype !== null && (
             <PrototypePanel
@@ -637,13 +701,13 @@ function SpecPanel({
   )
 }
 
-type NextKind = 'plan' | 'prototype'
+type NextKind = 'plan' | 'architecture' | 'prototype'
 
 const NEXT: Readonly<
   Record<
     NextKind,
     {
-      readonly skill: 'plan-feature' | 'build-prototype'
+      readonly skill: 'plan-feature' | 'plan-architecture' | 'build-prototype'
       readonly title: string
       readonly start: string
       readonly notes: string
@@ -665,6 +729,20 @@ const NEXT: Readonly<
       </>
     ),
   },
+  architecture: {
+    skill: 'plan-architecture',
+    title: 'Plan architecture',
+    start: 'Start architecture interview',
+    notes: 'Notes for the architect (optional)',
+    placeholder: 'Keep it inside the orders app if we can; search may lag.',
+    about: (
+      <>
+        An agent runs <code className="font-mono">plan-architecture</code> on this spec, interviews you on the structural
+        decisions — boundaries, data, flows, the options worth weighing — and draws them as diagrams. You then review the
+        architecture on its own page, and the plan follows it.
+      </>
+    ),
+  },
   prototype: {
     skill: 'build-prototype',
     title: 'Build prototype',
@@ -682,17 +760,21 @@ const NEXT: Readonly<
 }
 
 /**
- * What a finished spec leads to: **Generate plan** (§21.3), and, in a project
+ * What a finished spec leads to: **Generate plan** (§21.3), **Plan
+ * architecture** where the project has the skill (§23.1), and, in a project
  * that opted in and is set up for it, **Build prototype** (§22.1). An approved
- * prototype session leads to **Generate plan** alone, with its prototype as
- * the plan's second input (§22.7). Harness and model start from `session`'s,
- * which is also the plan's origin.
+ * prototype session leads to **Generate plan** and **Plan architecture**, with
+ * its prototype as their second input (§22.7). An approved architecture leads
+ * to **Generate plan** alone, carrying it (§23.4). Harness and model start
+ * from `session`'s, which is also the next session's origin.
  */
 function NextFromSpec({
   authoring,
   session,
   spec,
   prototype,
+  architecture,
+  canArchitect,
   prototyping,
 }: {
   readonly authoring: AuthoringClient
@@ -700,6 +782,10 @@ function NextFromSpec({
   readonly spec: string
   /** The approved prototype folder the plan can take, repo-relative. */
   readonly prototype: string | null
+  /** The approved `.architecture.json` the plan can take, repo-relative. */
+  readonly architecture: string | null
+  /** Whether Plan architecture is on offer. */
+  readonly canArchitect: boolean
   /** Null where Build prototype is not on offer. */
   readonly prototyping: AuthoringIndex['prototyping'] | null
 }) {
@@ -707,6 +793,7 @@ function NextFromSpec({
   const [choice, setChoice] = useState<Choice>({ harness: session.harness, model: session.model, effort: session.effort })
   const [notes, setNotes] = useState('')
   const [withPrototype, setWithPrototype] = useState(true)
+  const [withArchitecture, setWithArchitecture] = useState(true)
   const [starting, setStarting] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const enabled = prototyping?.enabled === true
@@ -714,6 +801,7 @@ function NextFromSpec({
   const missing = enabled ? (prototyping?.missing ?? null) : null
   const setupHint = missing === null ? undefined : PROTOTYPE_SETUP[missing]
   const planPrototype = withPrototype ? prototype : null
+  const planArchitecture = withArchitecture ? architecture : null
 
   const start = async (kind: NextKind): Promise<void> => {
     setStarting(true)
@@ -726,7 +814,8 @@ function NextFromSpec({
         effort: choice.effort,
         prompt: notes,
         spec,
-        ...(kind === 'plan' && planPrototype !== null ? { prototype: planPrototype } : {}),
+        ...(kind !== 'prototype' && planPrototype !== null ? { prototype: planPrototype } : {}),
+        ...(kind === 'plan' && planArchitecture !== null ? { architecture: planArchitecture } : {}),
         origin: session.id,
       })
       location.hash = `#/authoring/${encodeURIComponent(next.id)}`
@@ -743,6 +832,11 @@ function NextFromSpec({
           <Button data-action="generate-plan" onClick={() => setOpen('plan')}>
             Generate plan
           </Button>
+          {canArchitect && (
+            <Button variant="outline" data-action="plan-architecture" onClick={() => setOpen('architecture')}>
+              Plan architecture
+            </Button>
+          )}
           {canPrototype && (
             <Button variant="outline" data-action="build-prototype" onClick={() => setOpen('prototype')}>
               Build prototype
@@ -768,7 +862,20 @@ function NextFromSpec({
         }}
       >
         <p className="text-sm text-muted-foreground">{next.about}</p>
-        {open === 'plan' && prototype !== null && (
+        {open === 'plan' && architecture !== null && (
+          <Field orientation="horizontal">
+            <Checkbox
+              id="next-plan-architecture"
+              data-field="architecture"
+              checked={withArchitecture}
+              onCheckedChange={(next) => setWithArchitecture(next === true)}
+            />
+            <FieldLabel htmlFor="next-plan-architecture" className="font-normal">
+              Follow the approved architecture: <code className="font-mono">{architecture}</code>
+            </FieldLabel>
+          </Field>
+        )}
+        {open !== 'prototype' && prototype !== null && (
           <Field orientation="horizontal">
             <Checkbox
               id="next-plan-prototype"
@@ -777,7 +884,8 @@ function NextFromSpec({
               onCheckedChange={(next) => setWithPrototype(next === true)}
             />
             <FieldLabel htmlFor="next-plan-prototype" className="font-normal">
-              Build the UI the approved prototype shows: <code className="font-mono">{prototype}</code>
+              {open === 'plan' ? 'Build the UI the approved prototype shows' : 'Design for the approved prototype'}:{' '}
+              <code className="font-mono">{prototype}</code>
             </FieldLabel>
           </Field>
         )}
@@ -797,7 +905,7 @@ function NextFromSpec({
         <div className="flex gap-2">
           <Button
             type="submit"
-            data-action={open === 'plan' ? 'start-plan' : 'start-prototype'}
+            data-action={open === 'plan' ? 'start-plan' : open === 'architecture' ? 'start-architecture' : 'start-prototype'}
             disabled={!choiceReady(choice) || starting}
           >
             {starting ? 'Starting…' : next.start}

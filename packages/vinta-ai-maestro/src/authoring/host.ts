@@ -33,7 +33,7 @@
  * session's directory.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { parseProjectConfig, PROJECT_CONFIG_FILE, type ProjectConfig } from '../config/project-config.ts'
 import type { AgentSession, HarnessAdapter } from '../harness/adapter.ts'
@@ -47,7 +47,19 @@ import { ensureLayout } from '../interview/store.ts'
 import { OPERATOR_ROLE } from '../journal/transcript.ts'
 import { nullLogger, type Logger } from '../log/index.ts'
 import { QUESTION_TOOLS } from '../questions/agent-questions.ts'
-import { createReviewStore, deliver, undelivered, WORKFLOW_FILE_SUFFIX, type ReviewStore } from '../review/index.ts'
+import { locateWorkflow } from '../daemon/workflows.ts'
+import { readArchitectureFile, listArchitectures, serializeArchitectureSchema } from '../architecture/index.ts'
+import {
+  deliver,
+  repoRelative,
+  reviewPathFor,
+  storeForDocument,
+  subjectOf,
+  undelivered,
+  WORKFLOW_FILE_SUFFIX,
+  type AnyReview,
+  type ReviewStore,
+} from '../review/index.ts'
 import type { Effort } from '../types.ts'
 import {
   answeredBrief,
@@ -55,6 +67,7 @@ import {
   claimBrief,
   contractBrief,
   firstBrief,
+  ARCHITECTURE_SCHEMA_FILE,
   INTERVIEW_SCHEMA_FILES,
   operatorBrief,
   prototypeApprovedBrief,
@@ -64,7 +77,7 @@ import {
   reviewTurnBrief,
   skillFile,
 } from './brief.ts'
-import { absoluteIn, checkArtifacts, checkRound, parseStatusBlock, type ClaimContext } from './claims.ts'
+import { absoluteIn, architectureCoverage, checkArtifacts, checkRound, parseStatusBlock, type ClaimContext } from './claims.ts'
 import {
   appendTranscript,
   AUTHORING_SESSION_ENV,
@@ -145,15 +158,19 @@ export interface CreateInput {
   readonly prompt: string
   /** Repo-relative, for a plan session. */
   readonly spec?: string
-  /** Repo-relative: a plan session's agreed prototype folder (§22.7). */
+  /** Repo-relative: a plan or architecture session's agreed prototype folder (§22.7). */
   readonly prototype?: string
+  /** Repo-relative: a plan session's approved `.architecture.json` (§23.4). */
+  readonly architecture?: string
   readonly origin?: string
 }
 
 /** **Host an agent here** (§21.4). */
 export interface HostReviewInput {
-  /** The workflow id. */
-  readonly workflow: string
+  /** The workflow id, for a plan's review. */
+  readonly workflow?: string
+  /** The architecture id, for an architecture's (§23.3). */
+  readonly architecture?: string
   readonly harness: AuthoringRecord['harness']
   readonly model: string
   readonly effort: Effort | null
@@ -167,6 +184,7 @@ export type HostRefusal =
   | 'not_waiting'
   | 'not_stoppable'
   | 'plan_missing'
+  | 'architecture_missing'
   | 'review_hosted'
   | 'review_attended'
   | 'prototype_lab_missing'
@@ -358,6 +376,9 @@ export class AuthoringHost {
     if (input.prototype !== undefined && !this.#isPrototypeFolder(input.prototype)) {
       return { ok: false, code: 'prototype_missing' }
     }
+    if (input.architecture !== undefined && !this.#isArchitecture(input.architecture)) {
+      return { ok: false, code: 'architecture_missing' }
+    }
 
     return { ok: true, value: this.#start(input, null) }
   }
@@ -368,24 +389,37 @@ export class AuthoringHost {
    */
   hostReview(input: HostReviewInput): HostResult<AuthoringRecord> {
     const { repoDir } = this.#options
-    if (!existsSync(join(repoDir, ...skillFile('plan-feature').split('/')))) return { ok: false, code: 'skill_missing' }
-    const workflow = `${this.plansDir()}/${input.workflow}${WORKFLOW_FILE_SUFFIX}`
-    if (!this.#insidePlans(workflow)) return { ok: false, code: 'plan_missing' }
-    const store = this.#reviewStore(workflow)
+    const skill = input.architecture === undefined ? 'plan-feature' : 'plan-architecture'
+    if (!existsSync(join(repoDir, ...skillFile(skill).split('/')))) return { ok: false, code: 'skill_missing' }
+    const plans = join(repoDir, ...this.plansDir().split('/'))
+    const located =
+      input.architecture === undefined
+        ? input.workflow === undefined
+          ? null
+          : locateWorkflow(plans, input.workflow)
+        : (listArchitectures(plans).get(input.architecture) ?? null)
+    const missing = input.architecture === undefined ? 'plan_missing' : 'architecture_missing'
+    if (located === null) return { ok: false, code: missing }
+    const document = relative(repoDir, located).split(sep).join('/')
+    if (!this.#insidePlans(document)) return { ok: false, code: missing }
+    const store = this.#reviewStore(document)
     if (store.hosted() !== null) return { ok: false, code: 'review_hosted' }
     if (store.presence().state === 'listening') return { ok: false, code: 'review_attended' }
-    const record = this.#start({ ...input, skill: 'plan-feature', prompt: '' }, workflow)
+    const { workflow: _workflow, architecture: _architecture, ...agent } = input
+    const record = this.#start({ ...agent, skill, prompt: '' }, document)
     return { ok: true, value: record }
   }
 
   /**
-   * The review page saved a message or an approval for plan `workflowId`. If a
-   * hosted session holds the plan's claim, its next turn carries it.
+   * The review page saved a message or an approval for the plan or
+   * architecture `id`. If a hosted session holds its claim, its next turn
+   * carries it.
    */
-  reviewSent(workflowId: string): void {
+  reviewSent(id: string, kind: 'plan' | 'architecture' = 'plan'): void {
     for (const record of this.list()) {
       if (record.review === null || FINAL_STATUSES.has(record.status)) continue
-      if (basename(record.review) !== `${workflowId}${WORKFLOW_FILE_SUFFIX}`) continue
+      const named = subjectOf(record.review)
+      if (named === null || named.id !== id || named.subject.kind !== kind) continue
       if (this.#reviewStore(record.review).hosted()?.session !== record.id) continue
       // A stalled or interrupted session waits for Retry, whose turn picks
       // the messages up when it ends in `AWAITING_REVIEW`.
@@ -415,6 +449,7 @@ export class AuthoringHost {
       inputs: {
         ...(input.spec === undefined ? {} : { spec: input.spec }),
         ...(input.prototype === undefined ? {} : { prototype: input.prototype }),
+        ...(input.architecture === undefined ? {} : { architecture: input.architecture }),
       },
       artifacts: [],
       origin: input.origin ?? null,
@@ -741,7 +776,7 @@ export class AuthoringHost {
       }
       case 'AWAITING_REVIEW': {
         if (record.review === null) {
-          this.#failClaim(record, 'review_unsupported', claimBrief(['AWAITING_REVIEW: this session has no plan under review']))
+          this.#failClaim(record, 'review_unsupported', claimBrief(['AWAITING_REVIEW: this session has nothing under review']))
           return
         }
         const check = checkArtifacts(context, [record.review])
@@ -778,26 +813,30 @@ export class AuthoringHost {
           return
         }
         const check = checkArtifacts(context, block.artifacts)
-        const missingWorkflow =
-          check.ok && record.skill === 'plan-feature' && !check.artifacts.some((path) => path.endsWith('.workflow.json'))
-        if (!check.ok || missingWorkflow) {
-          const failures = check.ok ? ['artifacts: a plan lists its .workflow.json too'] : check.failures
+        const owed =
+          record.skill === 'plan-feature' ? WORKFLOW_FILE_SUFFIX : record.skill === 'plan-architecture' ? '.architecture.json' : null
+        const failures = !check.ok
+          ? check.failures
+          : owed !== null && !check.artifacts.some((path) => path.endsWith(owed))
+            ? [`artifacts: ${record.skill === 'plan-feature' ? 'a plan lists its .workflow.json too' : 'an architecture lists its .architecture.json'}`]
+            : this.#coverage(record, check.artifacts)
+        if (!check.ok || failures.length > 0) {
           this.#failClaim(record, failures.join('; '), claimBrief(failures))
           return
         }
-        const workflow = record.skill === 'plan-feature' ? check.artifacts.find((path) => path.endsWith(WORKFLOW_FILE_SUFFIX)) : undefined
-        if (workflow !== undefined) {
-          // §21.3: the plan session does not end; it becomes the plan's reviewer.
+        const reviewed = owed === null ? undefined : check.artifacts.find((path) => path.endsWith(owed))
+        if (reviewed !== undefined) {
+          // §21.3, §23.3: the session does not end; it becomes the document's reviewer.
           const reviewing = this.#save({
             ...record,
             status: 'awaiting_review',
             artifacts: [...check.artifacts],
-            review: workflow,
+            review: reviewed,
             claim_failures: 0,
           })
-          this.#reviewStore(workflow).claim(id, this.#now.toISOString())
+          this.#reviewStore(reviewed).claim(id, this.#now.toISOString())
           this.#log.info('authoring.reviewing', { session: id })
-          const text = reviewOpenBrief(reviewing, workflow, { plansDir })
+          const text = reviewOpenBrief(reviewing, reviewed, { plansDir })
           this.#enqueue(id, { kind: 'message', text, shown: text, role: MAESTRO_ROLE })
           return
         }
@@ -848,6 +887,7 @@ export class AuthoringHost {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, INTERVIEW_SCHEMA_FILES.round), serializeInterviewRoundSchema())
     writeFileSync(join(dir, INTERVIEW_SCHEMA_FILES.answers), serializeInterviewAnswersSchema())
+    writeFileSync(join(dir, ARCHITECTURE_SCHEMA_FILE), serializeArchitectureSchema())
     const rel = relative(repoDir, dir)
     return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? dir : rel.split(sep).join('/')
   }
@@ -975,40 +1015,77 @@ export class AuthoringHost {
     return { refused: null, lastText, askedThroughTool: lastAct === 'question' }
   }
 
-  /** A reviewer's `DONE` holds only after the person approved the plan. */
-  #reviewDone(record: AuthoringRecord, workflow: string): void {
-    const read = this.#reviewStore(workflow).read()
+  /**
+   * A reviewer's `DONE` holds only after the person approved. An architecture
+   * must also say `agreed` and have been rendered again (§23.3), since the
+   * approval is what the agent records in it.
+   */
+  #reviewDone(record: AuthoringRecord, document: string): void {
+    const read = this.#reviewStore(document).read()
+    const kind = document.endsWith('.architecture.json') ? 'architecture' : 'plan'
+    const failures: string[] = []
     if (!read.ok || read.review.status !== 'approved') {
-      const failure = 'DONE: the plan is not approved yet; end the turn with status: AWAITING_REVIEW'
-      this.#failClaim(record, failure, claimBrief([failure]))
+      failures.push(`DONE: the ${kind} is not approved yet; end the turn with status: AWAITING_REVIEW`)
+    } else if (kind === 'architecture') {
+      const file = readArchitectureFile(join(this.#options.repoDir, ...document.split('/')))
+      if (!file.ok || file.architecture.status !== 'agreed') failures.push(`${document}: /status: set it to "agreed" now the person approved it`)
+      else if (!file.fresh) failures.push(`${repoRelative(this.#options.repoDir, file.markdownPath)}: render it again`)
+    }
+    if (failures.length > 0) {
+      this.#failClaim(record, failures.join('; '), claimBrief(failures))
       return
     }
     this.#save({ ...record, status: 'done', claim_failures: 0 })
-    this.#reviewStore(workflow).release(record.id, this.#now.toISOString())
+    this.#reviewStore(document).release(record.id, this.#now.toISOString())
     this.#log.info('authoring.done', { session: record.id, artifacts: record.artifacts.length })
   }
 
-  #reviewStore(workflow: string): ReviewStore {
-    const absolute = join(this.#options.repoDir, ...workflow.split('/'))
-    return createReviewStore({
-      plansDir: dirname(absolute),
-      stateRoot: this.#options.storeRoot,
-      workflowId: basename(absolute).slice(0, -WORKFLOW_FILE_SUFFIX.length),
-    })
+  /** The review store beside a reviewed document: a plan's workflow, or an architecture. */
+  #reviewStore(document: string): ReviewStore<AnyReview> {
+    const absolute = join(this.#options.repoDir, ...document.split('/'))
+    const found = storeForDocument(absolute, this.#options.storeRoot)
+    // A record's `review` is only ever set from a checked artifact or a located document.
+    if (found === null) throw new Error('review document has no review store')
+    return found.store
   }
 
-  #deliver(workflow: string) {
-    const id = basename(workflow).slice(0, -WORKFLOW_FILE_SUFFIX.length)
-    return deliver(
-      this.#reviewStore(workflow),
-      { workflowId: id, reviewPath: workflow.replace(/\.workflow\.json$/, '.review.json') },
-      this.#now.toISOString(),
-    )
+  #deliver(document: string) {
+    const found = storeForDocument(join(this.#options.repoDir, ...document.split('/')), this.#options.storeRoot)
+    if (found === null) return null
+    const reviewPath = repoRelative(this.#options.repoDir, reviewPathFor(dirname(join(this.#options.repoDir, ...document.split('/'))), found.id, found.subject))
+    return deliver(found.store, { id: found.id, reviewPath, subject: found.subject }, this.#now.toISOString())
   }
 
-  #undelivered(workflow: string): boolean {
-    const read = this.#reviewStore(workflow).read()
+  #undelivered(document: string): boolean {
+    const read = this.#reviewStore(document).read()
     return read.ok && undelivered(read.review).length > 0
+  }
+
+  /**
+   * §23.4: a plan built from an architecture builds every component it
+   * changes. Checked on the plan markdown the `DONE` lists.
+   */
+  #coverage(record: AuthoringRecord, artifacts: readonly string[]): string[] {
+    const source = record.inputs.architecture
+    if (record.skill !== 'plan-feature' || source === undefined) return []
+    const { repoDir } = this.#options
+    const architecture = readArchitectureFile(join(repoDir, ...source.split('/')))
+    if (!architecture.ok) return [`${source}: the architecture no longer parses`]
+    const plan = artifacts.find((path) => path.endsWith('_PLAN.md')) ?? artifacts.find((path) => path.endsWith('.md'))
+    if (plan === undefined) return ['artifacts: the plan markdown is not listed']
+    let text: string
+    try {
+      text = readFileSync(join(repoDir, ...plan.split('/')), 'utf8')
+    } catch {
+      return [`${plan}: unreadable`]
+    }
+    return architectureCoverage(text, architecture.architecture, plan)
+  }
+
+  /** An architecture inside the plans directory that parses (§23.4). */
+  #isArchitecture(path: string): boolean {
+    if (!path.endsWith('.architecture.json') || !this.#insidePlans(path)) return false
+    return readArchitectureFile(resolve(this.#options.repoDir, path)).ok
   }
 
   async #snapshot(): Promise<Snapshot | null> {

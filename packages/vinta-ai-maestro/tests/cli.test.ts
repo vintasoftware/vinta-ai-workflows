@@ -2072,7 +2072,7 @@ describe('vinta-ai-maestro run, composed', () => {
   /**
    * The two halves of the product, on one file.
    *
-   * `plan-feature` writes `ai-plans/<id>.workflow.json`, a person opens the
+   * `plan-feature` writes `ai-plans/<id>/<id>.workflow.json`, a person opens the
    * editor and approves it, and the orchestrator starts from it. That flow is
    * only real if `serve` lists the very file `run` executes — no copy, no
    * relocation, and no flag on either command saying where to look.

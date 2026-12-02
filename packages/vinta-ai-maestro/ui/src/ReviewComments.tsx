@@ -1,5 +1,7 @@
 /**
- * Comments on a plan, and the composer that writes them (§19).
+ * Comments on a plan (§19) or an architecture (§23), and the composer that
+ * writes them. The page says what an anchor is called (`label`); the rest is
+ * the same for both reviews.
  *
  * Drafted, then sent — the way a code review is. A comment is saved the moment
  * it is written, so nothing is lost to a closed tab, but the agent sees it only
@@ -23,39 +25,48 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { Button } from 'vinta-design-system/ui/button'
 import { cn } from 'vinta-design-system/lib/utils'
-import type { Anchor, Comment, PlanReview } from '../../src/review/document.ts'
-import type { Workflow } from '../../src/types.ts'
+import type { Anchor, AnyAnchor, Comment } from '../../src/review/document.ts'
 import { Chip } from './Chip.tsx'
 import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote } from './Panel.tsx'
 import { Segmented } from './Segmented.tsx'
-import { anchorLabel, filterComments, isUnsent, type CommentFilter } from './plan-model.ts'
+import { filterComments, isUnsent, type CommentFilter } from './plan-model.ts'
 import { ago } from './time.ts'
 
-export interface DraftTarget {
-  readonly anchor: Anchor
+export interface DraftTarget<A extends AnyAnchor = Anchor> {
+  readonly anchor: A
   readonly quote?: string
 }
 
-export interface ReviewCommentsProps {
-  readonly review: PlanReview | null
-  readonly workflow: Workflow | null
-  readonly target: DraftTarget
+/** A comment on either review: the plan's `Comment` with its own anchor. */
+export type CommentOn<A extends AnyAnchor> = Omit<Comment, 'anchor'> & { readonly anchor: A }
+
+export interface ReviewCommentsProps<A extends AnyAnchor> {
+  readonly review: { readonly comments: readonly CommentOn<A>[] } | null
+  /** An anchor in words, for the composer and each thread. */
+  readonly label: (anchor: A) => string
+  /** The document, in words: "plan", "architecture". */
+  readonly noun: string
+  /** The anchor that means the whole document. */
+  readonly whole: A
+  readonly target: DraftTarget<A>
   /** Bumped each time something asks for the composer, so it takes focus. */
   readonly focusToken: number
   readonly onClearTarget: () => void
-  readonly onSave: (target: DraftTarget, body: string) => Promise<boolean>
+  readonly onSave: (target: DraftTarget<A>, body: string) => Promise<boolean>
   readonly onReply: (commentId: string, body: string) => Promise<boolean>
   readonly onStatus: (commentId: string, status: 'open' | 'resolved') => Promise<boolean>
   readonly onDiscard: (commentId: string) => Promise<boolean>
   readonly onSend: (note: string) => Promise<boolean>
-  readonly onReveal: (anchor: Anchor) => void
+  readonly onReveal: (anchor: A) => void
   readonly error: string | null
 }
 
-export function ReviewComments({
+export function ReviewComments<A extends AnyAnchor>({
   review,
-  workflow,
+  label,
+  noun,
+  whole,
   target,
   focusToken,
   onClearTarget,
@@ -66,7 +77,7 @@ export function ReviewComments({
   onSend,
   onReveal,
   error,
-}: ReviewCommentsProps) {
+}: ReviewCommentsProps<A>) {
   const [filter, setFilter] = useState<CommentFilter>('open')
   const [body, setBody] = useState('')
   const [note, setNote] = useState('')
@@ -110,15 +121,15 @@ export function ReviewComments({
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="text-muted-foreground">On</span>
             <span className="truncate font-medium" data-target={target.anchor.kind}>
-              {anchorLabel(target.anchor, workflow)}
+              {label(target.anchor)}
             </span>
           </span>
-          {target.anchor.kind !== 'plan' && (
+          {target.anchor.kind !== whole.kind && (
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="Comment on the whole plan instead"
+              aria-label={`Comment on the whole ${noun} instead`}
               data-action="clear-target"
               onClick={onClearTarget}
             >
@@ -174,7 +185,7 @@ export function ReviewComments({
         {shown.length === 0 ? (
           <EmptyNote className="py-4 text-center">
             {filter === 'open'
-              ? 'No open comments. Select text in the plan or a prompt, or use a Comment button.'
+              ? `No open comments. Select text in the ${noun}${noun === 'plan' ? ' or a prompt' : ''}, or use a Comment button.`
               : 'Nothing here.'}
           </EmptyNote>
         ) : (
@@ -182,7 +193,7 @@ export function ReviewComments({
             <Thread
               key={comment.id}
               comment={comment}
-              workflow={workflow}
+              label={label}
               onReply={onReply}
               onStatus={onStatus}
               onDiscard={onDiscard}
@@ -229,20 +240,20 @@ export function ReviewComments({
   )
 }
 
-function Thread({
+function Thread<A extends AnyAnchor>({
   comment,
-  workflow,
+  label,
   onReply,
   onStatus,
   onDiscard,
   onReveal,
 }: {
-  readonly comment: Comment
-  readonly workflow: Workflow | null
+  readonly comment: CommentOn<A>
+  readonly label: (anchor: A) => string
   readonly onReply: (commentId: string, body: string) => Promise<boolean>
   readonly onStatus: (commentId: string, status: 'open' | 'resolved') => Promise<boolean>
   readonly onDiscard: (commentId: string) => Promise<boolean>
-  readonly onReveal: (anchor: Anchor) => void
+  readonly onReveal: (anchor: A) => void
 }) {
   const [replying, setReplying] = useState(false)
   const [text, setText] = useState('')
@@ -268,7 +279,7 @@ function Thread({
           title="Show where this comment is"
         >
           <LocateFixedIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{anchorLabel(comment.anchor, workflow)}</span>
+          <span className="truncate">{label(comment.anchor)}</span>
         </button>
         <span className="flex shrink-0 items-center gap-1">
           {draft && <Chip tone="wait">draft</Chip>}

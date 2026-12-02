@@ -137,7 +137,7 @@ function double(
     index: async () => ({
       sessions: current() === undefined ? [] : [current() as AuthoringRecord],
       plansDir: 'ai-plans',
-      skills: { 'create-spec': true, 'plan-feature': true, 'build-prototype': false },
+      skills: { 'create-spec': true, 'plan-architecture': false, 'plan-feature': true, 'build-prototype': false },
       bootstrap: 'npx vinta-ai-workflows install',
       permission: 'auto',
       prototyping: { enabled: false, missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
@@ -217,7 +217,7 @@ test('starts a spec session with the prompt and the chosen harness, model and ef
 })
 
 test('a project without the skill is told how to install it, and cannot start', async () => {
-  const client = double({ index: { skills: { 'create-spec': false, 'plan-feature': false, 'build-prototype': false } } })
+  const client = double({ index: { skills: { 'create-spec': false, 'plan-architecture': false, 'plan-feature': false, 'build-prototype': false } } })
   const page = render(<AuthoringList authoring={client} />)
   await waitFor(() => expect(page.container.querySelector('[data-authoring="skill-missing"]')).not.toBeNull())
   expect(page.container.textContent).toContain('npx vinta-ai-workflows install')
@@ -358,7 +358,7 @@ function chat(presence: PresenceResponse, onHost?: (choice: unknown) => Promise<
     <ReviewChat
       review={null}
       presence={presence}
-      workflowPath="ai-plans/2026-11-29-tags.workflow.json"
+      documentPath="ai-plans/2026-11-29-tags.workflow.json"
       onSend={async () => true}
       onReveal={() => {}}
       {...(onHost === undefined ? {} : { onHost })}
@@ -614,4 +614,81 @@ test('the agent’s prototype: links open the running viewer at what they name',
     'See [the filter](http://localhost:6007/#/p/billing/refunds/list?component=order-card%2FButton~1), [empty](http://localhost:6007/#/p/billing/refunds/list/empty) and **the question**.',
   )
   expect(withViewerLinks(text, { server: null, slug: 'order-tags' })).toBe('See **the filter**, **empty** and **the question**.')
+})
+
+const ARCH = 'ai-plans/2026-11-29-tags/2026-11-29-tags.architecture.json'
+const withArchitectureSkill = {
+  skills: { 'create-spec': true, 'plan-architecture': true, 'plan-feature': true, 'build-prototype': false },
+}
+
+test('a done spec offers Plan architecture where the project has the skill', async () => {
+  const without = double({ session: record({ status: 'done', round: null, artifacts: ['ai-plans/tags-spec.md'] }) })
+  const plain = render(<AuthoringView authoring={without} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(plain.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  expect(plain.container.querySelector('[data-action="plan-architecture"]')).toBeNull()
+  cleanup()
+
+  const client = double({
+    session: record({ status: 'done', round: null, artifacts: ['ai-plans/tags-spec.md'] }),
+    index: withArchitectureSkill,
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="plan-architecture"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="plan-architecture"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="architecture"]') as HTMLElement
+  fireEvent.click(form.querySelector('[data-action="start-architecture"]') as Element)
+  await waitFor(() => expect(client.created).toHaveLength(1))
+  expect(client.created[0]).toMatchObject({ skill: 'plan-architecture', spec: 'ai-plans/tags-spec.md', origin: 'spec-20261129-abcdef' })
+})
+
+test('an architecture session hands over to the architecture’s review page', async () => {
+  let status: AuthoringRecord['status'] = 'working'
+  const architecture = (): AuthoringRecord =>
+    record({
+      id: 'arch-20261129-abcdef',
+      skill: 'plan-architecture',
+      prompt: '',
+      inputs: { spec: 'ai-plans/tags-spec.md' },
+      status,
+      round: null,
+      review: status === 'awaiting_review' ? ARCH : null,
+    })
+  const client = double({ session: architecture })
+  const page = render(<AuthoringView authoring={client} sessionId="arch-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="stop"]')).not.toBeNull())
+  expect(page.container.textContent).toContain('Architecture for tags-spec.md')
+  status = 'awaiting_review'
+  fireEvent.click(page.container.querySelector('[data-action="stop"]') as Element)
+  await waitFor(() => expect(location.hash).toBe('#/architectures/2026-11-29-tags'))
+})
+
+test('an approved architecture offers Generate plan, carrying the architecture and the prototype', async () => {
+  const client = double({
+    session: record({
+      id: 'arch-20261129-abcdef',
+      skill: 'plan-architecture',
+      prompt: '',
+      status: 'done',
+      round: null,
+      inputs: { spec: 'ai-plans/tags-spec.md', prototype: 'prototypes/order-tags' },
+      review: ARCH,
+      artifacts: [ARCH],
+    }),
+    index: withArchitectureSkill,
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="arch-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-action="plan-architecture"]')).toBeNull()
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  expect((form.querySelector('[data-field="architecture"]') as HTMLElement).getAttribute('data-state')).toBe('checked')
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(client.created).toHaveLength(1))
+  expect(client.created[0]).toMatchObject({
+    skill: 'plan-feature',
+    spec: 'ai-plans/tags-spec.md',
+    prototype: 'prototypes/order-tags',
+    architecture: ARCH,
+    origin: 'arch-20261129-abcdef',
+  })
 })
