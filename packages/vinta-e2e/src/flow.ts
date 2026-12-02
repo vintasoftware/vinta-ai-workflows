@@ -459,6 +459,8 @@ async function finalBranch(project: string, workflowId: string, log: Log): Promi
 }
 
 const ENDED = new Set(['done', 'failed', 'cancelled', 'stopped', 'interrupted', 'paused'])
+/** How long a run may sit on a person's answer before the e2e stops and says so. */
+const ASKING_GRACE_MS = 60_000
 
 export async function runStage(ctx: FlowContext): Promise<void> {
   const { recorder, scenario, log, maestro } = ctx
@@ -494,6 +496,7 @@ export async function runStage(ctx: FlowContext): Promise<void> {
 
   const waves = new Map<number, WaveRecord>()
   let shownWave = 0
+  let askingSince: number | null = null
   const deadline = Date.now() + scenario.expect.maxRunMinutes * 60_000
   let status = await maestro.status(runId)
   for (;;) {
@@ -521,6 +524,22 @@ export async function runStage(ctx: FlowContext): Promise<void> {
       await recorder.caption('')
     }
     if (ENDED.has(status.state)) break
+    // The scripted person answers interviews, not a run's questions: those
+    // are decisions about the run (retry a wave, skip a phase) and belong to
+    // whoever is watching. Waiting on one until the deadline would only hide it.
+    const asking = status.nodes.filter((node) => node.asking)
+    askingSince = asking.length === 0 ? null : (askingSince ?? Date.now())
+    if (askingSince !== null && Date.now() - askingSince > ASKING_GRACE_MS) {
+      const questions = asking.map((node) => {
+        const q = node.question
+        const choices = q?.choices === undefined ? '' : ` [${q.choices.join(' | ')}]`
+        return `${node.nodeId} asks: ${q?.question ?? 'a question'}${choices}`
+      })
+      throw new Error(
+        `run ${runId} is waiting for a person. ${questions.join(' ')} ` +
+          `Answer with \`vinta-ai-maestro node answer ${runId} <phase> <choice>\` in ${ctx.project}, then resume this e2e.`,
+      )
+    }
     if (Date.now() > deadline)
       throw new Error(
         `run ${runId} still ${status.state} after ${scenario.expect.maxRunMinutes} minutes`,

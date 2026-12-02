@@ -54,6 +54,9 @@ export interface RunNode {
   status: string
   wave: number
   step: string | null
+  /** Parked on a question only a person can answer (`vinta-ai-maestro node answer`). */
+  asking: boolean
+  question: { question: string; choices?: string[] } | null
 }
 
 export interface RunStatus {
