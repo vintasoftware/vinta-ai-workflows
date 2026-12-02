@@ -89,6 +89,21 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`vinta-ai-maestro` reinstalls dependencies when a merge changes them.**
+  A phase that added packages passed its gates in its own lane, and its wave
+  then failed on "Cannot find package" in every suite. The integration
+  worktree still had the dependencies installed for the run base, and the
+  run waited for someone to run `npm ci` there and answer retry. Each
+  worktree now records the lockfiles it was installed for. When a merge in
+  the integration worktree (before base gates, wave gates and a conflict
+  verify) or a later phase's base in a lane brings other lockfiles, maestro
+  runs the frozen install of each changed JavaScript lockfile in its
+  directory (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install
+  --frozen-lockfile`, `bun install --frozen-lockfile`), then the project's
+  `setup_cmd` when declared. Python, Ruby and PHP lockfiles trigger
+  `setup_cmd` only. It never installs into a `node_modules` that is a link.
+  The journal records each refresh as `dependencies_refreshed`, with the
+  changed lockfile paths and the commands it ran.
 - **`vinta-derive-skills` gives every `{{PR_*}}` and `{{COAUTHOR_*}}`
   placeholder its text.** Placeholders such as `PR_REMINDER_LINE`,
   `PR_LINK_NOTE`, `FINAL_REPORT_PR_NOTE`, `PR_CHECKLIST_NOTE`,

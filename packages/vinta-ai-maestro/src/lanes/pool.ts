@@ -23,6 +23,7 @@
  * went wrong, and the skill's teardown steps reverse them from the summary.
  */
 import { setAsideWork } from './wip.ts'
+import { recordDependencies } from './deps.ts'
 import { execFile } from 'node:child_process'
 import { constants, existsSync } from 'node:fs'
 import {
@@ -779,10 +780,9 @@ export class LanePool {
    *
    * What it keeps is what provisioning put there on purpose. The dependency
    * tree, because a lane cannot run a gate without it and re-copying it on
-   * every hand-off would cost more than the rest of the recycle together — a
-   * phase that changes dependencies leaves its tree to the next one, and a
-   * project whose plans do that puts its install in `setup_cmd`, which runs on
-   * every recycle. The env files, which `#copyEnvFiles` puts back anyway. The
+   * every hand-off would cost more than the rest of the recycle together. A
+   * phase handed a base whose lockfiles differ from what the tree was installed
+   * for gets it reinstalled once its branch is checked out (`deps.ts`). The env files, which `#copyEnvFiles` puts back anyway. The
    * empty hooks directory. And `recycle_keep`, the project's own list of what
    * is too expensive to rebuild — a `.venv`, typically. A database file in the
    * lane goes with the rest, and the database reset that follows restores it
@@ -1081,6 +1081,10 @@ export class LanePool {
     // that was killed is precisely the one that may have left half a file.
     await this.#writeSummary(lane)
     await this.#setup(lane)
+    // What the copied tree and `setup_cmd` were installed for, so a later
+    // tree in this worktree with other lockfiles is reinstalled for
+    // (`deps.ts`). An adopted worktree keeps the record its run wrote.
+    await recordDependencies(path)
     return lane
   }
 
