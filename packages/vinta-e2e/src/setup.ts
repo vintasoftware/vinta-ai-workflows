@@ -158,7 +158,10 @@ function renamePackage(project: string, name: string): void {
 }
 
 export function bootstrapPrompt(scenario: Scenario, project: string): string {
-  return `Bootstrap this project with vinta-ai-workflows, playing both the agent and the human, so it is ready for maestro's hosted spec → prototype → plan → implementation flow.
+  const skills = requiredSkills(scenario)
+    .map((skill) => `\`${skill}\``)
+    .join(', ')
+  return `Bootstrap this project with vinta-ai-workflows, playing both the agent and the human, so it is ready for maestro's hosted spec → prototype → architecture → plan → implementation flow.
 
 ## The project
 \`${project}\`: a fresh React Router 8 framework-mode app (SSR, loaders/actions, Tailwind 4, Vite 8) from \`create-react-router\`'s default template, plus Vitest (\`npm test\`). Scripts: \`npm run typecheck\`, \`npm test\`, \`npm run build\`, \`npm run dev\`. Git repo on \`main\`, **no remote**. Already installed devDependencies: \`vinta-ai-maestro\` (a local tarball under \`.vendor/\` — keep it committed, lanes need it for \`npm ci\`) and \`vinta-prototype-lab\`. \`package.json\`'s \`allowScripts\` approves the native dependencies — keep it. The bootstrap skills were just installed by the vinta-ai-workflows CLI.
@@ -216,7 +219,7 @@ export function bootstrap(
   return new Promise((resolve, reject) => {
     // Run from inside a Claude Code session, the nested CLI would take itself for a child of it.
     const env = Object.fromEntries(
-      Object.entries(process.env).filter(
+      Object.entries(childEnv()).filter(
         ([key]) => key !== 'CLAUDECODE' && key !== 'CLAUDE_CODE_ENTRYPOINT',
       ),
     )
@@ -294,20 +297,26 @@ export function bootstrap(
   })
 }
 
+/** The skills a scenario's stages call, which the bootstrap must have installed. */
+function requiredSkills(scenario: Scenario): string[] {
+  return [
+    'create-spec',
+    'plan-feature',
+    'interview-ui',
+    'implement-plan',
+    ...(scenario.prototype === null ? [] : ['build-prototype']),
+    ...(scenario.architecture === null ? [] : ['plan-architecture']),
+  ]
+}
+
 /** What the rest of the flow needs from the bootstrap. A missing piece fails the stage. */
-export function checkBootstrap(project: string): string[] {
+export function checkBootstrap(scenario: Scenario, project: string): string[] {
   const problems: string[] = []
   const config = join(project, '.vinta-ai-workflows.yaml')
   if (!existsSync(config)) problems.push('.vinta-ai-workflows.yaml is missing')
   else if (!/^\s*prototype-lab:\s*enabled\s*$/m.test(readFileSync(config, 'utf8')))
     problems.push('integrations.prototype-lab is not enabled')
-  for (const skill of [
-    'create-spec',
-    'plan-feature',
-    'interview-ui',
-    'implement-plan',
-    'build-prototype',
-  ]) {
+  for (const skill of requiredSkills(scenario)) {
     const path = join(project, '.claude', 'skills', skill, 'SKILL.md')
     if (!existsSync(path)) problems.push(`.claude/skills/${skill}/SKILL.md is missing`)
     else if (!realpathSync(path).startsWith(realpathSync(join(project, 'ai-tools', 'skills')))) {

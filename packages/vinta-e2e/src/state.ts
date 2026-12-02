@@ -10,6 +10,7 @@ export const STAGES = [
   'bootstrap',
   'spec',
   'prototype',
+  'architecture',
   'plan',
   'run',
   'verify',
@@ -22,6 +23,7 @@ export type StageName = (typeof STAGES)[number]
 export const RECORDED: ReadonlySet<StageName> = new Set([
   'spec',
   'prototype',
+  'architecture',
   'plan',
   'run',
   'demo',
@@ -50,6 +52,13 @@ export interface State {
   maestroTarball?: string
   spec?: { session: string; rounds: number; path: string }
   prototype?: { session: string; rounds: number; folder: string; feedbackSent: boolean }
+  architecture?: {
+    session: string
+    rounds: number
+    /** The approved `.architecture.json`, repo-relative. */
+    path: string
+    commentSent: boolean
+  }
   plan?: { session: string; rounds: number; workflow: string }
   run?: {
     runId: string

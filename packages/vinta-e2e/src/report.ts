@@ -38,6 +38,12 @@ export function renderReport(state: State): string {
       `- **Prototype**: \`${state.prototype.folder}\`, ${state.prototype.rounds} rounds, feedback ${state.prototype.feedbackSent ? 'sent' : 'not sent'} (session \`${state.prototype.session}\`)`,
     )
   }
+  if (state.architecture !== undefined) {
+    const a = state.architecture
+    lines.push(
+      `- **Architecture**: \`${a.path}\`, ${a.rounds} rounds, review comment ${a.commentSent ? 'sent' : 'not sent'} (session \`${a.session}\`)`,
+    )
+  }
   if (state.plan !== undefined)
     lines.push(
       `- **Plan**: \`${state.plan.workflow}\`, ${state.plan.rounds} rounds (session \`${state.plan.session}\`)`,

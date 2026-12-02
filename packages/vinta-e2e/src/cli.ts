@@ -17,7 +17,14 @@ import { parseArgs } from 'node:util'
 
 import { demo, demoCheckout, verify } from './app.ts'
 import { editVideo, hasFfmpeg } from './edit.ts'
-import { type FlowContext, planStage, prototypeStage, runStage, specStage } from './flow.ts'
+import {
+  architectureStage,
+  type FlowContext,
+  planStage,
+  prototypeStage,
+  runStage,
+  specStage,
+} from './flow.ts'
 import { Maestro } from './maestro.ts'
 import { Recorder, recordedSegments } from './recorder.ts'
 import { writeReport } from './report.ts'
@@ -297,11 +304,12 @@ async function executeLocked({
           'The bootstrap left files uncommitted; the e2e committed them so lanes see them.',
         )
       }
-      const problems = checkBootstrap(state.project)
+      const problems = checkBootstrap(scenario, state.project)
       if (problems.length > 0) throw new Error(problems.join('; '))
     },
     spec: async () => specStage(await context()),
     prototype: async () => prototypeStage(await context()),
+    architecture: async () => architectureStage(await context()),
     plan: async () => planStage(await context()),
     run: async () => runStage(await context()),
     async verify() {
@@ -336,7 +344,13 @@ async function executeLocked({
         save()
       }
       await recorder.card(
-        'Spec → prototype → plan → shipped',
+        [
+          'Spec',
+          ...(scenario.prototype === null ? [] : ['prototype']),
+          ...(scenario.architecture === null ? [] : ['architecture']),
+          'plan',
+          'shipped',
+        ].join(' → '),
         'Every artefact came from an agent; every decision from the scripted person, on the page',
         4500,
       )
@@ -356,8 +370,11 @@ async function executeLocked({
     for (;;) {
       const stage = nextStage(state)
       if (stage === null) break
-      if (stage === 'prototype' && scenario.prototype === null) {
-        state.stages.prototype = {
+      if (
+        (stage === 'prototype' && scenario.prototype === null) ||
+        (stage === 'architecture' && scenario.architecture === null)
+      ) {
+        state.stages[stage] = {
           status: 'skipped',
           startedAt: new Date().toISOString(),
           seconds: 0,

@@ -62,6 +62,12 @@ export interface Scenario {
   spec: { prompt: string }
   /** Null skips the prototype: the plan is generated from the spec alone. */
   prototype: { notes: string; feedback: string | null } | null
+  /**
+   * Null skips the architecture: the plan is generated without one. `comment`
+   * is left on the architecture's first decision and sent to the agent before
+   * approving; null approves it as written.
+   */
+  architecture: { notes: string; comment: string | null } | null
   plan: { notes: string }
   answers: AnswerRule[]
   /** What a free-text decision no rule covers gets. */
@@ -126,6 +132,15 @@ export function parseScenario(value: unknown, where = 'scenario'): Scenario {
     }
   }
 
+  let architecture: Scenario['architecture'] = null
+  if (root.architecture !== undefined && root.architecture !== null) {
+    const raw = object(root.architecture, 'architecture')
+    architecture = {
+      notes: string(raw.notes, 'architecture.notes'),
+      comment: raw.comment === null ? null : string(raw.comment, 'architecture.comment'),
+    }
+  }
+
   const answers = Array.isArray(root.answers) ? root.answers : fail('answers', 'must be an array')
   const rules = answers.map((raw, at): AnswerRule => {
     const rule = object(raw, `answers[${at}]`)
@@ -168,6 +183,7 @@ export function parseScenario(value: unknown, where = 'scenario'): Scenario {
     },
     spec: { prompt: string(spec.prompt, 'spec.prompt') },
     prototype,
+    architecture,
     plan: { notes: string(plan.notes, 'plan.notes') },
     answers: rules,
     defaultText: string(root.defaultText, 'defaultText'),

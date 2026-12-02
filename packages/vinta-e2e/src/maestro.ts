@@ -25,7 +25,7 @@ export type SessionStatus =
 /** The fields of maestro's `AuthoringRecord` the run reads. */
 export interface Session {
   id: string
-  skill: 'create-spec' | 'plan-feature' | 'build-prototype'
+  skill: 'create-spec' | 'plan-architecture' | 'plan-feature' | 'build-prototype'
   status: SessionStatus
   round: number | null
   reason: string | null

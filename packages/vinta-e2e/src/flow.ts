@@ -1,9 +1,10 @@
 /**
- * The recorded flow, one stage per step of the product: spec, prototype, plan
- * and run. Each drives maestro's page the way a person would — typing the
- * feature, answering rounds, sending prototype feedback from prototype-lab's
- * Maestro tab, approving, starting the run — and reads the API only to know
- * when an agent's turn is over.
+ * The recorded flow, one stage per step of the product: spec, prototype,
+ * architecture, plan and run. Each drives maestro's page the way a person
+ * would — typing the feature, answering rounds, sending prototype feedback
+ * from prototype-lab's Maestro tab, commenting on the architecture, approving,
+ * starting the run — and reads the API only to know when an agent's turn is
+ * over.
  *
  * Controls are found by their `data-action` hooks where maestro has them, so
  * a reworded button does not fail the run; the interview's options by their
@@ -43,6 +44,19 @@ function visible(ctx: FlowContext, selector: string): Locator {
   return ctx.recorder.page.locator(selector).filter({ visible: true }).first()
 }
 
+/** The chapter number a stage's title card shows, counting only the stages the scenario has. */
+function chapter(ctx: FlowContext, stage: 'prototype' | 'architecture' | 'plan' | 'run'): number {
+  const has = [
+    true,
+    ctx.scenario.prototype !== null,
+    ctx.scenario.architecture !== null,
+    true,
+    true,
+  ]
+  const at = ['spec', 'prototype', 'architecture', 'plan', 'run'].indexOf(stage)
+  return has.slice(0, at + 1).filter(Boolean).length
+}
+
 async function openSession(ctx: FlowContext, id: string): Promise<void> {
   await ctx.recorder.goto(ctx.maestro.page(`#/authoring/${encodeURIComponent(id)}`))
   await sleep(1500)
@@ -61,7 +75,7 @@ async function newSessionId(ctx: FlowContext, before: string): Promise<string> {
   return waitUntil(
     'the page to open the new session',
     () => {
-      const match = /#\/authoring\/((?:spec|plan|proto)-\d{8}-[0-9a-f]{6})/.exec(
+      const match = /#\/authoring\/((?:spec|arch|plan|proto)-\d{8}-[0-9a-f]{6})/.exec(
         ctx.recorder.page.url(),
       )
       return match !== null && match[1] !== before ? match[1] : undefined
@@ -301,7 +315,7 @@ export async function prototypeStage(ctx: FlowContext): Promise<void> {
   const { id, resumed } = await startOrResume(ctx, ctx.state.prototype?.session, async () => {
     await openSession(ctx, spec.session)
     await recorder.card(
-      '2 · The prototype',
+      `${chapter(ctx, 'prototype')} · The prototype`,
       'build-prototype turns the spec into clickable screens; you steer it from the viewer’s Maestro tab',
     )
     await recorder.click(visible(ctx, action('build-prototype')))
@@ -379,19 +393,143 @@ export async function prototypeStage(ctx: FlowContext): Promise<void> {
   ctx.save()
 }
 
+/**
+ * Opens a tab of the architecture page's views by its label. The tabs are
+ * buttons with `role="tab"`, and a tab that shows a count has it in its name.
+ */
+async function architectureTab(ctx: FlowContext, label: string): Promise<void> {
+  const tabs = ctx.recorder.page.getByRole('tablist', { name: 'Architecture views' })
+  await ctx.recorder.click(tabs.getByRole('tab', { name: new RegExp(`^${label}`) }), 5000)
+  await sleep(2500)
+}
+
+export async function architectureStage(ctx: FlowContext): Promise<void> {
+  const { recorder, scenario, log, maestro } = ctx
+  const architecture = scenario.architecture
+  const from = ctx.state.prototype?.session ?? ctx.state.spec?.session
+  if (architecture === null || from === undefined)
+    throw new Error('the architecture stage needs a spec and a scenario architecture')
+  const index = await maestro.index()
+  if (index.skills['plan-architecture'] !== true)
+    throw new Error('the project has no plan-architecture skill; the bootstrap did not enable it')
+
+  const { id } = await startOrResume(ctx, ctx.state.architecture?.session, async () => {
+    await openSession(ctx, from)
+    await recorder.card(
+      `${chapter(ctx, 'architecture')} · The architecture`,
+      'plan-architecture interviews you on the structural decisions and draws them as diagrams you review',
+    )
+    await recorder.click(visible(ctx, action('plan-architecture')))
+    await sleep(1000)
+    await recorder.type(
+      recorder.page.getByLabel('Notes for the architect (optional)'),
+      architecture.notes,
+      8,
+    )
+    await fillModel(ctx)
+    await recorder.click(visible(ctx, action('start-architecture')))
+    const created = await newSessionId(ctx, from)
+    log.info(`architecture session ${created}`)
+    ctx.state.architecture = { session: created, rounds: 0, path: '', commentSent: false }
+    ctx.save()
+    return created
+  })
+  const record = ctx.state.architecture ?? { session: id, rounds: 0, path: '', commentSent: false }
+  ctx.state.architecture = record
+
+  let { session, rounds } = await interview(ctx, id)
+  record.rounds += rounds
+  if (session.status === 'awaiting_review') {
+    if (session.review === null || !session.review.endsWith('.architecture.json'))
+      throw new Error(`architecture session ${id} awaits review with no architecture`)
+    record.path = session.review
+    ctx.save()
+    const architectureId = basename(session.review, '.architecture.json')
+    await recorder.goto(maestro.page(`#/architectures/${encodeURIComponent(architectureId)}`))
+    await sleep(3000)
+    await recorder.caption('The architecture’s review page: its context and components, drawn')
+    await sleep(3500)
+    await architectureTab(ctx, 'Components')
+    await architectureTab(ctx, 'Flows')
+    await recorder.caption('Each decision weighs its options')
+    await architectureTab(ctx, 'Decisions')
+    await recorder.caption('')
+
+    if (architecture.comment !== null && !record.commentSent) {
+      const comment = architecture.comment
+      await recorder.caption('Comment on a decision and send it to the agent')
+      const after = await act(ctx, id, async () => {
+        const onItem = visible(ctx, `[data-item] ${action('comment')}`)
+        await recorder.click((await onItem.count()) > 0 ? onItem : visible(ctx, action('comment')))
+        await recorder.type(visible(ctx, '[data-field="comment"]'), comment, 8)
+        await recorder.click(visible(ctx, action('save-comment')))
+        await sleep(800)
+        await recorder.click(visible(ctx, action('send-comments')))
+        await recorder.caption('')
+      })
+      record.commentSent = true
+      record.rounds += after.rounds
+      ctx.save()
+      session = after.session
+      if (session.status !== 'awaiting_review')
+        throw new Error(`architecture session ${id} stopped at ${session.status} after the comment`)
+      await recorder.caption('The agent’s reply, and the architecture updated on the page')
+      await sleep(4500)
+      await recorder.caption('')
+    }
+
+    await recorder.caption('Agreed: approve the architecture')
+    const final = await act(ctx, id, async () => {
+      await recorder.click(visible(ctx, action('approve')))
+      await sleep(1000)
+      await recorder.click(visible(ctx, action('approve-confirm')))
+      await recorder.caption('')
+    })
+    record.rounds += final.rounds
+    session = final.session
+  }
+  if (session.status !== 'done')
+    throw new Error(`architecture session ${id} stopped at ${session.status}, not done`)
+  if (record.path === '' && session.review !== null) record.path = session.review
+  if (record.path === '')
+    throw new Error(`architecture session ${id} finished without naming its architecture`)
+  const document = JSON.parse(readFileSync(join(ctx.project, record.path), 'utf8')) as {
+    status?: unknown
+  }
+  if (document.status !== 'agreed')
+    throw new Error(
+      `${record.path} says "status": ${JSON.stringify(document.status)}, not "agreed"`,
+    )
+  await commitAll(ctx.project, `docs: architecture for ${scenario.title}`, log, [index.plansDir])
+  ctx.save()
+}
+
 export async function planStage(ctx: FlowContext): Promise<void> {
   const { recorder, scenario, log, maestro } = ctx
-  const from = ctx.state.prototype?.session ?? ctx.state.spec?.session
+  const from =
+    ctx.state.architecture?.session ?? ctx.state.prototype?.session ?? ctx.state.spec?.session
   if (from === undefined) throw new Error('the plan stage needs a spec')
+  const inputs = [
+    'the spec',
+    ...(ctx.state.prototype === undefined ? [] : ['the agreed prototype']),
+    ...(ctx.state.architecture === undefined ? [] : ['the approved architecture']),
+  ]
+  const reads =
+    inputs.length === 1 ? inputs[0] : `${inputs.slice(0, -1).join(', ')} and ${inputs.at(-1)}`
 
   const { id } = await startOrResume(ctx, ctx.state.plan?.session, async () => {
     await openSession(ctx, from)
     await recorder.card(
-      '3 · The plan',
-      'plan-feature reads the spec and the agreed prototype; independent features become parallel phases',
+      `${chapter(ctx, 'plan')} · The plan`,
+      `plan-feature reads ${reads}; independent features become parallel phases`,
     )
     await recorder.click(visible(ctx, action('generate-plan')))
     await sleep(1000)
+    if (ctx.state.architecture !== undefined) {
+      // Ticked by default; the plan is checked against the architecture only when it carries it.
+      const follow = visible(ctx, '[data-field="architecture"]')
+      if ((await follow.getAttribute('aria-checked')) === 'false') await recorder.click(follow)
+    }
     await recorder.type(
       recorder.page.getByLabel('Notes for the planner (optional)'),
       scenario.plan.notes,
@@ -473,7 +611,7 @@ export async function runStage(ctx: FlowContext): Promise<void> {
     await recorder.goto(maestro.page(`#/plans/${encodeURIComponent(workflowId)}`))
     await sleep(2500)
     await recorder.card(
-      '4 · Implementation',
+      `${chapter(ctx, 'run')} · Implementation`,
       'Agents build each phase in its own lane: gated, reviewed and merged wave by wave',
     )
     await recorder.caption('Start the run from the approved plan')

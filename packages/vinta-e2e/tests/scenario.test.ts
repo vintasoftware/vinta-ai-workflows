@@ -31,6 +31,24 @@ describe('scenarios', () => {
     )
   })
 
+  it('reads the architecture, and leaves it out when null or missing', () => {
+    const scenario = loadScenario('todos-lists-tags-due')
+    expect(scenario.architecture?.comment).toMatch(/storage module/)
+    expect(parseScenario({ ...scenario, architecture: null }).architecture).toBeNull()
+    const { architecture: _, ...without } = scenario
+    expect(parseScenario(without).architecture).toBeNull()
+    expect(
+      parseScenario({ ...scenario, architecture: { notes: 'n', comment: null } }).architecture,
+    ).toEqual({ notes: 'n', comment: null })
+  })
+
+  it('refuses an architecture without notes', () => {
+    const scenario = loadScenario('todos-lists-tags-due')
+    expect(() => parseScenario({ ...scenario, architecture: { comment: null } })).toThrow(
+      /architecture\.notes/,
+    )
+  })
+
   it('refuses an unknown demo action', () => {
     const scenario = loadScenario('todos-lists-tags-due')
     expect(() => parseScenario({ ...scenario, demo: [{ do: 'eval' }] })).toThrow(/demo\[0\]\.do/)
