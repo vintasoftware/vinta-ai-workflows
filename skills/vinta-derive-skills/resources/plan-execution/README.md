@@ -17,17 +17,17 @@ plan-execution/
 └─ partials/    shared bodies authored once, included by multiple shells
 ```
 
-## Assembly mechanism (executed by the `vinta-derive-skills` agent)
+## Assembly mechanism
 
-Each shell carries include directives. The derive-skills agent, per skill:
+[`../render-plan-execution.mjs`](../render-plan-execution.mjs) does this. The `vinta-derive-skills` agent supplies a JSON file of placeholder values, and the script does the rest. Its `list` command prints the placeholders those values must cover, and `check` validates the written skills. Each shell carries include directives, and the script, per skill:
 
 1. **Expand includes.**
    - `<!-- include: partials/<file>.md -->` — splice the whole partial body in place of the marker.
    - `<!-- include: partials/<file>.md#BLOCK -->` — splice only the block between `<!-- block-begin: BLOCK -->` and `<!-- block-end: BLOCK -->` inside that partial (markers themselves excluded).
-2. **Substitute `{{PLACEHOLDER}}`** using the inventory + Step 0 interview answers (same substitution table as every other Bucket B template — see [../../SKILL.md](../../SKILL.md)).
+2. **Substitute `{{PLACEHOLDER}}`** using the agent's values, which come from the inventory + Step 0 interview answers (same substitution table as every other Bucket B template — see [../../SKILL.md](../../SKILL.md)). The commit-strategy placeholders (`{{BRANCH_NAMING_BLOCK}}`, `{{PER_PHASE_COMMIT_BLOCK}}`, `{{PR_OPEN_TIMING_BLOCK}}`, `{{COMMIT_STRATEGY_CHECKLIST_BLOCK}}` and the single-line values in each partial's footer) are bound from `partials/commit-strategy/{stacked,modular}.md`. A shell never includes a commit-strategy partial directly.
 3. **Write** the assembled, fully-substituted body to `ai-tools/skills/<name>/SKILL.md`.
 
-Partials and shells are **not** `SKILL.md` files, so they legitimately keep `{{...}}` and `<!-- include -->` markers; `validate-skill-md` never walks them. **A shell body ships line for line**, so it holds no notes for the renderer: rendering guidance goes in `vinta-derive-skills/SKILL.md`, or in a partial's header comment or rendering-guidance appendix, which no block include reaches. The **shipped** SKILL.md must have every include expanded and every placeholder substituted — validate that before saving.
+Partials and shells are **not** `SKILL.md` files, so they legitimately keep `{{...}}` and `<!-- include -->` markers; `validate-skill-md` never walks them. **A shell body ships line for line**, so it holds no notes for the renderer: rendering guidance goes in `vinta-derive-skills/SKILL.md`, or in a partial's header comment or rendering-guidance appendix, which no block include reaches. The **shipped** SKILL.md must have every include expanded and every placeholder substituted. The script refuses to write one that doesn't. A new partial, block or placeholder needs no change to the script. A new commit-strategy block does: add it to `STRATEGY_BLOCKS` there. `tests/render-plan-execution.test.mjs` renders the unit under all three strategies.
 
 ## The `WORKROOT` seam (why worktree branching is gone)
 

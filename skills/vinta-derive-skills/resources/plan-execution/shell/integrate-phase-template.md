@@ -21,7 +21,7 @@ Invoked by [implement-plan](../implement-plan/SKILL.md) after [review-phase](../
 
 ## {{BRANCH_PUSH_HEADING}}
 
-<!-- include: partials/commit-strategy/<RESOLVED>.md#BRANCH_NAMING -->
+{{BRANCH_NAMING_BLOCK}}
 
 ## Open PR via context file
 
