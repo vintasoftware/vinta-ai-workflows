@@ -225,6 +225,10 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`plan-feature` for a project without e2e no longer mentions e2e specs.**
+  One line about the phase's request-level test sat outside the
+  `<!-- e2e:start/end -->` markers, so `vinta-derive-skills`' promise of a
+  plan skill free of e2e references didn't hold.
 - **A hosted plan session's `DONE` checks the plan the way `vinta-ai-maestro
   validate` does.** It now layers the workflow over `.vinta-ai-workflows.yaml`
   first, so a typed gate such as `{"type": "test"}` takes its command from

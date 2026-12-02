@@ -380,7 +380,10 @@ Reviewer should read ≤4000 LoC + understand in isolation. Guidelines:
 
   Unit tests of the helpers stay. The reason is that wiring bugs live in the routing layer: a form that posts to a route with no action, an index route reached without its marker, a method the route does not accept, middleware that turns the request away. A test that calls the helper directly passes straight by every one of them.
   - **Cover every state that changes which route answers.** The empty or first-run screen often renders the same control from a different route than the populated screen, so test both when they differ.
-  - **This holds whether or not e2e coverage was opted into.** With it, the phase's e2e spec can be that test. Without it, nothing else will start the app and press the button.
+  - **Nothing else will start the app and press the button**, so this test is the phase's only check of the wiring.
+<!-- e2e:start -->
+  - With e2e coverage, the phase's e2e spec can be that test.
+<!-- e2e:end -->
 - **Acceptance criterion.** Each phase ends with one-line "Acceptance:" — literally testable. For a phase a person or client reaches, the line names how they reach the change (the URL and method, or the screen and the control) and holds when checked through that entry point. "Through the action layer", "through the service" or any other internal seam does not satisfy it.
 
 ### Phase granularity (confirm in Step 0)
