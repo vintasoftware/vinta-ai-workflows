@@ -616,13 +616,13 @@ describe('hosted reviewer (§21.3–21.4)', () => {
   const FIXTURES = join(import.meta.dirname, 'fixtures')
   const PLAN_ID = '2026-03-04-bookmark-folders'
   const WORKFLOW = `ai-plans/${PLAN_ID}.workflow.json`
-  const PLAN_MD = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'
+  const PLAN_MD = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md'
   const DONE_PLAN = `status: DONE\nartifacts:\n  - ${PLAN_MD}\n  - ${WORKFLOW}`
   const HUMAN = { kind: 'human' } as const
 
   const writePlan = (repo: string): void => {
     cpSync(join(FIXTURES, 'plan-feature-example.workflow.json'), join(repo, WORKFLOW))
-    cpSync(join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_IMPLEMENTATION_PLAN.md'), join(repo, PLAN_MD))
+    cpSync(join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_PLAN.md'), join(repo, PLAN_MD))
   }
   const reviewOf = (repo: string, store: string) =>
     createReviewStore({ plansDir: join(repo, 'ai-plans'), stateRoot: store, workflowId: PLAN_ID })
