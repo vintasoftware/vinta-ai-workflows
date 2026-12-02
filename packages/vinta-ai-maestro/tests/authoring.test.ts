@@ -424,6 +424,37 @@ describe('AuthoringHost', () => {
     expect(h.message(id, 'more')).toEqual({ ok: false, code: 'session_closed' })
   })
 
+  it('sends a round or artifact whose Mermaid does not parse back to its session', async () => {
+    const { repo, store } = project()
+    const broken = '```mermaid\nstateDiagram-v2\n  Open --> Done: tick "Done: <title>"\n```'
+    const withDiagram = (diagram: string): unknown => {
+      const body = round(1) as { groups: { decisions: Record<string, unknown>[] }[] }
+      ;(body.groups[0]?.decisions[0] as Record<string, unknown>).context = diagram
+      return body
+    }
+    const { adapter, tasks } = scripted([
+      { act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1, withDiagram(broken)), text: 'status: AWAITING_ANSWERS\nround: 01' },
+      {
+        act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1, withDiagram('```mermaid\nstateDiagram-v2\n  Open --> Done: tick\n```')),
+        text: 'status: AWAITING_ANSWERS\nround: 01',
+      },
+      { act: () => writeFileSync(join(repo, 'ai-plans', 'tags-spec.md'), `# Tags\n\n${broken}\n`), text: 'status: DONE\nartifacts:\n  - ai-plans/tags-spec.md' },
+    ])
+    const h = host(repo, store, adapter)
+    const { id } = create(h)
+    await h.idle()
+    expect(tasks).toHaveLength(2)
+    const brief = (tasks[1] as AgentTask).prompt
+    expect(brief).toContain('round-01.json: /groups/0/decisions/0/context (line 1): Mermaid: syntax error on diagram line 2')
+    expect(brief).toContain('A Mermaid diagram that does not parse')
+    expect(readRecord(store, id)?.status).toBe('awaiting_answers')
+
+    expect(h.answered(id, 1, `.vinta-ai-workflows/interviews/${id}/answers/round-01.json`).ok).toBe(true)
+    await h.idle()
+    expect((tasks[3] as AgentTask | undefined)?.prompt).toContain('ai-plans/tags-spec.md: line 3: Mermaid: syntax error')
+    expect(readRecord(store, id)?.status).not.toBe('done')
+  })
+
   it('answers a claim that does not hold once, then stalls on the second', async () => {
     const { repo, store } = project()
     const { adapter, tasks } = scripted([

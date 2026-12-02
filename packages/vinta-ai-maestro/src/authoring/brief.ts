@@ -193,6 +193,15 @@ export function claimBrief(failures: readonly string[]): string {
     'Your status block did not hold:',
     ...failures.map((failure) => `- ${failure}`),
     '',
+    ...(failures.some((failure) => failure.includes(': Mermaid: '))
+      ? [
+          'A Mermaid diagram that does not parse reaches the person as a warning and its source,',
+          'not a picture. Fix its syntax where the line above points. Punctuation in labels is the',
+          'usual cause: quote a flowchart label (`A["Done: <title>"]`), and keep a second `:` out of',
+          'a state transition’s text.',
+          '',
+        ]
+      : []),
     'Fix it and end the turn again with a status block. A second failed claim stops the',
     'session until a person looks.',
   ].join('\n')

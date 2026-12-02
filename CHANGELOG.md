@@ -9,6 +9,18 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Maestro checks that every Mermaid diagram an agent writes will draw.**
+  When a hosted session claims an interview round, a spec, a plan or an
+  architecture is ready, maestro parses each diagram in it with the same
+  library the page draws with. That covers fences in Markdown, in a round's
+  fields and in the `docs/` explainers a round points at, and an
+  architecture's `diagrams[]`. A diagram that does not parse fails the claim,
+  and the session that wrote it is asked to fix it, with the file, the
+  diagram's location and the token Mermaid stopped at. Outside a hosted
+  session, `vinta-ai-maestro interview wait` refuses a round with a broken
+  diagram, and `architecture validate` reports one. `mermaid` is now a
+  runtime dependency of `vinta-ai-maestro`.
+
 - **`plan-architecture`, an optional step between the spec and the plan.**
   A new opt-in foundation skill (`foundation_skills.plan-architecture`;
   the bootstrap asks, and recommends it when `interview-ui` is on). It

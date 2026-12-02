@@ -77,7 +77,16 @@ import {
   reviewTurnBrief,
   skillFile,
 } from './brief.ts'
-import { absoluteIn, architectureCoverage, checkArtifacts, checkRound, parseStatusBlock, type ClaimContext } from './claims.ts'
+import {
+  absoluteIn,
+  architectureCoverage,
+  artifactDiagramFailures,
+  checkArtifacts,
+  checkRound,
+  parseStatusBlock,
+  roundDiagramFailures,
+  type ClaimContext,
+} from './claims.ts'
 import {
   appendTranscript,
   AUTHORING_SESSION_ENV,
@@ -781,8 +790,11 @@ export class AuthoringHost {
           return
         }
         const check = checkArtifacts(context, [record.review])
-        if (!check.ok) {
-          this.#failClaim(record, check.failures.join('; '), claimBrief(check.failures))
+        const failures = check.ok
+          ? await artifactDiagramFailures(context, [...new Set([...record.artifacts, record.review])])
+          : check.failures
+        if (failures.length > 0) {
+          this.#failClaim(record, failures.join('; '), claimBrief(failures))
           return
         }
         this.#save({ ...record, status: 'awaiting_review', claim_failures: 0 })
@@ -793,8 +805,9 @@ export class AuthoringHost {
       }
       case 'AWAITING_ANSWERS': {
         const check = checkRound(context, block.round)
-        if (!check.ok) {
-          this.#failClaim(record, check.failures.join('; '), claimBrief(check.failures))
+        const failures = check.ok ? await roundDiagramFailures(context, block.round) : check.failures
+        if (failures.length > 0) {
+          this.#failClaim(record, failures.join('; '), claimBrief(failures))
           return
         }
         this.#save({ ...record, status: 'awaiting_answers', round: block.round, claim_failures: 0 })
@@ -821,6 +834,13 @@ export class AuthoringHost {
           : owed !== null && !check.artifacts.some((path) => path.endsWith(owed))
             ? [`artifacts: ${record.skill === 'plan-feature' ? 'a plan lists its .workflow.json too' : 'an architecture lists its .architecture.json'}`]
             : this.#coverage(record, check.artifacts)
+        if (check.ok && failures.length === 0) {
+          const diagrams = await artifactDiagramFailures(context, check.artifacts)
+          if (diagrams.length > 0) {
+            this.#failClaim(record, diagrams.join('; '), claimBrief(diagrams))
+            return
+          }
+        }
         if (!check.ok || failures.length > 0) {
           this.#failClaim(record, failures.join('; '), claimBrief(failures))
           return

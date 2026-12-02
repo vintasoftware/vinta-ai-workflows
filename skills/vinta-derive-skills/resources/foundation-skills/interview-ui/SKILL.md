@@ -67,7 +67,7 @@ See [resources/examples/round-01.json](resources/examples/round-01.json) for a c
 vinta-ai-maestro interview wait --dir .vinta-ai-workflows/interviews/<slug> --round NN --timeout 600
 ```
 
-Exits `0` and prints the answers path when `answers/round-NN.json` appears; `124` on timeout (default one hour — set `--timeout` under the ceiling your harness puts on one command, and run `wait` again when it returns `124`); `1` when the round file is missing or the server is not running. Say in chat, before waiting: *"Round NN is ready at `<url>`. I'll continue when you submit it."* Nothing else — the decisions happen in the browser.
+Exits `0` and prints the answers path when `answers/round-NN.json` appears; `124` on timeout (default one hour — set `--timeout` under the ceiling your harness puts on one command, and run `wait` again when it returns `124`); `1` when the round file is missing, a Mermaid diagram in the round or in a `.md` explainer it points at does not parse, or the server is not running. A diagram that does not parse is listed by file, JSON path or line, and the token Mermaid stopped at: fix it and run `wait` again, since the page shows such a diagram as its source under a warning, not as a picture. Say in chat, before waiting: *"Round NN is ready at `<url>`. I'll continue when you submit it."* Nothing else — the decisions happen in the browser.
 
 The page saves drafts in the browser, so a reload or a closed tab loses nothing before submission.
 

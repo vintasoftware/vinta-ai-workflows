@@ -15,9 +15,11 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { type Architecture, componentsToBuild } from '../architecture/document.ts'
 import { readArchitectureFile } from '../architecture/files.ts'
+import { roundDiagramIssues } from '../interview/diagrams.ts'
 import { hasAnswers, readRound } from '../interview/store.ts'
 import type { ProjectConfig } from '../config/project-config.ts'
 import { resolveWorkflow } from '../config/resolve.ts'
+import { type DiagramIssue, jsonDiagramIssues, locateIssues, markdownDiagramIssues } from '../mermaid/check.ts'
 
 export type StatusBlock =
   | { readonly status: 'AWAITING_ANSWERS'; readonly round: number }
@@ -214,6 +216,47 @@ export function architectureCoverage(plan: string, architecture: Architecture, s
   return failures.concat(
     [...named].filter((id) => !known.has(id)).slice(0, 5).map((id) => `${shown}: **Architecture** names \`${id}\`, which the architecture does not have`),
   )
+}
+
+/** `AWAITING_ANSWERS`, after `checkRound` passed: the round's diagrams draw. */
+export const roundDiagramFailures = (context: ClaimContext, round: number): Promise<string[]> =>
+  roundDiagramIssues(context.interviewDir, round)
+
+/**
+ * The diagrams in a session's artifacts that will not draw: fences in its
+ * Markdown, and diagrams and fences in its JSON (an architecture's
+ * `diagrams[]`). A diagram the rendered Markdown repeats from its JSON is
+ * reported once, at the first file that has it.
+ */
+export async function artifactDiagramFailures(context: ClaimContext, artifacts: readonly string[]): Promise<string[]> {
+  const failures: string[] = []
+  const seen = new Set<string>()
+  for (const artifact of artifacts) {
+    const absolute = isAbsolute(artifact) ? artifact : resolve(context.repoDir, artifact)
+    const shown = relativeName(context, absolute)
+    let text: string
+    try {
+      text = readFileSync(absolute, 'utf8')
+    } catch {
+      continue
+    }
+    let issues: DiagramIssue[]
+    if (/\.json$/i.test(absolute)) {
+      try {
+        issues = await jsonDiagramIssues(JSON.parse(text))
+      } catch {
+        continue
+      }
+    } else if (/\.(md|markdown)$/i.test(absolute)) {
+      issues = await markdownDiagramIssues(text)
+    } else {
+      continue
+    }
+    const fresh = issues.filter((issue) => !seen.has(issue.source.trim()))
+    for (const issue of fresh) seen.add(issue.source.trim())
+    failures.push(...locateIssues(shown, fresh))
+  }
+  return failures
 }
 
 /** A count and the first issue's path, or null when the document is valid. */

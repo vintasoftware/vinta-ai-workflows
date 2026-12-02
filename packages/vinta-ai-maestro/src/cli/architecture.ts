@@ -14,6 +14,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { readArchitectureFile, serializeArchitectureSchema } from '../architecture/index.ts'
+import { jsonDiagramIssues } from '../mermaid/check.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 
 export const ARCHITECTURE_USAGE = `usage: vinta-ai-maestro architecture validate <id>.architecture.json [--json]
@@ -26,7 +27,8 @@ export const ARCHITECTURE_USAGE = `usage: vinta-ai-maestro architecture validate
   validate  Check it against the schema and what the schema cannot say: ids
             unique across the document, every reference resolves, a section's
             diagram is of the right kind, an accepted decision chose exactly one
-            option. Also says whether the Markdown beside it is up to date.
+            option, every diagram parses as Mermaid. Also says whether the
+            Markdown beside it is up to date.
             --json prints {"valid", "fresh", "issues": [{"path", "message"}]}.
   render    Write <date>-<FEATURE>_ARCHITECTURE.md beside it and print its path.
             Never edit that file: edit the JSON and render again.
@@ -57,7 +59,8 @@ export async function architectureCommand(argv: readonly string[], io: Io): Prom
 
   const file = readArchitectureFile(resolve(path))
   if (sub === 'validate') {
-    const issues = file.issues
+    const diagrams = file.ok ? await jsonDiagramIssues(file.architecture) : []
+    const issues = [...file.issues, ...diagrams.map((issue) => ({ path: issue.where, message: `Mermaid: ${issue.message}` }))]
     const valid = file.ok && issues.length === 0
     const fresh = file.ok && file.fresh
     if (parsed.values.json === true) {

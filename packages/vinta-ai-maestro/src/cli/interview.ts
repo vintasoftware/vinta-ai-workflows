@@ -45,6 +45,7 @@ import {
 } from '../interview/index.ts'
 import { AUTHORING_SESSION_ENV } from '../authoring/wire.ts'
 import { TOKEN_QUERY } from '../daemon/auth.ts'
+import { roundDiagramIssues } from '../interview/diagrams.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { untilSignalled } from './serve.ts'
 
@@ -71,7 +72,8 @@ export const INTERVIEW_USAGE = `usage: vinta-ai-maestro interview start  --dir <
   wait    Block until answers/round-NN.json exists, then print its path.
           Exits 0 with the path; 124 after --timeout seconds (default 3600 —
           keep it under the ceiling the harness puts on one command, and run
-          wait again); 1 when the round file is missing or no server is up.
+          wait again); 1 when the round file is missing, a Mermaid diagram
+          in it or its docs/ does not parse, or no server is up.
   status  The server (alive, pid, port, URL) and every round with whether it
           is answered, as one JSON object.
   stop    Stop the server. The interview files stay where they are.
@@ -290,6 +292,14 @@ async function waitCommand(argv: readonly string[], io: Io, deps: InterviewDeps)
   if (!existsSync(roundPath(parsed.dir, parsed.round))) {
     io.err(`vinta-ai-maestro: round file missing: ${roundPath(parsed.dir, parsed.round)}`)
     return FAILED
+  }
+  if (!existsSync(target)) {
+    const diagrams = await roundDiagramIssues(parsed.dir, parsed.round)
+    if (diagrams.length > 0) {
+      for (const line of diagrams) io.err(`vinta-ai-maestro: ${line}`)
+      io.err('vinta-ai-maestro: the page shows these as their source, not a picture; fix them and run wait again')
+      return FAILED
+    }
   }
   const live = liveServer(parsed.dir)
   if (live === null) {
