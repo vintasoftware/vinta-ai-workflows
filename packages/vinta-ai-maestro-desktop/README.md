@@ -72,11 +72,48 @@ pnpm tauri build
 ```
 
 `stage` refuses a Node that is not 22 and a maestro whose version differs from
-the app's: the app, maestro and the skills installer ship in lockstep. It
-replaces `runtime/` each time, and `--dry-run` prints the plan. Each platform's
-build machine stages its own, because maestro's native modules are installed for
-the platform that stages them. Signing, notarization and the updater are not set
-up yet.
+the app's. It stages maestro's production dependencies as real directories,
+because Tauri copies resources without their symlinks, and refuses any link it
+cannot drop. It replaces `runtime/` each time, and `--dry-run` prints the plan.
+Each platform's build machine stages its own, because maestro's native modules
+are installed for the platform that stages them.
+
+## Releasing
+
+The app, maestro and the skills installer share one version
+([`scripts/lockstep.mjs`](../../scripts/lockstep.mjs) sets and checks it in every
+manifest; `tauri.conf.json` reads it from this `package.json`). The release tag
+that publishes the npm packages also runs
+[`maestro-desktop-release.yml`](../../.github/workflows/maestro-desktop-release.yml).
+Per platform it:
+
+1. stages the runtime;
+2. signs the runtime's nested code (`scripts/sign-runtime.mjs`): on macOS each
+   Mach-O one by one with the hardened runtime, `node` with
+   `src-tauri/node.entitlements.plist`; on Windows `node.exe` and the `.node`
+   files;
+3. writes `src-tauri/tauri.release.json` from CI secrets and variables
+   (`scripts/release-config.mjs`), so no key, endpoint or signing command is
+   committed;
+4. builds a `.dmg`, an NSIS installer, an AppImage and a `.deb`;
+5. uploads them to a **draft** GitHub release, `maestro-desktop-<version>`.
+
+Each piece that needs an account turns itself off when its secrets are missing,
+and the installers are then unsigned. The workflow's header lists the secrets.
+Every script has a `--dry-run`.
+
+**Updates** are Tauri's updater, compiled in only with the `updater` cargo
+feature, which the release build turns on when it has an updater key. An update
+is verified against the public key before it installs, and it installs only when
+the person asks, from Settings, because the app restarts.
+
+**Open before the first signed release:**
+
+- An Apple Developer ID certificate and a notarization login.
+- An Artifact Signing (Azure) account for Windows.
+- An updater key pair.
+- A host for the update manifest that the app can read without credentials.
+  This repository is private, so its release downloads are not that host.
 
 ## Not done yet
 
@@ -84,4 +121,4 @@ up yet.
   no click callback on desktop. Waiting on you does.
 - WSL projects, remote projects over a tunnel, and setting a project up from the
   app (the prototype's setup flow).
-- Signed, notarized installers and updates.
+- Writing the update manifest (`latest.json`) to the update host: it waits for the host.

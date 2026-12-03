@@ -62,6 +62,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in a terminal, and checks each project before opening it. Closing a project or
   quitting leaves runs going; a closed project's runs notify by themselves.
 
+- **Maestro Desktop installers from every release.** The release tag that
+  publishes the npm packages also builds Maestro Desktop for macOS (Apple
+  silicon and Intel), Windows and Linux, at the same version, into a draft
+  GitHub release. Signing, notarization and self-update switch on as their
+  accounts and keys are added; until then the installers are unsigned and for
+  testing. A build with updates installs one only when you choose to restart
+  into it, from Settings.
+
 - **What maestro gives Maestro Desktop.** `ui --handshake-fd <n>` hands the page's URL
   and both tokens to the process that started `ui`, as one JSON line, and prints the URL
   without its token; `n` may be 1 when stdout is a pipe. `ui --notify off` turns off
