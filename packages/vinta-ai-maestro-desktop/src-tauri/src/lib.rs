@@ -1,0 +1,589 @@
+//! Maestro Desktop's shell (desktop plan, phase 3a).
+//!
+//! The Rust side is deliberately thin: it supervises one `vinta-ai-maestro ui`
+//! per open project, keeps the project list, reads each project's attention
+//! stream, and owns the tray and the notifications. Everything a person does
+//! inside a project happens in the page that project's `ui` serves, opened in a
+//! window of its own.
+//!
+//! **Where the tokens are.** A `ui`'s operator token and attention token live in
+//! this process's memory only. The operator token reaches the project's window
+//! through an initialization script that runs only on that `ui`'s origin; the
+//! app's own window never sees either. Project windows are granted no IPC.
+
+mod attention;
+mod env;
+mod notifier_record;
+mod registry;
+mod runtime;
+mod supervisor;
+
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+
+use registry::{NotificationDetail, Registry};
+use supervisor::{Handshake, RunningUi, StartError};
+
+const TITLE: &str = "Vinta AI Maestro";
+const TRAY_ID: &str = "main";
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectState {
+    Closed,
+    Starting,
+    Ready,
+    Failed,
+    ServedElsewhere,
+}
+
+struct UiHandle {
+    child: std::process::Child,
+    handshake: Handshake,
+    stop: Arc<AtomicBool>,
+    stderr: Arc<Mutex<std::collections::VecDeque<String>>>,
+}
+
+struct Live {
+    state: ProjectState,
+    message: Option<String>,
+    ui: Option<UiHandle>,
+    items: Vec<attention::Item>,
+}
+
+impl Default for Live {
+    fn default() -> Live {
+        Live { state: ProjectState::Closed, message: None, ui: None, items: Vec::new() }
+    }
+}
+
+pub struct Shared {
+    registry: Mutex<Registry>,
+    env: Mutex<Option<env::ResolvedEnv>>,
+    live: Mutex<HashMap<String, Live>>,
+    resource_dir: Option<PathBuf>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------
+// What the app's window reads
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectView {
+    id: String,
+    name: String,
+    path: String,
+    last_opened: Option<u64>,
+    state: ProjectState,
+    message: Option<String>,
+    /// The maestro version its `ui` reported.
+    version: Option<String>,
+    waiting: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectWaiting {
+    project_id: String,
+    project_name: String,
+    items: Vec<attention::Item>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvInfo {
+    source: String,
+    error: Option<String>,
+    tools: Vec<env::Tool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    version: &'static str,
+    /// Null while the login shell is still being read.
+    env: Option<EnvInfo>,
+    runtime: Option<&'static str>,
+    runtime_error: Option<String>,
+    notification_detail: NotificationDetail,
+}
+
+fn views(shared: &Shared) -> Vec<ProjectView> {
+    let registry = lock(&shared.registry);
+    let live = lock(&shared.live);
+    registry
+        .projects()
+        .iter()
+        .map(|project| {
+            let state = live.get(&project.id);
+            ProjectView {
+                id: project.id.clone(),
+                name: project.name.clone(),
+                path: project.path.clone(),
+                last_opened: project.last_opened,
+                state: state.map_or(ProjectState::Closed, |live| live.state),
+                message: state.and_then(|live| live.message.clone()),
+                version: state.and_then(|live| live.ui.as_ref().map(|ui| ui.handshake.version.clone())),
+                waiting: state.map_or(0, |live| live.items.len()),
+            }
+        })
+        .collect()
+}
+
+fn changed(app: &AppHandle) {
+    let _ = app.emit("projects-changed", ());
+}
+
+// ---------------------------------------------------------------------------
+// Commands (the app's own window only; see capabilities/default.json)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn app_info(state: tauri::State<'_, Arc<Shared>>) -> AppInfo {
+    let env = lock(&state.env).clone();
+    let runtime = env.as_ref().map(|env| runtime::locate(state.resource_dir.as_deref(), env));
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        env: env.as_ref().map(|env| EnvInfo { source: env.source.clone(), error: env.error.clone(), tools: env.tools() }),
+        runtime: runtime.as_ref().and_then(|found| found.as_ref().ok().map(|runtime| runtime.source)),
+        runtime_error: runtime.and_then(|found| found.err()),
+        notification_detail: lock(&state.registry).notification_detail(),
+    }
+}
+
+#[tauri::command]
+fn list_projects(state: tauri::State<'_, Arc<Shared>>) -> Vec<ProjectView> {
+    views(&state)
+}
+
+#[tauri::command]
+fn add_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, path: String) -> Result<String, String> {
+    let entry = lock(&state.registry).add(Path::new(&path))?;
+    changed(&app);
+    Ok(entry.id)
+}
+
+#[tauri::command]
+fn remove_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    close(&app, &state, &id);
+    lock(&state.registry).remove(&id)?;
+    lock(&state.live).remove(&id);
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn open_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    let path = lock(&state.registry).get(&id).map(|project| PathBuf::from(&project.path)).ok_or("no such project")?;
+    {
+        let mut live = lock(&state.live);
+        let entry = live.entry(id.clone()).or_default();
+        if matches!(entry.state, ProjectState::Starting | ProjectState::Ready) {
+            drop(live);
+            return show(&app, &state, &id, None);
+        }
+        entry.state = ProjectState::Starting;
+        entry.message = None;
+    }
+    changed(&app);
+    let shared = Arc::clone(&state);
+    std::thread::spawn(move || start(app, shared, id, path));
+    Ok(())
+}
+
+#[tauri::command]
+fn close_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    close(&app, &state, &id);
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn show_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String, route: Option<String>) -> Result<(), String> {
+    show(&app, &state, &id, route)
+}
+
+#[tauri::command]
+fn waiting(state: tauri::State<'_, Arc<Shared>>) -> Vec<ProjectWaiting> {
+    let registry = lock(&state.registry);
+    let live = lock(&state.live);
+    registry
+        .projects()
+        .iter()
+        .filter_map(|project| {
+            let items = live.get(&project.id).map(|live| live.items.clone()).unwrap_or_default();
+            (!items.is_empty()).then(|| ProjectWaiting { project_id: project.id.clone(), project_name: project.name.clone(), items })
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn set_notification_detail(state: tauri::State<'_, Arc<Shared>>, detail: NotificationDetail) -> Result<(), String> {
+    lock(&state.registry).set_notification_detail(detail)
+}
+
+/// `doctor --project --json`, run with the bundled runtime in the project's folder. Reads, never writes.
+#[tauri::command]
+async fn check_project(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
+    let shared = Arc::clone(app.state::<Arc<Shared>>().inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = lock(&shared.registry).get(&id).map(|project| PathBuf::from(&project.path)).ok_or("no such project")?;
+        let env = wait_for_env(&shared)?;
+        let runtime = runtime::locate(shared.resource_dir.as_deref(), &env)?;
+        let output = std::process::Command::new(&runtime.node)
+            .args(&runtime.node_args)
+            .arg(&runtime.cli)
+            .args(["doctor", "--project", "--json", "--repo"])
+            .arg(&path)
+            .current_dir(&path)
+            .env_clear()
+            .envs(&env.vars)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|error| format!("could not run maestro: {error}"))?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let line = text.lines().rev().find(|line| line.starts_with('{')).ok_or("maestro printed no report")?;
+        serde_json::from_str(line).map_err(|_| "maestro's report did not parse".to_string())
+    })
+    .await
+    .map_err(|_| "the check did not finish".to_string())?
+}
+
+// ---------------------------------------------------------------------------
+// Supervision
+// ---------------------------------------------------------------------------
+
+fn wait_for_env(shared: &Shared) -> Result<env::ResolvedEnv, String> {
+    for _ in 0..300 {
+        if let Some(env) = lock(&shared.env).clone() {
+            return Ok(env);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Err("the login shell's environment is not ready".into())
+}
+
+fn start(app: AppHandle, shared: Arc<Shared>, id: String, path: PathBuf) {
+    let outcome = wait_for_env(&shared).and_then(|env| {
+        let runtime = runtime::locate(shared.resource_dir.as_deref(), &env)?;
+        supervisor::start(&runtime, &env, &path).map_err(|error| match error {
+            StartError::ServedElsewhere(message) => format!("served-elsewhere:{message}"),
+            StartError::Failed(message) => message,
+        })
+    });
+    match outcome {
+        Ok(RunningUi { child, handshake, stderr }) => {
+            let stop = Arc::new(AtomicBool::new(false));
+            let url = handshake.url.clone();
+            let attention_token = handshake.attention_token.clone();
+            {
+                let mut live = lock(&shared.live);
+                let entry = live.entry(id.clone()).or_default();
+                entry.state = ProjectState::Ready;
+                entry.message = None;
+                entry.items.clear();
+                entry.ui = Some(UiHandle { child, handshake, stop: Arc::clone(&stop), stderr });
+            }
+            let _ = lock(&shared.registry).touch(&id, now_ms());
+            write_notifier_record(&shared);
+            if let Some(token) = attention_token {
+                let (app, shared, id) = (app.clone(), Arc::clone(&shared), id.clone());
+                std::thread::spawn(move || watch_attention(app, shared, id, url, token, stop));
+            }
+            changed(&app);
+            let _ = show(&app, &shared, &id, None);
+        }
+        Err(message) => {
+            let mut live = lock(&shared.live);
+            let entry = live.entry(id).or_default();
+            if let Some(holder) = message.strip_prefix("served-elsewhere:") {
+                entry.state = ProjectState::ServedElsewhere;
+                entry.message = Some(holder.to_string());
+            } else {
+                entry.state = ProjectState::Failed;
+                entry.message = Some(message);
+            }
+            drop(live);
+            changed(&app);
+        }
+    }
+}
+
+fn close(app: &AppHandle, shared: &Shared, id: &str) {
+    let handle = {
+        let mut live = lock(&shared.live);
+        live.get_mut(id).and_then(|entry| {
+            entry.state = ProjectState::Closed;
+            entry.message = None;
+            entry.items.clear();
+            entry.ui.take()
+        })
+    };
+    if let Some(window) = app.get_webview_window(&window_label(id)) {
+        let _ = window.close();
+    }
+    write_notifier_record(shared);
+    update_tray(app, shared);
+    if let Some(mut handle) = handle {
+        handle.stop.store(true, Ordering::Relaxed);
+        std::thread::spawn(move || supervisor::stop(&mut handle.child));
+    }
+}
+
+/// Notices a `ui` that stopped by itself, and says so.
+fn watch_children(app: AppHandle, shared: Arc<Shared>) {
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let mut stopped = false;
+        {
+            let mut live = lock(&shared.live);
+            for entry in live.values_mut() {
+                let exited = entry.ui.as_mut().is_some_and(|ui| matches!(ui.child.try_wait(), Ok(Some(_))));
+                if exited {
+                    if let Some(ui) = entry.ui.take() {
+                        ui.stop.store(true, Ordering::Relaxed);
+                        let tail = supervisor::recent(&ui.stderr);
+                        entry.message = Some(if tail.is_empty() { "maestro stopped".into() } else { tail });
+                    }
+                    entry.state = ProjectState::Failed;
+                    entry.items.clear();
+                    stopped = true;
+                }
+            }
+        }
+        if stopped {
+            write_notifier_record(&shared);
+            update_tray(&app, &shared);
+            changed(&app);
+        }
+    }
+}
+
+fn write_notifier_record(shared: &Shared) {
+    let registry = lock(&shared.registry);
+    let live = lock(&shared.live);
+    let open: Vec<String> = registry
+        .projects()
+        .iter()
+        .filter(|project| live.get(&project.id).is_some_and(|entry| entry.ui.is_some()))
+        .map(|project| project.path.clone())
+        .collect();
+    notifier_record::write(&open);
+}
+
+// ---------------------------------------------------------------------------
+// Attention: home list, tray count, notifications
+// ---------------------------------------------------------------------------
+
+fn watch_attention(app: AppHandle, shared: Arc<Shared>, id: String, url: String, token: String, stop: Arc<AtomicBool>) {
+    attention::follow(&url, &token, &stop, |event, data| {
+        let announce = {
+            let mut live = lock(&shared.live);
+            let Some(entry) = live.get_mut(&id) else { return };
+            if entry.ui.as_ref().is_none_or(|ui| !Arc::ptr_eq(&ui.stop, &stop)) {
+                return;
+            }
+            match attention::apply(&mut entry.items, event, data) {
+                attention::Applied::Opened(items) => Some((items, entry.items.len())),
+                _ => None,
+            }
+        };
+        if let Some((items, open)) = announce {
+            let name = lock(&shared.registry).get(&id).map(|project| project.name.clone()).unwrap_or_default();
+            let minimal = lock(&shared.registry).notification_detail() == NotificationDetail::Minimal;
+            for item in items {
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title(TITLE)
+                    .body(attention::notification_body(&name, &item, minimal, open))
+                    .show();
+            }
+        }
+        update_tray(&app, &shared);
+        let _ = app.emit("attention-changed", ());
+    });
+}
+
+fn update_tray(app: &AppHandle, shared: &Shared) {
+    let count: usize = lock(&shared.live).values().map(|entry| entry.items.len()).sum();
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let tooltip = if count == 0 { format!("{TITLE}: nothing waiting") } else { format!("{TITLE}: {count} waiting on you") };
+        let _ = tray.set_tooltip(Some(tooltip));
+        #[cfg(target_os = "macos")]
+        let _ = tray.set_title(if count == 0 { None } else { Some(count.to_string()) });
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Project windows
+// ---------------------------------------------------------------------------
+
+fn window_label(id: &str) -> String {
+    format!("project-{id}")
+}
+
+fn show(app: &AppHandle, shared: &Shared, id: &str, route: Option<String>) -> Result<(), String> {
+    let route = route.filter(|route| attention::safe_route(route));
+    let label = window_label(id);
+    if let Some(window) = app.get_webview_window(&label) {
+        if let Some(route) = &route {
+            let js = format!("window.location.hash = {};", serde_json::to_string(route).map_err(|e| e.to_string())?);
+            let _ = window.eval(&js);
+        }
+        let _ = window.unminimize();
+        return window.set_focus().map_err(|error| error.to_string());
+    }
+
+    let (url, token, name) = {
+        let live = lock(&shared.live);
+        let ui = live.get(id).and_then(|entry| entry.ui.as_ref()).ok_or("the project is not open")?;
+        let name = lock(&shared.registry).get(id).map(|project| project.name.clone()).unwrap_or_default();
+        (ui.handshake.url.clone(), ui.handshake.token.clone(), name)
+    };
+    let origin = Url::parse(&url).map_err(|_| "maestro reported an unreadable address")?;
+    let expected = origin.origin().ascii_serialization();
+    let target = origin
+        .join(&format!("/{}", route.as_deref().unwrap_or("#/")))
+        .map_err(|_| "unreadable route")?;
+
+    // Defines the token for the `ui`'s own origin and nothing else: a page this
+    // window is somehow navigated to never sees it.
+    let script = format!(
+        "(function () {{ if (window.location.origin !== {origin}) return; \
+         Object.defineProperty(window, '__VINTA_AI_MAESTRO__', {{ value: Object.freeze({{ token: {token} }}), \
+         configurable: false, writable: false }}); }})();",
+        origin = serde_json::to_string(&expected).map_err(|e| e.to_string())?,
+        token = serde_json::to_string(&token).map_err(|e| e.to_string())?,
+    );
+    let opener = app.clone();
+    WebviewWindowBuilder::new(app, &label, WebviewUrl::External(target))
+        .title(format!("{name} — {TITLE}"))
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(760.0, 480.0)
+        .initialization_script(&script)
+        .on_navigation(move |url| {
+            if url.origin().ascii_serialization() == expected || url.scheme() == "about" {
+                return true;
+            }
+            // A link out of the page opens in the person's browser, never in a window holding the token.
+            if matches!(url.scheme(), "http" | "https") {
+                let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            }
+            false
+        })
+        .build()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let shared = Arc::new(Shared {
+                registry: Mutex::new(Registry::load(data.join("projects.json"))),
+                env: Mutex::new(None),
+                live: Mutex::new(HashMap::new()),
+                resource_dir: app.path().resource_dir().ok(),
+            });
+            app.manage(Arc::clone(&shared));
+
+            // The login shell is read once, off the main thread: a slow rc file must not freeze the window.
+            {
+                let (shared, handle) = (Arc::clone(&shared), app.handle().clone());
+                std::thread::spawn(move || {
+                    *lock(&shared.env) = Some(env::resolve());
+                    changed(&handle);
+                });
+            }
+            {
+                let (shared, handle) = (Arc::clone(&shared), app.handle().clone());
+                std::thread::spawn(move || watch_children(handle, shared));
+            }
+
+            let open = MenuItem::with_id(app, "open", "Open Maestro", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Maestro", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let mut tray = TrayIconBuilder::with_id(TRAY_ID).menu(&menu).tooltip(format!("{TITLE}: nothing waiting"));
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.on_menu_event(|app, event| match event.id.as_ref() {
+                "open" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+                "quit" => app.exit(0),
+                _ => {}
+            })
+            .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the app's window keeps it in the tray: runs and notifications go on.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            list_projects,
+            add_project,
+            remove_project,
+            open_project,
+            close_project,
+            show_project,
+            waiting,
+            set_notification_detail,
+            check_project,
+        ])
+        .build(tauri::generate_context!())
+        .expect("Maestro Desktop could not start");
+
+    app.run(|app, event| {
+        // Quitting closes the `ui` children, never the runs: those are detached jobs.
+        if let RunEvent::Exit = event {
+            if let Some(shared) = app.try_state::<Arc<Shared>>() {
+                let handles: Vec<UiHandle> = lock(&shared.live).values_mut().filter_map(|entry| entry.ui.take()).collect();
+                for mut handle in handles {
+                    handle.stop.store(true, Ordering::Relaxed);
+                    supervisor::stop(&mut handle.child);
+                }
+            }
+            notifier_record::remove();
+        }
+    });
+}

@@ -1,0 +1,16 @@
+{
+  "$comment": "The app's window: bundler-resolved DOM code, like vinta-ai-maestro's ui/tsconfig.json. The Rust side is in src-tauri/ and has its own checks.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"],
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "noEmit": true
+  },
+  "include": ["src", "tests", "vite.config.ts", "scripts"]
+}
