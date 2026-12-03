@@ -118,7 +118,10 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
                  For Maestro Desktop. Instead of printing the URL with its
                  token, write one JSON line to file descriptor n — the URL, the
                  operator token and the read-only attention token — and close
-                 it. Nothing secret is printed.
+                 it. Nothing secret is printed. n is 3 or more, or 1 when
+                 stdout is a pipe (Windows and WSL, where no other descriptor
+                 reaches the parent); the line is then the only one on
+                 stdout that is JSON.
   --on-failure   What a failed phase does. "retry" is the default: it tries the
                  phase again, cold, and then parks it on a question — retry,
                  retry with another member of the crew, or stop. The failures
@@ -284,7 +287,8 @@ export function handshakeOf(daemon: Daemon): UiHandshake {
 export function writeHandshake(fd: number, handshake: UiHandshake): boolean {
   try {
     writeSync(fd, `${JSON.stringify(handshake)}\n`)
-    closeSync(fd)
+    // Stdout stays open: the rest of what `ui` prints follows the line.
+    if (fd >= 3) closeSync(fd)
     return true
   } catch {
     return false
@@ -357,6 +361,8 @@ export interface ServeDeps {
   readonly installedVersion?: () => string | null
   /** How often `/api/attention` re-reads the journal. Tests shorten it. */
   readonly attentionPollMs?: number
+  /** Whether stdout is a terminal, which `--handshake-fd 1` refuses. Tests set it. */
+  readonly stdoutIsTty?: boolean
   /** Stands in for writing the `--handshake-fd` line, so a test can read it. */
   readonly handshake?: (fd: number, handshake: UiHandshake) => boolean
   /** Where authoring sessions' attention goes. Defaults to the OS channel; `null` announces nothing. */
@@ -427,9 +433,15 @@ export async function serveCommand(
     return USAGE
   }
   const handshakeFd = parsed.values['handshake-fd'] === undefined ? null : Number(parsed.values['handshake-fd'])
-  // 0–2 are this process's own stdio; the token must never land on one of them.
-  if (handshakeFd !== null && (!Number.isInteger(handshakeFd) || handshakeFd < 3)) {
-    io.err('vinta-ai-maestro: --handshake-fd must be an integer of 3 or more')
+  // A descriptor of its own (3 and up) is the norm. Stdout (1) is allowed only
+  // when it is a pipe: on Windows, and through `wsl.exe`, no other descriptor
+  // reaches the parent. A terminal is never handed the token.
+  const stdoutIsTty = deps.stdoutIsTty ?? process.stdout.isTTY === true
+  if (
+    handshakeFd !== null &&
+    (!Number.isInteger(handshakeFd) || (handshakeFd < 3 && !(handshakeFd === 1 && !stdoutIsTty)))
+  ) {
+    io.err('vinta-ai-maestro: --handshake-fd must be 3 or more, or 1 when stdout is a pipe')
     return USAGE
   }
 
@@ -576,6 +588,7 @@ export async function serveCommand(
   if (handshakeFd === null) {
     announce(daemon, io, deps.fragment)
   } else {
+    // On stdout the handshake is a line of its own, the only one starting `{"v":`.
     const sent = (deps.handshake ?? writeHandshake)(handshakeFd, handshakeOf(daemon))
     if (!sent) log.error('serve.handshake_failed', { fd: handshakeFd })
     io.out(`vinta-ai-maestro: daemon listening on ${daemon.url} (handed to the parent process)`)

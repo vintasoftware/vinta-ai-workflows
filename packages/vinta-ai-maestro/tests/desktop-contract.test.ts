@@ -67,10 +67,27 @@ describe('ui --handshake-fd', () => {
     expect(printed).toContain(handshake.url)
   })
 
-  it('refuses a descriptor that is one of its own stdio', async () => {
+  it('refuses stderr, and stdout when it is a terminal', async () => {
     const rec = recorder()
-    expect(await serveCommand(['--repo', temp(), '--handshake-fd', '1'], rec.io, { wait: async () => {} })).toBe(2)
+    expect(await serveCommand(['--repo', temp(), '--handshake-fd', '2'], rec.io, { wait: async () => {}, stdoutIsTty: false })).toBe(2)
+    expect(await serveCommand(['--repo', temp(), '--handshake-fd', '1'], rec.io, { wait: async () => {}, stdoutIsTty: true })).toBe(2)
     expect(rec.err.join('\n')).toContain('--handshake-fd')
+  })
+
+  it('takes stdout when it is a pipe, which is how Windows and WSL reach the app', async () => {
+    const handed: number[] = []
+    const rec = recorder()
+    const code = await serveCommand(['--repo', temp(), '--port', '0', '--handshake-fd', '1'], rec.io, {
+      wait: async () => {},
+      notifier: null,
+      stdoutIsTty: false,
+      handshake: (fd) => {
+        handed.push(fd)
+        return true
+      },
+    })
+    expect(code).toBe(0)
+    expect(handed).toEqual([1])
   })
 
   it('refuses a --notify it does not know', async () => {
