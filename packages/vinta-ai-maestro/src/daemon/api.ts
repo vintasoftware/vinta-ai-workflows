@@ -134,6 +134,8 @@ import { registerPlanRoutes } from './plans.ts'
 import type { AuthoringHost } from '../authoring/host.ts'
 import { prototypeCors, prototypeTokenMayReach, registerAuthoringRoutes } from './authoring.ts'
 import { registerSettingsRoutes } from './settings.ts'
+import { attentionTokenMayReach, registerAttentionRoutes } from './attention.ts'
+import type { AttentionFeed } from '../attention/feed.ts'
 import { createWorkflowStore, isWorkflowId, plansDirFor } from './workflows.ts'
 
 /**
@@ -339,6 +341,17 @@ export interface ApiOptions {
    * passes none, and the routes are then absent.
    */
   readonly authoring?: AuthoringHost
+  /**
+   * §9.1's attention projection over the whole project, for `ui`. Absent on a
+   * run's own job, and `GET /api/attention` is then not a route.
+   */
+  readonly attention?: AttentionFeed
+  /**
+   * The read-only attention token. It reaches `GET /api/attention` and its
+   * stream and is answered `403 attention_forbidden` everywhere else. For a
+   * reader that should know something is waiting and nothing more.
+   */
+  readonly attentionToken?: string
 }
 
 export function createApi(options: ApiOptions): Hono {
@@ -469,6 +482,8 @@ export function createApi(options: ApiOptions): Hono {
       actors.set(c.req.raw, 'coordinator')
     } else if (options.agentToken !== undefined && tokenMatches(options.agentToken, presented)) {
       if (!agentMayReach(c.req.method, c.req.path)) return fail(c, 403, 'agent_forbidden')
+    } else if (options.attentionToken !== undefined && tokenMatches(options.attentionToken, presented)) {
+      if (!attentionTokenMayReach(c.req.method, c.req.path)) return fail(c, 403, 'attention_forbidden')
     } else if (!tokenMatches(options.token, presented)) {
       // §22.4: a prototype server's token reaches its own session's tab routes and nothing else.
       const session = options.authoring?.prototypeTokenSession(presented) ?? null
@@ -2069,6 +2084,7 @@ export function createApi(options: ApiOptions): Hono {
 
   // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
   registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })
+  if (options.attention !== undefined) registerAttentionRoutes(app, options.attention)
 
   // §21: hosted create-spec and plan-feature sessions, the operator's alone.
   if (options.authoring !== undefined) {

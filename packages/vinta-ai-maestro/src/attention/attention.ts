@@ -168,6 +168,7 @@ interface OpenQuestion {
  */
 export class RunAttention {
   readonly #options: RunAttentionOptions
+  #coordinator: boolean
   readonly #questions = new Map<string, OpenQuestion>()
   readonly #items = new Map<string, AttentionItem>()
   /** The key of the capacity item while any node is waiting on capacity. */
@@ -176,6 +177,7 @@ export class RunAttention {
 
   constructor(options: RunAttentionOptions) {
     this.#options = options
+    this.#coordinator = options.coordinator
   }
 
   /** Folds one event. Returns the items it released to a person. */
@@ -193,7 +195,7 @@ export class RunAttention {
           effectId: payload['effect_id'],
           kind,
           since: event.ts,
-          released: kind !== 'agent' || !this.#options.coordinator,
+          released: kind !== 'agent' || !this.#coordinator,
         }
         this.#questions.set(questionKey(event.runId, nodeId, question.effectId), question)
         if (question.released) released.push(this.#releaseQuestion(question))
@@ -311,6 +313,17 @@ export class RunAttention {
 
   /** The coordinator is gone: every question it was holding is a person's. */
   coordinatorDown(): AttentionItem[] {
+    return this.setCoordinator(false)
+  }
+
+  /**
+   * Whether the run has a coordinator from now on. A reader outside the run's
+   * job (`ui`'s feed) learns it from the job record and it changes: the job
+   * dies, or a resume brings one back. Going away releases what it held.
+   */
+  setCoordinator(present: boolean): AttentionItem[] {
+    this.#coordinator = present
+    if (present) return []
     const released: AttentionItem[] = []
     for (const question of this.#questions.values()) {
       if (!question.released) released.push(this.#releaseQuestion(question))

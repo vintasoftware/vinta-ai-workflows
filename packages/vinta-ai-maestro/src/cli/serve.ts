@@ -60,6 +60,7 @@ import { reportLogFailures, toLogSetup, type LogValues } from './logging.ts'
 import { claimUi, removeUiRecord, uiRecordPath, type UiRecord } from './ui-record.ts'
 import { portInUse, uiPortCandidates, UI_PORT_ENV } from './ui-port.ts'
 import { createOsAttentionSink } from '../attention/sink.ts'
+import { AttentionFeed } from '../attention/feed.ts'
 import type { Notifier } from '../executor/notify.ts'
 import { installedVersion, RUNNING_VERSION } from '../version.ts'
 import { ClaudeCodeAdapter } from '../harness/claude-code.ts'
@@ -302,6 +303,8 @@ export interface ServeDeps {
   readonly versionCheckMs?: number
   /** Stands in for `installedVersion`, so a test can upgrade the package. */
   readonly installedVersion?: () => string | null
+  /** How often `/api/attention` re-reads the journal. Tests shorten it. */
+  readonly attentionPollMs?: number
   /** Where authoring sessions' attention goes. Defaults to the OS channel; `null` announces nothing. */
   readonly notifier?: Notifier | null
 }
@@ -323,6 +326,8 @@ export function alreadyServedMessage(repoPath: string, holder: UiRecord): string
 
 /** How often a `ui` checks whether the package under it was replaced. */
 const VERSION_CHECK_MS = 60_000
+/** How often `ui` re-reads the journal for `/api/attention` (§9.1). */
+const ATTENTION_POLL_MS = 1_000
 
 export async function serveCommand(
   argv: readonly string[],
@@ -406,6 +411,18 @@ export async function serveCommand(
       : { attention: createOsAttentionSink({ ...(deps.notifier === undefined ? {} : { notifier: deps.notifier }), logger: log }) }),
   })
   authoring.recover()
+  // §9.1: what is waiting on a person across every run and session, for
+  // `/api/attention`. A run's coordinator is whatever its live job says; a run
+  // with no job has none, so the questions it held are a person's.
+  const attention = new AttentionFeed({
+    journal,
+    coordinatorOf: (runId) => {
+      const job = liveJob(bind.repoPath, runId)
+      return job !== null && job.coordinator !== false
+    },
+    authoring: () => authoring.list(),
+  })
+  attention.start(deps.attentionPollMs ?? ATTENTION_POLL_MS)
   // §10: the same project comes back on the same origin, so a browser's
   // permission, inbox and installed app survive a restart (`ui-port.ts`).
   const ports = bind.port === undefined ? uiPortCandidates(bind.repoPath) : [bind.port]
@@ -422,6 +439,7 @@ export async function serveCommand(
         warn: (message) => io.err(message),
         monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
         authoring,
+        attention,
         // A live run's traffic goes to its job. Read per request, so a run
         // started — or ended — after this process came up is routed correctly
         // without anyone telling it.
@@ -449,6 +467,7 @@ export async function serveCommand(
     }
   }
   if (daemon === null) {
+    attention.stop()
     reportLogFailures(logging.sink, io)
     journal.close()
     removeUiRecord(bind.repoPath, process.pid)
@@ -462,6 +481,7 @@ export async function serveCommand(
   redactValue(daemon.token)
   redactValue(daemon.coordinatorToken)
   redactValue(daemon.agentToken)
+  if (daemon.attentionToken !== null) redactValue(daemon.attentionToken)
   authoring.setDaemonUrl(daemon.url)
 
   daemon.acceptRuns(
@@ -510,6 +530,7 @@ export async function serveCommand(
     clearInterval(versionCheck)
     removeUiRecord(bind.repoPath, process.pid)
     uninstallCrashHandlers()
+    attention.stop()
     await authoring.shutdown()
     await daemon.close()
     log.info('serve.stopped')

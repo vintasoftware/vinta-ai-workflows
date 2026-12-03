@@ -535,6 +535,7 @@ async function hostRun(request: RunRequest & { readonly runId: string | undefine
       token: daemon.token,
       state,
       startedAt,
+      coordinator: policy.intervene,
     })
   // Before the pool, which takes real time: `status` can already say the run
   // is starting, and `stop` can already find it.
