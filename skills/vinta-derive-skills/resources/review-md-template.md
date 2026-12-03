@@ -17,15 +17,17 @@ A change that a person or a client reaches must have a test that enters through 
 
 Examples of a test that does count:
 
-- a request through React Router's or Remix's request handler, or against the built server;
+- a request through React Router's or Remix's request handler built from the app's server build, or against the built server;
 - Django's or Flask's test client;
 - a Rails request spec;
 - Phoenix's `ConnTest`;
 - `supertest` against an Express or Nest app;
 - the CLI's `main` run with real arguments.
 
+The request goes through the route tree the server runs, every route in it included. A route table the test assembles by hand does not count: it tends to leave out routes the framework adds on its own, such as React Router's root route, and those decide which action a request lands on.
+
 The test covers every state in which a different route answers. The empty or first-run screen often renders the same control from another route than the populated screen does, so it needs its own test.
 
-Why: wiring bugs live in the routing layer. Examples are a form that posts to a route with no action, an index route reached without its marker, a method the route does not accept, or middleware that turns the request away. A test that calls the helper directly passes straight by all of them. Unit tests of the helpers are welcome too; they just are not this test.
+Why: wiring bugs live in the routing layer. Examples are a form that posts to a route with no action (a form in a pathless layout lands on the nearest route with a path, not on the layout), an index route reached without its marker, a method the route does not accept, or middleware that turns the request away. A test that calls the helper directly passes straight by all of them. Unit tests of the helpers are welcome too; they just are not this test.
 
 When the change has no such test, raise a finding. Name the entry point, the state and the test to add.

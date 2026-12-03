@@ -165,3 +165,45 @@ test('check reports dead links, wrong names and a missing unit member', () => {
     rmSync(p.dir, { recursive: true, force: true });
   }
 });
+
+test('--pr-creation branches-only drops the review-canvas paragraph; agents-create keeps it', () => {
+  const p = project('stacked-branches');
+  try {
+    const args = ['render', '--commit-strategy', 'stacked-branches', '--values', p.values, '--out', p.out];
+    assert.equal(run(...args, '--pr-creation', 'agents-create').code, 0);
+    assert.match(read(p.out, 'integrate-phase'), /pr-review-canvas = enabled/);
+    const r = run(...args, '--pr-creation', 'branches-only', '--overwrite');
+    assert.equal(r.code, 0, r.err);
+    const integrate = read(p.out, 'integrate-phase');
+    assert.doesNotMatch(integrate, /pr-review-canvas/);
+    assert.match(integrate, /When policy = "branches only": \*\*don't run the script\.\*\* File stays `status: pending`\.\n\n\S/);
+    assert.equal(run(...args, '--pr-creation', 'sometimes', '--overwrite').code, 2);
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test('check --fix-links rewrites links to skills the project does not ship', () => {
+  const p = project('stacked-branches');
+  try {
+    assert.equal(run('render', '--commit-strategy', 'stacked-branches', '--values', p.values, '--out', p.out).code, 0);
+    for (const skill of ['create-spec', 'plan-feature', 'deslop-comments', 'open-pr-from-context', 'thermo-nuclear-review-loop']) {
+      mkdirSync(join(p.out, skill), { recursive: true });
+      writeFileSync(join(p.out, skill, 'SKILL.md'), `---\nname: ${skill}\ndescription: d\n---\n`);
+    }
+    // Links into the project around the skills (AGENTS.md, the plan dir) stay dead in this scratch dir.
+    const r = run('check', '--out', p.out, '--fix-links');
+    assert.match(r.out, /implement-plan\/SKILL\.md: rewrote \d+ link\(s\)/);
+    assert.doesNotMatch(r.out, /SKILL\.md:\d+ \.\.\/(prepare-worktree|systematic-debugging|pr-review-canvas)\//);
+    const plan = read(p.out, 'implement-plan');
+    assert.doesNotMatch(plan, /\.\.\/(prepare-worktree|systematic-debugging)\//);
+    assert.match(plan, /`prepare-worktree`/);
+    assert.match(plan, /prepare-worktree's \*\*Write the summary file\*\*/);
+    assert.match(plan, /\[plan-feature\]\(\.\.\/plan-feature\/SKILL\.md\)/);
+    // An integration skill's link stays: its runtime gate decides, and its own CLI installs it.
+    assert.match(read(p.out, 'integrate-phase'), /\[pr-review-canvas\]\(\.\.\/pr-review-canvas\/SKILL\.md\)/);
+    assert.doesNotMatch(run('check', '--out', p.out, '--fix-links').out, /rewrote/);
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});

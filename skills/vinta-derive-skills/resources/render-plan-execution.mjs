@@ -8,10 +8,12 @@
 // substitution, the no-linter rewrites, and the checks that nothing is left over.
 //
 //   list   --commit-strategy <s>                         placeholders the values file must set
-//   render --commit-strategy <s> --values <f> --out <d>  [--dry-run] [--overwrite]
-//   check  --out <d>                                     leftovers, names, unit, links
+//   render --commit-strategy <s> --values <f> --out <d>  [--pr-creation <p>] [--dry-run] [--overwrite]
+//   check  --out <d>                                     [--fix-links] leftovers, names, unit, links
 //
 // <s> is policies.commit_strategy: stacked-branches | modular-commits | ask.
+// <p> is policies.pr_creation: agents-create | branches-only. Under branches-only no agent runs
+// open-pr.sh, so the review-canvas paragraph that follows it is dropped.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -34,6 +36,12 @@ const VARIANT_KEYS = [
   'PRS_CONTEXT_FILE_PATH',
   'INTEGRATE_PHASE_NAME',
 ];
+const PR_CREATION = ['agents-create', 'branches-only'];
+// Skills an integration's own CLI installs (vinta-install-ai-tools-setup step 7b). Their links sit
+// behind a runtime `integrations.*` gate, so they stay even before the tool is installed.
+const INTEGRATION_SKILLS = ['pr-review-canvas', 'build-prototype', 'build-guided-tour'];
+const CANVAS_PARAGRAPH = /^\s*\{If integrations\.pr-review-canvas = enabled\b/;
+const SKILL_LINK = /\[([^\]]+)\]\(\.\.\/([a-z0-9-]+)\/SKILL\.md(?:#[^)\s]*)?\)/g;
 const PLACEHOLDER = /\{\{([A-Z0-9_]+)\}\}/g;
 const INCLUDE = /^<!-- include: partials\/([^#\s]+\.md)(?:#([A-Z0-9_]+))? -->$/;
 
@@ -184,12 +192,27 @@ function leftovers(text) {
   return problems;
 }
 
-function renderAll(strategy, values) {
+// Drops the review-canvas paragraph and the blank line after it.
+function dropCanvas(text) {
+  const lines = text.split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!CANVAS_PARAGRAPH.test(lines[i])) {
+      out.push(lines[i]);
+      continue;
+    }
+    if (lines[i + 1]?.trim() === '') i++;
+  }
+  return out.join('\n');
+}
+
+function renderAll(strategy, values, prCreation) {
   const outputs = [];
   const missing = new Map();
   for (const { skill, shell, auto, forced } of plan(strategy)) {
     const merged = { ...auto, ...values, ...forced };
-    const text = substitute(expandIncludes(readUnit(`shell/${shell}-template.md`)), merged);
+    let text = substitute(expandIncludes(readUnit(`shell/${shell}-template.md`)), merged);
+    if (prCreation === 'branches-only') text = dropCanvas(text);
     for (const m of text.matchAll(PLACEHOLDER)) {
       if (!missing.has(m[1])) missing.set(m[1], new Set());
       missing.get(m[1]).add(skill);
@@ -214,6 +237,10 @@ function frontmatterName(text) {
   return /^---\n[\s\S]*?^name:\s*(.+?)\s*$[\s\S]*?^---$/m.exec(text)?.[1];
 }
 
+function isIntegrationLink(target) {
+  return INTEGRATION_SKILLS.some((skill) => target === `../${skill}/SKILL.md`);
+}
+
 function deadLinks(file, text) {
   const dead = [];
   let fenced = false;
@@ -222,20 +249,46 @@ function deadLinks(file, text) {
     if (fenced) return;
     for (const m of line.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = m[1].split('#')[0];
-      if (!target || /^[a-z]+:/.test(target)) continue;
+      if (!target || /^[a-z]+:/.test(target) || isIntegrationLink(target)) continue;
       if (!existsSync(resolve(dirname(file), target))) dead.push(`${file}:${i + 1} ${m[1]}`);
     }
   });
   return dead;
 }
 
-function check(out) {
+// The documented rewrite (vinta-derive-skills, Verification item 9) of a link to a skill the
+// project doesn't ship: the skill's name in backticks, or a section's name in bold.
+function fixSkillLinks(out, text) {
+  let fenced = false;
+  let fixed = 0;
+  const lines = text.split('\n').map((line) => {
+    if (/^\s*```/.test(line)) fenced = !fenced;
+    if (fenced) return line;
+    return line.replace(SKILL_LINK, (whole, label, skill) => {
+      if (INTEGRATION_SKILLS.includes(skill) || existsSync(join(out, skill, 'SKILL.md'))) return whole;
+      fixed++;
+      const bare = label.replace(/`/g, '');
+      return bare === skill ? `\`${skill}\`` : `**${bare}**`;
+    });
+  });
+  return { text: lines.join('\n'), fixed };
+}
+
+function check(out, fixLinks) {
   const problems = [];
   if (!existsSync(out)) throw new UsageError(`${out} does not exist`);
   const skills = readdirSync(out).filter((d) => existsSync(join(out, d, 'SKILL.md')));
   for (const dir of skills) {
     const file = join(out, dir, 'SKILL.md');
-    const text = readFileSync(file, 'utf8');
+    let text = readFileSync(file, 'utf8');
+    if (fixLinks) {
+      const result = fixSkillLinks(out, text);
+      if (result.fixed) {
+        writeFileSync(file, result.text);
+        process.stdout.write(`${file}: rewrote ${result.fixed} link(s) to skills this project doesn't ship\n`);
+        text = result.text;
+      }
+    }
     const name = frontmatterName(text);
     if (name !== dir) problems.push(`${file}: frontmatter name is ${name ?? 'missing'}, expected ${dir}`);
     for (const p of leftovers(text)) problems.push(`${file}: ${p}`);
@@ -255,8 +308,8 @@ function parseArgs(argv) {
   const opts = { command };
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
-    if (arg === '--dry-run' || arg === '--overwrite') opts[arg.slice(2)] = true;
-    else if (['--commit-strategy', '--values', '--out'].includes(arg) && rest[i + 1] !== undefined) {
+    if (['--dry-run', '--overwrite', '--fix-links'].includes(arg)) opts[arg.slice(2)] = true;
+    else if (['--commit-strategy', '--values', '--out', '--pr-creation'].includes(arg) && rest[i + 1] !== undefined) {
       opts[arg.slice(2)] = rest[++i];
     } else throw new UsageError(`unknown argument ${arg}`);
   }
@@ -298,8 +351,12 @@ function main(argv) {
     for (const flag of ['commit-strategy', 'values', 'out']) {
       if (!opts[flag]) throw new UsageError(`render needs --${flag}`);
     }
+    const prCreation = opts['pr-creation'];
+    if (prCreation !== undefined && !PR_CREATION.includes(prCreation)) {
+      throw new UsageError(`unknown --pr-creation ${prCreation}; use ${PR_CREATION.join(' or ')}`);
+    }
     const values = readValues(opts.values);
-    const { outputs, missing } = renderAll(opts['commit-strategy'], values);
+    const { outputs, missing } = renderAll(opts['commit-strategy'], values, prCreation);
     const problems = [];
     for (const [name, skills] of missing) problems.push(`no value for {{${name}}} (${[...skills].join(', ')})`);
     if (values.LINT_CMD === null) {
@@ -342,7 +399,7 @@ function main(argv) {
 
   if (opts.command === 'check') {
     if (!opts.out) throw new UsageError('check needs --out');
-    const problems = check(opts.out);
+    const problems = check(opts.out, opts['fix-links']);
     for (const p of problems) say(p);
     return problems.length ? 1 : 0;
   }
