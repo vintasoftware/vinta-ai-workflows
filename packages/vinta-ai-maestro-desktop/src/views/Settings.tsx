@@ -1,10 +1,12 @@
 /** Settings: what notifications say, and the tools the login shell gave the app. */
 import { Check, Minus } from 'lucide-react'
+import { useState } from 'react'
+import { Button } from 'vinta-design-system/ui/button'
 import { Card } from 'vinta-design-system/ui/card'
 import { NativeSelect, NativeSelectOption } from 'vinta-design-system/ui/native-select'
 
 import { Page } from '../App.tsx'
-import type { AppInfo, NotificationDetail } from '../bridge.ts'
+import type { AppInfo, Bridge, NotificationDetail } from '../bridge.ts'
 
 const RUNTIME: Record<string, string> = {
   bundled: 'The Node and maestro inside this app',
@@ -12,7 +14,7 @@ const RUNTIME: Record<string, string> = {
   workspace: "This workspace's maestro source (development build)",
 }
 
-export function Settings({ info, onDetail }: { info: AppInfo; onDetail: (detail: NotificationDetail) => void }) {
+export function Settings({ info, bridge, onDetail }: { info: AppInfo; bridge: Bridge; onDetail: (detail: NotificationDetail) => void }) {
   return (
     <Page title="Settings">
       <section className="flex flex-col gap-2">
@@ -71,7 +73,61 @@ export function Settings({ info, onDetail }: { info: AppInfo; onDetail: (detail:
         </Card>
       </section>
 
+      <Updates info={info} bridge={bridge} />
+
       <p className="text-xs text-muted-foreground">Vinta AI Maestro {info.version}</p>
     </Page>
+  )
+}
+
+type UpdateState = { at: 'idle' } | { at: 'checking' } | { at: 'none' } | { at: 'ready'; version: string } | { at: 'installing' } | { at: 'failed'; message: string }
+
+function Updates({ info, bridge }: { info: AppInfo; bridge: Bridge }) {
+  const [state, setState] = useState<UpdateState>({ at: 'idle' })
+  const failed = (thrown: unknown) => setState({ at: 'failed', message: typeof thrown === 'string' ? thrown : thrown instanceof Error ? thrown.message : 'That did not work' })
+  const check = () => {
+    setState({ at: 'checking' })
+    bridge.checkUpdate().then((version) => setState(version === null ? { at: 'none' } : { at: 'ready', version }), failed)
+  }
+  const install = () => {
+    setState({ at: 'installing' })
+    bridge.installUpdate().catch(failed)
+  }
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium">Updates</h2>
+      <Card className="gap-0 divide-y overflow-hidden py-0 shadow-none">
+        <div className="flex items-center gap-4 px-4 py-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-sm font-medium">
+              {!info.updates
+                ? 'This build does not update itself'
+                : state.at === 'ready'
+                  ? `Version ${state.version} is ready`
+                  : state.at === 'none'
+                    ? 'Up to date'
+                    : state.at === 'failed'
+                      ? state.message
+                      : 'Maestro, the app and the skills installer update together'}
+            </span>
+            {info.updates && (
+              <span className="text-sm text-muted-foreground">
+                Updating restarts the app. Runs keep going; each project's maestro stops, so a session in the middle of a turn is interrupted, and you can resume it.
+              </span>
+            )}
+          </div>
+          {info.updates &&
+            (state.at === 'ready' || state.at === 'installing' ? (
+              <Button size="sm" onClick={install} disabled={state.at === 'installing'}>
+                {state.at === 'installing' ? 'Installing…' : 'Restart to update'}
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={check} disabled={state.at === 'checking'}>
+                {state.at === 'checking' ? 'Checking…' : 'Check for updates'}
+              </Button>
+            ))}
+        </div>
+      </Card>
+    </section>
   )
 }

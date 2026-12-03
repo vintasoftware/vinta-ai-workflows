@@ -175,7 +175,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           />
         )}
         {view.at === 'settings' && info !== null && (
-          <Settings info={info} onDetail={(detail) => attempt(() => bridge.setNotificationDetail(detail))} />
+          <Settings info={info} bridge={bridge} onDetail={(detail) => attempt(() => bridge.setNotificationDetail(detail))} />
         )}
       </main>
     </div>

@@ -47,6 +47,8 @@ export interface AppInfo {
   runtime: string | null
   runtimeError: string | null
   notificationDetail: NotificationDetail
+  /** Whether this build updates itself. */
+  updates: boolean
 }
 
 export type CheckStatus = 'pass' | 'warn' | 'fail'
@@ -74,6 +76,10 @@ export interface Bridge {
   showProject(id: string, route?: string): Promise<void>
   checkProject(id: string): Promise<ProjectReport>
   setNotificationDetail(detail: NotificationDetail): Promise<void>
+  /** The version an update would bring, or null. */
+  checkUpdate(): Promise<string | null>
+  /** Installs it and restarts the app. */
+  installUpdate(): Promise<void>
   /** Calls `onChange` when projects or attention change. Returns the unsubscribe. */
   subscribe(onChange: () => void): () => void
 }
@@ -107,8 +113,10 @@ export async function tauriBridge(): Promise<Bridge> {
     showProject: (id, route) => invoke('show_project', { id, route: route ?? null }),
     checkProject: (id) => invoke('check_project', { id }),
     setNotificationDetail: (detail) => invoke('set_notification_detail', { detail }),
+    checkUpdate: () => invoke('check_update'),
+    installUpdate: () => invoke('install_update'),
     subscribe(onChange) {
-      const pending = [listen('projects-changed', onChange), listen('attention-changed', onChange)]
+      const pending = [listen('projects-changed', onChange), listen('attention-changed', onChange), listen('update-ready', onChange)]
       return () => {
         for (const unlisten of pending) void unlisten.then((stop) => stop())
       }
@@ -157,6 +165,7 @@ export function fakeBridge(): Bridge {
       runtime: 'workspace',
       runtimeError: null,
       notificationDetail: detail,
+      updates: false,
     }),
     listProjects: async () => projects.map((project) => ({ ...project, waiting: items[project.id]?.length ?? 0 })),
     waiting: async () =>
@@ -212,6 +221,12 @@ export function fakeBridge(): Bridge {
     },
     setNotificationDetail: async (next) => {
       detail = next
+    },
+    checkUpdate: async () => {
+      throw new Error('this build does not update itself')
+    },
+    installUpdate: async () => {
+      throw new Error('this build does not update itself')
     },
     subscribe(onChange) {
       listeners.add(onChange)

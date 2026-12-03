@@ -17,6 +17,8 @@ mod notifier_record;
 mod registry;
 mod runtime;
 mod supervisor;
+#[cfg(feature = "updater")]
+mod updater;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -125,6 +127,8 @@ struct AppInfo {
     runtime: Option<&'static str>,
     runtime_error: Option<String>,
     notification_detail: NotificationDetail,
+    /// Whether this build updates itself.
+    updates: bool,
 }
 
 fn views(shared: &Shared) -> Vec<ProjectView> {
@@ -167,6 +171,7 @@ fn app_info(state: tauri::State<'_, Arc<Shared>>) -> AppInfo {
         runtime: runtime.as_ref().and_then(|found| found.as_ref().ok().map(|runtime| runtime.source)),
         runtime_error: runtime.and_then(|found| found.err()),
         notification_detail: lock(&state.registry).notification_detail(),
+        updates: cfg!(feature = "updater"),
     }
 }
 
@@ -497,15 +502,58 @@ fn show(app: &AppHandle, shared: &Shared, id: &str, route: Option<String>) -> Re
 }
 
 // ---------------------------------------------------------------------------
+// Updates
+// ---------------------------------------------------------------------------
+
+/// Stops every `ui` and removes the notifier record. On quit and before an update restarts the app.
+pub(crate) fn shutdown(app: &AppHandle) {
+    if let Some(shared) = app.try_state::<Arc<Shared>>() {
+        let handles: Vec<UiHandle> = lock(&shared.live).values_mut().filter_map(|entry| entry.ui.take()).collect();
+        for mut handle in handles {
+            handle.stop.store(true, Ordering::Relaxed);
+            supervisor::stop(&mut handle.child);
+        }
+    }
+    notifier_record::remove();
+}
+
+/// The version an update would bring, or none. A build without the updater says so.
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(feature = "updater")]
+    return updater::check(&app).await;
+    #[cfg(not(feature = "updater"))]
+    {
+        let _ = app;
+        Err("this build does not update itself".into())
+    }
+}
+
+/// Downloads and installs the update, then restarts. Runs keep going; each `ui` stops.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    #[cfg(feature = "updater")]
+    return updater::install(app).await;
+    #[cfg(not(feature = "updater"))]
+    {
+        let _ = app;
+        Err("this build does not update itself".into())
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(feature = "updater")]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let app = builder
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let shared = Arc::new(Shared {
@@ -528,6 +576,8 @@ pub fn run() {
                 let (shared, handle) = (Arc::clone(&shared), app.handle().clone());
                 std::thread::spawn(move || watch_children(handle, shared));
             }
+            #[cfg(feature = "updater")]
+            updater::watch(app.handle().clone());
 
             let open = MenuItem::with_id(app, "open", "Open Maestro", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Maestro", true, None::<&str>)?;
@@ -569,6 +619,8 @@ pub fn run() {
             waiting,
             set_notification_detail,
             check_project,
+            check_update,
+            install_update,
         ])
         .build(tauri::generate_context!())
         .expect("Maestro Desktop could not start");
@@ -576,14 +628,7 @@ pub fn run() {
     app.run(|app, event| {
         // Quitting closes the `ui` children, never the runs: those are detached jobs.
         if let RunEvent::Exit = event {
-            if let Some(shared) = app.try_state::<Arc<Shared>>() {
-                let handles: Vec<UiHandle> = lock(&shared.live).values_mut().filter_map(|entry| entry.ui.take()).collect();
-                for mut handle in handles {
-                    handle.stop.store(true, Ordering::Relaxed);
-                    supervisor::stop(&mut handle.child);
-                }
-            }
-            notifier_record::remove();
+            shutdown(app);
         }
     });
 }

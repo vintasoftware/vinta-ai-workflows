@@ -9,3 +9,4 @@ src-tauri/gen/
 # this folder on a case-insensitive disk.
 !src-tauri/icons/
 !src-tauri/icons/**
+src-tauri/tauri.release.json
