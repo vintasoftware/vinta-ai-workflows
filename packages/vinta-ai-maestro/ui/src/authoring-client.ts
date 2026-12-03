@@ -21,8 +21,8 @@ import {
 import { PrototypeViewSchema, type PrototypeView } from '../../src/authoring/prototype-wire.ts'
 import { ErrorResponseSchema } from '../../src/daemon/schemas.ts'
 import { createInterviewClient, type InterviewClient } from './interview-client.ts'
+import { currentToken } from './token.ts'
 
-const TOKEN_QUERY = 'token'
 const API = '/api/authoring'
 
 /** A refusal the daemon explained: `skill_missing`, `session_closed`, `not_waiting`… */
@@ -106,7 +106,7 @@ export function createAuthoringClient(origin: string, token: string): AuthoringC
 
 /** The page's own origin and the token the daemon put in the URL (§10). */
 export function pageAuthoringClient(): AuthoringClient {
-  return createAuthoringClient(location.origin, new URLSearchParams(location.search).get(TOKEN_QUERY) ?? '')
+  return createAuthoringClient(location.origin, currentToken())
 }
 
 async function refusal(response: Response): Promise<AuthoringRefused> {

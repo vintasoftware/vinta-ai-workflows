@@ -19,8 +19,8 @@ import {
   type SettingsResponse,
   type SettingsSaveResponse,
 } from '../../src/daemon/schemas.ts'
+import { currentToken } from './token.ts'
 
-const TOKEN_QUERY = 'token'
 
 /** A refusal the daemon explained: `stale`, `not_bootstrapped`, `invalid_settings`… */
 export class SettingsRefused extends Error {
@@ -65,7 +65,7 @@ export function createSettingsClient(origin: string, token: string): SettingsCli
 
 /** The page's own origin and the token the daemon put in the URL (§10). */
 export function pageSettingsClient(): SettingsClient {
-  return createSettingsClient(location.origin, new URLSearchParams(location.search).get(TOKEN_QUERY) ?? '')
+  return createSettingsClient(location.origin, currentToken())
 }
 
 async function refusal(response: Response): Promise<SettingsRefused> {

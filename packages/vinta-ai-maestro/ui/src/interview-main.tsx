@@ -12,6 +12,7 @@ import './app.css'
 import { InterviewApp } from './Interview.tsx'
 import { createInterviewClient } from './interview-client.ts'
 import { THEME_STORAGE_KEY } from './theme.tsx'
+import { currentToken } from './token.ts'
 
 const root = document.getElementById('root')
 if (root === null) throw new Error('vinta-ai-maestro: #root is missing from the page')
@@ -19,5 +20,5 @@ if (root === null) throw new Error('vinta-ai-maestro: #root is missing from the 
 // Before the first render, so a remembered dark theme never flashes light.
 applyTheme(readThemePreference(THEME_STORAGE_KEY))
 
-const token = new URLSearchParams(location.search).get('token') ?? ''
+const token = currentToken()
 createRoot(root).render(<InterviewApp client={createInterviewClient(location.origin, token)} />)

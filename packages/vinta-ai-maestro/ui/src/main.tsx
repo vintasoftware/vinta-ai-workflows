@@ -12,6 +12,7 @@ import { createClient } from './client.ts'
 import { notifier } from './notifications.ts'
 import { registerServiceWorker } from './pwa.ts'
 import { THEME_STORAGE_KEY } from './theme.tsx'
+import { currentToken, inDesktopApp } from './token.ts'
 
 const root = document.getElementById('root')
 if (root === null) throw new Error('vinta-ai-maestro: #root is missing from the page')
@@ -20,10 +21,13 @@ if (root === null) throw new Error('vinta-ai-maestro: #root is missing from the 
 applyTheme(readThemePreference(THEME_STORAGE_KEY))
 
 // §10: installable, and an installed app's notification click lands here.
-registerServiceWorker((route, key) => {
-  location.hash = route
-  if (key !== null) notifier.markRead(key)
-})
+// Not inside Maestro Desktop, which is the app already.
+if (!inDesktopApp()) {
+  registerServiceWorker((route, key) => {
+    location.hash = route
+    if (key !== null) notifier.markRead(key)
+  })
+}
 
-const token = new URLSearchParams(location.search).get('token') ?? ''
+const token = currentToken()
 createRoot(root).render(<App client={createClient(location.origin, token)} />)

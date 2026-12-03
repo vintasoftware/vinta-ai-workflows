@@ -57,6 +57,7 @@ import { z } from 'zod'
 import { ATTENTION_REASONS, type AttentionReason } from '../../src/attention/attention.ts'
 import type { AttentionChange, AttentionEntry } from '../../src/attention/feed.ts'
 import { serviceWorkerRegistration, setBadge } from './pwa.ts'
+import { inDesktopApp } from './token.ts'
 
 /** The whole vocabulary a body may carry: the daemon's, so the two channels say the same things. */
 export const NOTIFY_REASONS = ATTENTION_REASONS
@@ -306,6 +307,9 @@ class Notifier {
    * missing channel returns quietly — that is §10's degrade, not a failure.
    */
   #show(item: NotifyItem): void {
+    // Inside Maestro Desktop the app raises notifications for every project it
+    // has open, under its own name; the page raising them too would double them.
+    if (inDesktopApp()) return
     const api = notificationApi()
     if (api === null || api.permission === 'denied') return
     if (api.permission === 'granted') return this.#post(api, item)

@@ -15,9 +15,8 @@
  * must not become a second copy of it (§11).
  */
 import { EventPageSchema, type EventPage } from '../../src/daemon/schemas.ts'
+import { currentToken } from './token.ts'
 
-/** Mirrors `main.tsx`: the token is in the page's query string and read once. */
-const TOKEN_QUERY = 'token'
 
 export interface ReplayClient {
   /** Events after `since`, at most `limit` of them, oldest first. */
@@ -49,6 +48,6 @@ export function createReplayClient(origin: string, token: string): ReplayClient 
 export function pageReplayClient(): ReplayClient {
   return createReplayClient(
     location.origin,
-    new URLSearchParams(location.search).get(TOKEN_QUERY) ?? '',
+    currentToken(),
   )
 }

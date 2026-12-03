@@ -16,8 +16,8 @@ import {
   type ArchitectureViewResponse,
 } from '../../src/daemon/schemas.ts'
 import type { ArchitectureAnchor, CommentStatus } from '../../src/review/document.ts'
+import { currentToken } from './token.ts'
 
-const TOKEN_QUERY = 'token'
 
 /** A refusal the daemon explained, by code. */
 export class ArchitectureRefused extends Error {
@@ -88,7 +88,7 @@ export function createArchitecturesClient(origin: string, token: string): Archit
 
 /** The page's own origin and the token the daemon put in the URL (§10). */
 export function pageArchitecturesClient(): ArchitecturesClient {
-  return createArchitecturesClient(location.origin, new URLSearchParams(location.search).get(TOKEN_QUERY) ?? '')
+  return createArchitecturesClient(location.origin, currentToken())
 }
 
 async function refusal(response: Response): Promise<ArchitectureRefused> {
