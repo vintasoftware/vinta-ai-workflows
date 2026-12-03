@@ -177,15 +177,79 @@ export function InterviewApp({
   )
 }
 
-function Body({ client, interview }: { readonly client: InterviewClient; readonly interview: Interview }) {
+/**
+ * §21.2: the same rounds inside the `ui`'s New feature page, for a session
+ * maestro hosts. No shell and no theme provider (the page has both); the
+ * round picker sits above the form instead of in a top bar.
+ */
+export function HostedInterview({
+  client,
+  pollMs = DEFAULT_POLL_MS,
+  onRoundOpen,
+}: {
+  readonly client: InterviewClient
+  readonly pollMs?: number
+  /**
+   * Whether a round is waiting for answers, each time that changes. The page
+   * gives an open round its full width: three columns of its own do not fit
+   * beside the transcript.
+   */
+  readonly onRoundOpen?: (open: boolean) => void
+}) {
+  const interview = useInterview(client, pollMs)
+  const rounds = interview.state?.rounds ?? []
+  const roundOpen = (interview.state?.current ?? null) !== null
+  useEffect(() => {
+    onRoundOpen?.(roundOpen)
+  }, [onRoundOpen, roundOpen])
+  return (
+    <div className="flex flex-col gap-2" data-hosted-interview>
+      {rounds.length > 1 && interview.target !== null && (
+        <div className="flex justify-end">
+          <NativeSelect
+            size="sm"
+            aria-label="Round"
+            data-round-select
+            value={String(interview.target)}
+            onChange={(event) => interview.open(Number(event.target.value))}
+          >
+            {rounds.map((summary) => (
+              <NativeSelectOption key={summary.round} value={String(summary.round)}>
+                Round {summary.round}
+                {summary.answered ? ' · submitted' : summary.error !== null ? ' · invalid' : ''}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+      )}
+      <Body client={client} interview={interview} hosted />
+    </div>
+  )
+}
+
+function Body({
+  client,
+  interview,
+  hosted = false,
+}: {
+  readonly client: InterviewClient
+  readonly interview: Interview
+  readonly hosted?: boolean
+}) {
   const { state, unreachable, target, loaded } = interview
   if (state === null) {
     return unreachable ? (
       <Centered>
         <EmptyTitle>Cannot reach the interview server</EmptyTitle>
         <EmptyDescription>
-          It may have been stopped. Ask the agent to run <code className="font-mono">interview start</code>{' '}
-          again, then reload this page.
+          {hosted ? (
+            'The ui may have been stopped. Start it again; the session and its rounds are kept.'
+          ) : (
+            <>
+              It may have been stopped. Ask the agent to run <code className="font-mono">interview start</code>{' '}
+              again, then reload this page.
+            </>
+          )}
         </EmptyDescription>
       </Centered>
     ) : (
@@ -524,11 +588,11 @@ function RoundForm({
 
   return (
     <div
-      className="flex min-h-[calc(100vh-3rem)] flex-col"
+      className="@container flex min-h-[calc(100vh-3rem)] flex-col"
       data-round={round.round}
       data-readonly={readOnly ? '' : undefined}
     >
-      <div className="grid flex-1 lg:grid-cols-[260px_minmax(0,1fr)_340px]">
+      <div className="grid flex-1 @5xl:grid-cols-[260px_minmax(0,1fr)_340px]">
         <Rail
           placed={placed}
           draft={draft}
@@ -537,7 +601,7 @@ function RoundForm({
           missing={showMissing ? open : []}
           onGo={go}
         />
-        <section ref={paneRef} className="min-w-0 px-5 py-6 lg:px-10" data-decision={current.decision.id}>
+        <section ref={paneRef} className="min-w-0 px-5 py-6 @5xl:px-10" data-decision={current.decision.id}>
           <VStack gap={5} className="mx-auto max-w-3xl">
             {readOnly && (
               <Alert data-submitted>
@@ -658,7 +722,7 @@ function Rail({
   return (
     <nav
       aria-label="Decisions"
-      className="border-b bg-card/40 px-3 py-4 lg:sticky lg:top-12 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:border-r lg:border-b-0"
+      className="border-b bg-card/40 px-3 py-4 @5xl:sticky @5xl:top-12 @5xl:max-h-[calc(100vh-3rem)] @5xl:overflow-y-auto @5xl:border-r @5xl:border-b-0"
       data-rail
     >
       <VStack gap={1} className="px-2 pb-3">
@@ -1166,7 +1230,7 @@ function SidePanel({
 
   return (
     <aside
-      className="border-t px-5 py-6 lg:sticky lg:top-12 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:border-t-0 lg:border-l"
+      className="border-t px-5 py-6 @5xl:sticky @5xl:top-12 @5xl:max-h-[calc(100vh-3rem)] @5xl:overflow-y-auto @5xl:border-t-0 @5xl:border-l"
       aria-label="Questions for the agent"
       data-side
     >

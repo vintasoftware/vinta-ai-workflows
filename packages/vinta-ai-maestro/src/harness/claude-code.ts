@@ -52,7 +52,7 @@ import {
   CLAUDE_CODE_COMPACTION_SETTINGS,
 } from './compaction.ts'
 import { type AgentPermission, claudeCodeArgs, DEFAULT_PERMISSION } from './permissions.ts'
-import { addDirArgs, writeDenyRules, type ReadGrant } from './read-access.ts'
+import { addDirArgs, scopeDenyRules, writeDenyRules, type ReadGrant } from './read-access.ts'
 import { openPty } from './pty.ts'
 import {
   EventQueue,
@@ -548,10 +548,14 @@ class ClaudeCodeSession implements AgentSession {
   /** The context size the last main-thread model call reported (`usage.context`). */
   #context: number | undefined
 
-  constructor(readonly id: string, child: ChildProcess, queue: EventQueue, idleMs: number) {
+  /** Hold the session open for background work (`ClaudeCodeAdapterOptions.backgroundWork`). */
+  readonly #holdsBackground: boolean
+
+  constructor(readonly id: string, child: ChildProcess, queue: EventQueue, idleMs: number, holdsBackground = true) {
     this.#child = child
     this.#queue = queue
     this.#idleMs = idleMs
+    this.#holdsBackground = holdsBackground
   }
 
   get pid(): number | undefined {
@@ -724,11 +728,10 @@ class ClaudeCodeSession implements AgentSession {
       const reported = this.#errored && event.result === 'ok' ? 'error' : event.result
       // A turn that went wrong ends the session whatever is still running: the
       // work it left behind belongs to a turn nobody is going to read as done.
-      if (
-        !this.#stopping &&
-        reported === 'ok' &&
-        (this.#background.size > 0 || this.#unread.size > 0 || !this.#answered)
-      ) {
+      // A session that does not hold for background work still waits out a
+      // `--resume` replay, which is not a turn at all.
+      const waits = this.#holdsBackground && (this.#background.size > 0 || this.#unread.size > 0)
+      if (!this.#stopping && reported === 'ok' && (waits || !this.#answered)) {
         this.#held = reported
         this.#armIdle()
         return
@@ -775,7 +778,7 @@ class ClaudeCodeSession implements AgentSession {
     this.#disarmIdle()
     // Held only for a wake turn the CLI owes: that turn starts at once, so a
     // long silence here means it is not coming.
-    const idleMs = this.#background.size > 0 ? this.#idleMs : Math.min(this.#idleMs, WAKE_GRACE_MS)
+    const idleMs = this.#holdsBackground && this.#background.size > 0 ? this.#idleMs : Math.min(this.#idleMs, WAKE_GRACE_MS)
     this.#idle = setTimeout(() => {
       if (!this.#ended) this.#finish(this.#held ?? 'ok')
     }, idleMs)
@@ -873,6 +876,7 @@ function readAccessArgs(
   settingsDir: string,
   judgeHook: JudgeHook | undefined,
   guardHook?: GuardHook,
+  writeScope?: readonly string[],
 ): readonly string[] | null {
   const grant: ReadGrant = { roots, lane }
   const dirs = roots.length === 0 ? [] : addDirArgs(grant)
@@ -882,20 +886,25 @@ function readAccessArgs(
   const allow = permission === 'auto' ? ['Bash'] : []
   // `judged` keeps the sibling-lane deny list `full` drops: the hook judges
   // shell calls, and these rules are what still holds for the editing tools.
+  const list = (dir: string): readonly string[] => {
+    try {
+      return readdirSync(dir)
+    } catch {
+      // A directory that cannot be listed contributes no rules, which is
+      // the safe direction only because the corridor is what it would
+      // have named: an unlistable level leaves its siblings writable,
+      // never the lane unwritable.
+      return []
+    }
+  }
   const deny =
-    permission === 'full' || roots.length === 0
+    permission === 'full'
       ? []
-      : writeDenyRules(grant, (dir) => {
-          try {
-            return readdirSync(dir)
-          } catch {
-            // A directory that cannot be listed contributes no rules, which is
-            // the safe direction only because the corridor is what it would
-            // have named: an unlistable level leaves its siblings writable,
-            // never the lane unwritable.
-            return []
-          }
-        })
+      : roots.length > 0
+        ? writeDenyRules(grant, list)
+        : writeScope === undefined
+          ? []
+          : scopeDenyRules(lane, writeScope, list)
   // Written to a file rather than passed as JSON, and this is forced rather
   // than tidy. On Windows every spawn goes through `cmd.exe`, where a `"`
   // cannot survive a quoted region: `platform.ts` refuses an argument
@@ -1093,6 +1102,15 @@ export interface ClaudeCodeAdapterOptions {
    * guard, which is what a host with no daemon to answer it supplies.
    */
   readonly guardHook?: GuardHook
+  /**
+   * Directories the agent's editing tools may write in, as absolute paths
+   * under its working directory; every other place under it is denied
+   * (`scopeDenyRules`). For a hosted authoring session (§21.1), which works in
+   * the main checkout and writes only a spec or a plan and its interview.
+   * Ignored under `full`, which drops deny rules for lanes too, and when
+   * `readRoots` is set. The shell is not held by it on any mode.
+   */
+  readonly writeScope?: readonly string[]
   /** How long a spawn may go without an init frame before it is a `transient` refusal. */
   readonly startTimeoutMs?: number
   /**
@@ -1100,6 +1118,18 @@ export interface ClaudeCodeAdapterOptions {
    * before it ends anyway (`ClaudeCodeSession`). Thirty minutes by default.
    */
   readonly backgroundIdleMs?: number
+  /**
+   * Whether a turn that ends with background work running holds the session
+   * open for it (`capabilities.backgroundWork`). True by default.
+   *
+   * False for a hosted authoring session (§21.1): its turn is over at its
+   * status block, and a person is waiting on the page for it. Held open, a
+   * `find /` the CLI moved to the background when the turn ended kept the
+   * process alive, and maestro read nothing for as long as the scan ran. So
+   * the first answered `result` ends the session and the process tree with
+   * it, whatever is still running.
+   */
+  readonly backgroundWork?: boolean
   readonly preflightTimeoutMs?: number
 }
 
@@ -1108,13 +1138,14 @@ const INSTALL_HINT =
 
 export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly id = 'claude-code'
-  readonly capabilities = CAPABILITIES
+  readonly capabilities: HarnessCapabilities
   readonly bin: string
 
   #forced: SpawnRefusalKind | null = null
 
   constructor(private readonly options: ClaudeCodeAdapterOptions = {}) {
     this.bin = options.bin ?? process.env['VINTA_AI_MAESTRO_CLAUDE_BIN'] ?? 'claude'
+    this.capabilities = { ...CAPABILITIES, backgroundWork: options.backgroundWork ?? true }
   }
 
   /**
@@ -1176,6 +1207,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       this.options.settingsDir ?? tmpdir(),
       this.options.judgeHook,
       this.options.guardHook,
+      this.options.writeScope,
     )
     // Only `judged` returns null, and only when its hook could not be put in
     // place. `fatal`, because waiting changes nothing about either cause.
@@ -1304,6 +1336,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
                 child,
                 queue,
                 this.options.backgroundIdleMs ?? BACKGROUND_IDLE_MS,
+                this.capabilities.backgroundWork,
               )
               queue.push(event)
               // The operator's words in the record of the run they steered

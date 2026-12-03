@@ -22,7 +22,7 @@ Collect each of these from the repo, not from what you recall doing:
 1. `git status --short` + `git diff --stat` — uncommitted work.
 2. `git log --oneline <default-branch>..HEAD` — commits this task produced (skip if on the default branch).
 3. Current branch name and its upstream/base.
-4. Any in-flight plan or tracking artifacts: `ai-plans/*_PLAN.md`, `TRACKING_*.md`, `.vinta-ai-workflows/prs-context/` files with `status: pending`.
+4. Any in-flight plan or tracking artifacts: `ai-plans/*/*_PLAN.md` (and flat `ai-plans/*_PLAN.md` from before feature folders), `TRACKING_*/` beside each plan, `.vinta-ai-workflows/prs-context/` files with `status: pending`.
 5. Open PRs for this branch, if a PR CLI is available (`gh pr view` / `glab mr view`).
 6. Test / lint / build status: what was last run, and did it pass? If you don't know, say "not verified" — do not guess.
 

@@ -11,7 +11,7 @@
  *   review reply <workflow.json>   answer, in the chat or on a comment thread
  *
  * `wait` and `reply` never talk to a daemon. They read and write the review
- * file (`ai-plans/<id>.review.json`) under the same lock the page's daemon
+ * file (`ai-plans/<feature>/<id>.review.json`) under the same lock the page's daemon
  * uses, so they work whichever process is serving the page — or none, for an
  * agent answering comments somebody committed yesterday. That is also what
  * makes this harness-agnostic: any agent that can run a shell command can sit
@@ -21,34 +21,44 @@
  * blocking for ever, because the agents running it have a ceiling on how long
  * one command may take. The loop around it is the agent's: wait, act, reply,
  * wait again — until the person approves the plan.
+ *
+ * The same three commands review an architecture (§23): given an
+ * `<id>.architecture.json` instead of a workflow, they use the
+ * `<id>.architecture-review.json` beside it and the architecture's page.
+ *
+ * A plan has one listener. While a maestro-hosted session is its reviewer
+ * (§21.4), `wait` is refused `hosted_listener`: two listeners would split the
+ * person's messages between them. `--take-over` ends that session and listens
+ * here instead.
  */
-import { basename, dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { takeOverReview } from '../authoring/record.ts'
 import {
   addReply,
-  createReviewStore,
-  markDelivered,
+  deliver,
+  idField,
   repoRelative,
   postMessage,
   ReviewRefusal,
   setCommentStatus,
+  storeForDocument,
   undelivered,
-  WORKFLOW_FILE_SUFFIX,
-  type Anchor,
-  type Comment,
-  type Message,
-  type PlanReview,
+  type AnyReview,
+  type AnySubject,
   type ReviewStore,
 } from '../review/index.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { serveCommand, type ServeDeps } from './serve.ts'
 
-export const REVIEW_USAGE = `usage: vinta-ai-maestro review open  <workflow.json> [--repo <dir>] [--host <host>] [--port <n>]
-       vinta-ai-maestro review wait  <workflow.json> [--repo <dir>] [--timeout <seconds>]
-       vinta-ai-maestro review reply <workflow.json> --message <text|-> [--comment <id> [--resolve]]
+export const REVIEW_USAGE = `usage: vinta-ai-maestro review open  <document> [--repo <dir>] [--host <host>] [--port <n>]
+       vinta-ai-maestro review wait  <document> [--repo <dir>] [--timeout <seconds>] [--take-over]
+       vinta-ai-maestro review reply <document> --message <text|-> [--comment <id> [--resolve]]
                                      [--as <name>] [--repo <dir>]
 
-  The agent's side of a plan review. A person reads the plan on the review
+  <document> is a plan's <id>.workflow.json or an architecture's
+  <id>.architecture.json. The agent's side of a plan review (or an
+  architecture's: the same loop, with "architecture_id" for "workflow_id"). A person reads the plan on the review
   page — its graph, each phase's prompts and gates — comments on it and chats
   with the agent that wrote it. The agent answers through these commands.
 
@@ -62,13 +72,16 @@ export const REVIEW_USAGE = `usage: vinta-ai-maestro review open  <workflow.json
          "approved" means the person approved the plan: stop waiting.
          "timeout" means nothing arrived: run wait again.
          --timeout defaults to 110 seconds, under a two-minute command limit.
+         Refused (hosted_listener) while a maestro-hosted session reviews
+         this plan; --take-over ends that session and listens here.
   reply  Answer. Without --comment the text goes to the chat; with it, onto
          that comment's thread, and --resolve also marks the thread resolved.
          --message - reads the text from stdin. --as names the agent
          (claude-code, codex, …) in the conversation.
 
   --repo <dir>   The project. Defaults to the current directory. The review
-                 itself is the file beside the workflow: <id>.review.json.`
+                 itself is the file beside the document: <id>.review.json,
+                 or <id>.architecture-review.json for an architecture.`
 
 const DEFAULT_TIMEOUT_S = 110
 const POLL_MS = 500
@@ -105,25 +118,20 @@ interface Target {
   readonly repoDir: string
   readonly id: string
   readonly path: string
-  readonly store: ReviewStore
+  readonly subject: AnySubject
+  readonly store: ReviewStore<AnyReview>
 }
 
-/** The workflow named on the command line, and the review store beside it. */
+/** The document named on the command line, and the review store beside it. */
 function targetOf(path: string, repo: string | undefined, io: Io): Target | null {
   const file = resolve(path)
-  const name = basename(file)
-  if (!name.endsWith(WORKFLOW_FILE_SUFFIX)) {
-    io.err(`vinta-ai-maestro: ${path} is not a <id>${WORKFLOW_FILE_SUFFIX} file`)
+  const repoDir = resolve(repo ?? process.cwd())
+  const found = storeForDocument(file, join(repoDir, '.vinta-ai-maestro'))
+  if (found === null) {
+    io.err(`vinta-ai-maestro: ${path} is not a <id>.workflow.json or <id>.architecture.json file`)
     return null
   }
-  const id = name.slice(0, -WORKFLOW_FILE_SUFFIX.length)
-  const repoDir = resolve(repo ?? process.cwd())
-  const store = createReviewStore({
-    plansDir: dirname(file),
-    stateRoot: join(repoDir, '.vinta-ai-maestro'),
-    workflowId: id,
-  })
-  return { repoDir, id, path, store }
+  return { repoDir, id: found.id, path, subject: found.subject, store: found.store }
 }
 
 async function openCommand(argv: readonly string[], io: Io, deps: ReviewDeps): Promise<number> {
@@ -151,7 +159,7 @@ async function openCommand(argv: readonly string[], io: Io, deps: ReviewDeps): P
   if (parsed.values.port !== undefined) forwarded.push('--port', parsed.values.port)
   return await serveCommand(forwarded, io, {
     ...deps.serve,
-    fragment: `#/plans/${encodeURIComponent(target.id)}`,
+    fragment: target.subject.fragment(target.id),
   })
 }
 
@@ -160,7 +168,7 @@ async function waitCommand(argv: readonly string[], io: Io, deps: ReviewDeps): P
   try {
     parsed = parseArgs({
       args: [...argv],
-      options: { repo: { type: 'string' }, timeout: { type: 'string' } },
+      options: { repo: { type: 'string' }, timeout: { type: 'string' }, 'take-over': { type: 'boolean' } },
       allowPositionals: true,
     })
   } catch {
@@ -183,6 +191,21 @@ async function waitCommand(argv: readonly string[], io: Io, deps: ReviewDeps): P
   const now = deps.now ?? Date.now
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)))
   const { store } = target
+
+  const hosted = store.hosted()
+  if (hosted !== null) {
+    if (parsed.values['take-over'] !== true) {
+      io.err(
+        `vinta-ai-maestro: hosted_listener — maestro session ${hosted.session} is this ${target.subject.noun}'s reviewer. ` +
+          'Answer on the review page, or pass --take-over to end that session and listen here.',
+      )
+      return FAILED
+    }
+    const at = new Date(now()).toISOString()
+    takeOverReview(join(target.repoDir, '.vinta-ai-maestro'), hosted.session, at)
+    store.release(hosted.session, at)
+    io.err(`vinta-ai-maestro: took the review over from maestro session ${hosted.session}`)
+  }
   const since = new Date(now()).toISOString()
   const deadline = now() + timeoutS * 1000
   let lastBeat = Number.NEGATIVE_INFINITY
@@ -199,25 +222,21 @@ async function waitCommand(argv: readonly string[], io: Io, deps: ReviewDeps): P
         return FAILED
       }
       if (undelivered(current.review).length > 0) {
-        // Re-read under the lock: the set handed over must be exactly the set
-        // marked, even if the person sent another message in between.
-        let picked: Message[] = []
-        const written = store.update((review) => {
-          picked = undelivered(review)
-          return markDelivered(
-            review,
-            picked.map((message) => message.id),
-            new Date(now()).toISOString(),
-          )
-        })
-        io.out(JSON.stringify(handover(target, written, picked)))
-        return OK
+        const handed = deliver(
+          store,
+          { id: target.id, reviewPath: repoRelative(target.repoDir, store.path), subject: target.subject },
+          new Date(now()).toISOString(),
+        )
+        if (handed !== null) {
+          io.out(JSON.stringify(handed))
+          return OK
+        }
       }
       if (now() >= deadline) {
         io.out(
           JSON.stringify({
             kind: 'timeout',
-            workflow_id: target.id,
+            ...idField({ id: target.id, reviewPath: '', subject: target.subject }),
             review_path: repoRelative(target.repoDir, store.path),
             status: current.review.status,
             messages: [],
@@ -235,57 +254,6 @@ async function waitCommand(argv: readonly string[], io: Io, deps: ReviewDeps): P
     throw error
   } finally {
     store.leave(new Date(now()).toISOString())
-  }
-}
-
-/** What the agent is handed: each message, with the threads it sent spelled out. */
-function handover(target: Target, review: PlanReview, picked: readonly Message[]) {
-  const byId = new Map(review.comments.map((comment) => [comment.id, comment]))
-  const last = picked[picked.length - 1]
-  return {
-    kind: review.status === 'approved' && last?.kind === 'approval' ? 'approved' : 'messages',
-    workflow_id: target.id,
-    review_path: repoRelative(target.repoDir, target.store.path),
-    status: review.status,
-    messages: picked.map((message) => ({
-      id: message.id,
-      kind: message.kind,
-      body: message.body,
-      created_at: message.created_at,
-      comments: (message.comment_ids ?? [])
-        .map((id) => byId.get(id))
-        .filter((comment): comment is Comment => comment !== undefined)
-        .map((comment) => ({
-          id: comment.id,
-          where: describeAnchor(comment.anchor),
-          anchor: comment.anchor,
-          ...(comment.quote === undefined ? {} : { quote: comment.quote }),
-          body: comment.body,
-          status: comment.status,
-          replies: comment.replies.map((reply) => ({
-            author: reply.author.kind,
-            body: reply.body,
-          })),
-        })),
-    })),
-  }
-}
-
-/** A comment's anchor in words, so the agent knows where to look without a lookup table. */
-export function describeAnchor(anchor: Anchor): string {
-  switch (anchor.kind) {
-    case 'plan':
-      return 'the plan as a whole'
-    case 'section':
-      return `plan section "${anchor.heading ?? anchor.section}" (#${anchor.section})`
-    case 'phase':
-      return `phase ${anchor.node}`
-    case 'prompt':
-      return `the ${anchor.role} prompt of phase ${anchor.node}`
-    case 'gate':
-      return anchor.node === undefined
-        ? `gate ${anchor.gate}`
-        : `gate ${anchor.gate} on phase ${anchor.node}`
   }
 }
 

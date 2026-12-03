@@ -9,6 +9,67 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Maestro checks that every Mermaid diagram an agent writes will draw.**
+  When a hosted session claims an interview round, a spec, a plan or an
+  architecture is ready, maestro parses each diagram in it with the same
+  library the page draws with. That covers fences in Markdown, in a round's
+  fields and in the `docs/` explainers a round points at, and an
+  architecture's `diagrams[]`. A diagram that does not parse fails the claim,
+  and the session that wrote it is asked to fix it, with the file, the
+  diagram's location and the token Mermaid stopped at. Outside a hosted
+  session, `vinta-ai-maestro interview wait` refuses a round with a broken
+  diagram, and `architecture validate` reports one. `mermaid` is now a
+  runtime dependency of `vinta-ai-maestro`, pinned to the exact version the
+  page is built with: with a version range, a project could install a newer
+  Mermaid that passes a diagram the page then fails to draw.
+
+- **`plan-architecture`, an optional step between the spec and the plan.**
+  A new opt-in foundation skill (`foundation_skills.plan-architecture`;
+  the bootstrap asks, and recommends it when `interview-ui` is on). It
+  interviews the structural decisions in rounds: where the feature lives,
+  which components it adds or changes, the flows, the data model,
+  consistency, permissions, rollout and risks. Each option is drawn as a
+  Mermaid diagram and states what picking it costs, and an HTML explainer
+  is used only where Mermaid cannot show the comparison. It writes
+  `ai-plans/<date>-<feature>/<date>-<feature>.architecture.json` under the
+  new `architecture.v1` schema. The document holds the diagrams, context
+  and actors, components with what the feature does to each, key flows,
+  the data model and its migrations, ADR-style decisions with every
+  option weighed, risks, open questions with defaults, traceability to
+  the spec and the prototype, and a build order. Beside it sits
+  `<date>-<FEATURE>_ARCHITECTURE.md`, rendered from the JSON.
+  `plan-feature` gains *When an architecture is given*. A plan built from
+  an architecture follows its decisions and `build_order`, asks its open
+  questions, and names on each phase's new `**Architecture**:` line the
+  component ids that phase builds.
+- **`vinta-ai-maestro` hosts the architecture step.** A finished spec and
+  an approved prototype show **Plan architecture** beside **Generate plan**
+  when the project has the skill. The session's `DONE` must list the
+  `.architecture.json`. Maestro checks that it parses, passes the
+  cross-reference checks, that its inputs exist, and that the Markdown is
+  exactly what `architecture render` writes. The session then answers the
+  architecture's review on a new page, `#/architectures/<id>`, listed
+  under Plans. Its tabs are Overview, Components, Flows, Data, Decisions
+  and Risks & questions, every diagram is drawn, and a person can comment
+  on any section, item or diagram. Chat, **Host an agent here** and
+  approval work as on a plan's page. After approval the agent marks the
+  document `agreed` and renders it again, and **Generate plan** carries
+  the spec, the prototype and the architecture into `plan-feature`. A
+  plan session's `DONE` from an architecture fails while a component the
+  architecture adds, changes or removes is on no phase's
+  `**Architecture**:` line, or while a line names an unknown id. New CLI:
+  `vinta-ai-maestro architecture validate|render|schema`. New refusal:
+  `architecture_missing`. Session ids gain the `arch-` prefix.
+- **The review protocol takes an architecture too.** The plan review's
+  document, store, lock, presence, hosted claim and handover now serve
+  two subjects. `review open|wait|reply` accept a `.workflow.json` or an
+  `.architecture.json` and pick the subject from the filename. An
+  architecture's review is `<id>.architecture-review.json` under the new
+  `architecture-review.v1` schema, with anchors on the whole
+  architecture, a section, an item or a diagram. The handover keeps its
+  id under `architecture_id`, the key the file itself uses. Plan reviews
+  and their handovers are unchanged.
+
 - **`commands.typecheck` in `.vinta-ai-workflows.yaml`.** The type-check
   command, for projects where it differs from `commands.build`.
   `vinta-ai-maestro` runs it for `typecheck` gates and hands it to agents as
@@ -54,8 +115,222 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value is missing or a marker would survive. `check` validates every
   rendered skill: names, leftovers, dead links and a complete unit.
   Before this, each bootstrap agent wrote its own throwaway renderer.
+- **`plan-feature` can hold its Step 0 interview in the browser.** When
+  `interview-ui` is installed, it asks once whether to make the plan decisions
+  in the browser or in chat, as `create-spec` already does. In the browser,
+  each question becomes a decision on maestro's interview page, with the
+  spec's answers quoted back and each option's effect on the phase graph
+  stated. Group H–J questions come in later rounds, after the data model and
+  API are settled.
+- **Skills know when maestro hosts them.** `interview-ui` gains a **Hosted by
+  maestro** section, which `create-spec` and `plan-feature` follow when
+  `VINTA_AI_MAESTRO_AUTHORING_SESSION` is set. In that mode they don't ask
+  which surface to use, never ask in chat, and end every turn with a status
+  block (`AWAITING_ANSWERS`, `AWAITING_REVIEW`, `DONE` or `BLOCKED`). This
+  lets maestro's UI start a spec from a prompt, drive both interviews and
+  answer plan-review comments without a terminal attached. Outside a hosted
+  session, nothing changes.
+- **maestro's UI edits `.vinta-ai-workflows.yaml`.** A new **Settings**
+  section (`#/settings`) shows the whole file as a form generated from
+  `vinta-ai-workflows-config.v1.schema.json`, with a **YAML** tab for the raw
+  text. A save from the form changes only the values you edited, so comments,
+  key order and quoting stay as written. Every save is checked against the
+  schema and against what a maestro run loads. A save over a file that
+  changed since you opened it is refused, and the page reloads it. Fields the
+  bootstrap owns (`vendors`, `stacks`, `foundation_skills` and the like) are
+  read-only in the form. Changing one in the YAML tab warns you to re-run
+  `vinta-update-project-skills`. A running plan still reads the file from its
+  plan branch, so a save reaches it only once committed there. The page never
+  commits, and in a project without the file it asks you to run the bootstrap.
+- **Start a spec from maestro's UI.** A new **New feature** section
+  (`#/authoring`) takes the feature in your words and the harness, model and
+  effort to run it on. It starts a hosted `create-spec` session in your
+  checkout under the `ui`'s `--permission`. The interview rounds appear on
+  the session's page (`#/authoring/<id>`), and each submission starts the
+  agent's next turn, so no terminal stays attached and nothing runs while
+  you read. Maestro checks each turn's status block against the files: a
+  round must validate and be unanswered, and the spec must exist under the
+  plans directory. A claim that does not hold is sent back once; a second
+  stops the session, with the reason on the page. The page shows the
+  transcript and a box to message the agent, with **Stop**, **Retry** and
+  **Discard**. It lists any file a turn changed outside the plans and
+  interview directories, and renders the spec once it is written. On
+  claude-code, the editing tools are held to those two directories. A
+  project without `ai-tools/skills/create-spec/` is told to install it
+  rather than offered a session. Records live in `.vinta-ai-maestro/authoring/`
+  and `purge --authoring` removes them. Inside a hosted session,
+  `interview start` is refused (`hosted_session`).
+- **Generate a plan from the spec, and have the same agent answer its
+  review.** A finished spec session offers **Generate plan**, which starts a
+  hosted `plan-feature` session on the spec (harness and model start from
+  the spec session's; notes for the planner are optional). Its interview runs
+  on the page like the spec's. Once the plan and its `workflow.json` are
+  written and pass `validate`, the session becomes the plan's reviewer, and
+  the page moves to the plan's review. Messages and approvals sent there start
+  the agent's next turn, carrying what `review wait` would print, and an
+  approval ends the session. The review chat shows a fourth presence,
+  **hosted**, linking the session. A plan with no agent listening offers
+  **Host an agent here**, which starts a reviewer for a plan written
+  elsewhere. While a hosted reviewer holds a plan, `review wait` is refused
+  (`hosted_listener`); `review wait --take-over` ends that session and
+  listens in the terminal instead.
+- **maestro can host a prototype session between the spec and the plan.**
+  A `build-prototype` session runs vinta-prototype-lab's skill on a spec. It
+  asks what the spec leaves open as interview rounds, builds
+  `prototypes/<slug>/`, and must pass `prototype-lab build` before maestro
+  accepts it. Maestro then runs `prototype-lab dev` for it, listening on
+  loopback only; a server the project's config puts on the network is
+  stopped rather than used. Messages from the
+  viewer reach the agent as turns, each carrying references to the screen,
+  component, comment and frame the person was looking at. The agent's reply
+  joins the conversation, and an approval ends the session. The viewer's tab
+  gets a token scoped to that one session's `/prototype` routes, and the
+  daemon allows cross-origin requests only from that prototype server.
+  Starting a session needs `vinta-prototype-lab` ≥ 0.6.1, its
+  `build-prototype` skill, and the Maestro tab in the project's tabs module.
+- **Build prototype, and a Maestro tab to talk to the agent from the
+  prototype.** A finished spec offers **Build prototype** next to **Generate
+  plan** in a project set up for it. If the project has prototype-lab but is
+  missing the skill or the tab, the page says what to install. A prototype
+  session's page has **Open prototype**, **Start prototype server** (after a
+  `ui` restart) and **Approve prototype**, and shows the conversation with
+  the references each message carried. The tab ships inside maestro, as the
+  `vinta-ai-maestro/prototype-lab` export: add `vinta-ai-maestro` to the
+  project's devDependencies, then add the tab to its prototype-lab tabs
+  module as `definePanelTabs([...maestroTabs(import.meta.env)])`, and it
+  shows the conversation in the viewer's side panel.
+  - Each message carries what is on stage (screen, picked component with its
+    source `file:line`, picked comment, frame size); **Add** keeps those
+    references while you pick more, and `@` points at screens, anchors and
+    comments.
+  - The agent's `prototype:` links move the viewer, and a link to something
+    the prototype lacks is struck through.
+  - The tab needs React 19 and vinta-prototype-lab 0.6.1 or later, which
+    maestro declares as optional peer dependencies, so a project that runs
+    maestro with `npx` and never prototypes installs neither. 0.6.0 is not
+    enough: when an agent adds screens, its viewer reloads the page and
+    closes the doc panel, hiding the tab and its Approve button.
+- **`integrations.prototype-lab`, and plans built from an agreed
+  prototype.** The bootstrap asks about prototype-lab in projects on React 19
+  or later and records the answer as `integrations.prototype-lab: enabled |
+  disabled`. When enabled, `vinta-install-ai-tools-setup` runs
+  `npx prototype-lab install-skill --target ai-tools/skills` if
+  `vinta-prototype-lab` is installed, and otherwise prints the install command
+  for it and `vinta-ai-maestro`. It never installs packages, and
+  it prints the Maestro tab's tabs module rather than writing it. The
+  `build-prototype` and `build-guided-tour` skills it installs carry no
+  marker, so the bootstrap, `vinta-analyze-codebase` and
+  `vinta-update-project-skills` recognise them by name and never edit them.
+  Maestro shows **Build prototype** only in a project that opted in.
+  **Generate plan** on an approved prototype session, or on a spec that has
+  one (ticked by default), gives the plan session the prototype folder as a
+  second input. `plan-feature` gains a **When a prototype is given** section:
+  it reads the prototype before the interview, asks its open questions,
+  turns its shared-component notes into phase changes, and has each UI phase
+  name the screens and anchors it builds. Run `vinta-sync-ai-tools` to be
+  offered the integration in an existing project.
+- **Start a run from maestro's UI.** An approved plan that validates shows
+  **Start run** on its review page, and the editor shows it for a saved, valid
+  workflow. It asks once, then the `ui` launches the run as a background job
+  with the flags the `ui` was started with, as `vinta-ai-maestro run` would,
+  and opens the run's monitor. A refused start says why on the page. Until
+  now a plan written in the UI still needed `vinta-ai-maestro run` in a
+  terminal.
+
+### Fixed
+
+- **A Mermaid diagram that cannot be drawn no longer breaks maestro's page.**
+  Mermaid used to leave its "Syntax error in text" graphic at the end of the
+  document, outside the layout. Now the interview, spec, plan and
+  architecture views show the diagram's source in its place, under a warning
+  that it could not be drawn, with a **Show error** button that opens
+  Mermaid's full error in a dialog.
+- **`install --copy` makes each copied skill self-contained.** A copy has no
+  package around it, so the bootstrap skills' links to the package's
+  `schemas/` dangled, and the bootstrap agent fetched the published schema
+  from unpkg instead. That schema can be older than the skills it is checked
+  against: a fresh-project run rejected `project.design_md`, required
+  `commands.lint` and left out `commands.typecheck`, none of which the
+  installed skills say. The CLI now copies each schema a skill's markdown
+  links to into `<skill>/schemas/` and points the link there. The
+  `.installed-by-vinta-ai-workflows` marker also records `version:`, which
+  `vinta-bootstrap-ai-tools` writes as `vinta_ai_workflows_version`. It says
+  where to read it for both copy and link installs.
+- **`plan-feature` for a project without e2e no longer mentions e2e specs.**
+  One line about the phase's request-level test sat outside the
+  `<!-- e2e:start/end -->` markers, so `vinta-derive-skills`' promise of a
+  plan skill free of e2e references didn't hold.
+- **A hosted plan session's `DONE` checks the plan the way `vinta-ai-maestro
+  validate` does.** It now layers the workflow over `.vinta-ai-workflows.yaml`
+  first, so a typed gate such as `{"type": "test"}` takes its command from
+  `commands.test_unit` instead of failing the claim with `validate: 1 issue
+  (first at /gates/test)` while `validate` itself passes. The session used to
+  stall there after its retries.
+- **The interview on a New feature session page has room again.** While a
+  round waits for answers, the agent's transcript moves under the interview
+  instead of beside it, and the interview lays out its decision rail and
+  question panel by its own width rather than the window's. At 1440px the
+  decision column was about 200px wide and option cards wrapped a word to a
+  line.
+- **Links inside bold render in the Maestro tab.** A reply such as
+  `**[Delete button](prototype:?component=delete-todo):**` showed as raw
+  markdown with nothing to click. The tab now splits the bold around the link,
+  and the prototype briefs tell the agent never to bold a `prototype:` link.
+- **Picking an `@` mention in the Maestro tab leaves one space.** A space
+  typed straight after the picked mention no longer makes it two, and a
+  mention picked before an existing space reuses it.
+- **A hosted turn ends when the agent's turn does.** A New feature session
+  stayed `working` for minutes after writing its round when the agent had
+  left a command running, because the agent's process stayed alive for it.
+  On claude-code and codex, a hosted session now ends at the turn's result
+  and stops whatever the agent left running. The brief and `interview-ui`'s
+  **Hosted by maestro** section tell the agent to run commands in the
+  foreground.
+- **Hosted agents no longer search the disk for the interview schemas.**
+  Maestro writes `interview-round.v1` and `interview-answers.v1` into the
+  session's directory under `.vinta-ai-maestro/authoring/<id>/` and names both
+  paths in the brief. They are the copies maestro checks rounds against.
+- **Bold inside a link's text renders in the Maestro tab.** A reply link such
+  as `[**New list**](prototype:?screen=list)` showed `**New list**` with its
+  asterisks. Bold, italic and code inside link text now render, and the link
+  still moves the viewer.
+- **Start run says what it is waiting for.** While the job checks the
+  environment, cuts the plan branch and provisions the lanes, the plan review
+  page and the editor show that, with the seconds waited, instead of a bare
+  "Starting the run…". The page opens the run's monitor when the job reports
+  the run under way, as before.
+- **The run monitor's pool cards name who holds them.** A lane pool at `3 / 3`
+  read `idle` because any other maestro command (the `ui`, `status`, a command
+  an agent ran) cleared the running job's lease records when it opened the
+  journal. Opening the journal now clears only the leases of processes that
+  have exited. A card whose holders are unknown shows how many are held
+  instead of `idle`.
+- **A hosted session no longer blames the agent for maestro's own files.** In
+  a project whose `.gitignore` did not cover `.vinta-ai-maestro/`, every
+  session page warned that the last turn changed files outside its scope,
+  listing only the session's record, transcript, settings file and interview
+  schemas — all written by maestro. The out-of-scope check now leaves out
+  maestro's store wherever it resolves inside the repository, ignored or not,
+  and still lists the agent's own edits outside its scope.
 
 ### Changed
+
+- **Every feature has its own folder under `ai-plans/`.** `create-spec`
+  creates `ai-plans/<date>-<feature>/`, and the spec, the plan, the
+  workflow, the reviews and the run's tracking for that feature are all
+  written into it. Each file keeps its full stem
+  (`2026-12-01-ORDER_TAGS_SPEC.md`, `2026-12-01-order-tags.workflow.json`),
+  and the folder's name is the workflow's id. `implement-plan` and
+  `amend-plan` keep tracking beside the plan
+  (`<feature-folder>/TRACKING_<id>/`) and look for plans in feature folders
+  first. `vinta-ai-maestro` finds a workflow in its own folder, then flat in
+  `ai-plans/`, then in any other folder, and saves a new one into its
+  folder. Plan review, the hosted reviewer and run starts resolve it the
+  same way, with the review file beside the workflow. **Migration:** plans
+  written flat keep working where they are, and nothing moves a committed
+  file. `vinta-migrate-plans-specs` now proposes moving flat files into
+  their folder, with the workflow, review and tracking beside them and the
+  workflow's `plan_ref` rewritten. Run it when you want the new layout.
 
 - **`create-spec`'s Open questions say when each answer is needed**:
   before planning, before implementation, or before launch.
@@ -130,6 +405,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`render-plan-execution.mjs` writes the Codex policy file.** `render`
+  now writes `agents/openai.yaml` (`allow_implicit_invocation: false`)
+  beside each plan-execution skill, and `check` reports any workflow skill
+  under `ai-tools/skills/` without one. Bootstrap agents had to write the
+  five files by hand.
+- **A `--copy` install validates its config too.** The bootstrap no longer
+  says a copied install has no schema beside it: the CLI copies the schema
+  into the skill's `schemas/`. Since the install step deletes that copy, the
+  bootstrap keeps it in `.vinta-ai-workflows/` for the final check.
+- **`{{PROJECT_SKILLS_LIST}}` names prototype-lab's skills**,
+  `build-prototype` and `build-guided-tour`, next to `pr-review-canvas`.
+- **The bootstrap says when to write `maestro.gates.<type>.cmd`**: only for a
+  maestro-only command. A gate that runs its `commands.*` line writes
+  nothing.
 - **Schema directives name the installed version.** The bootstrap writes
   `.vinta-ai-workflows.yaml` and `ai-tools/agents/*.yaml` with
   `$schema=https://unpkg.com/vinta-ai-workflows@<version>/…`, set to

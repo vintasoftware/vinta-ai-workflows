@@ -74,6 +74,7 @@ describe('agent-held resource leases', () => {
         lease_id: grant.leaseId,
         acquired_at: expect.any(Number),
         expires_at: grant.expiresAt,
+        pid: process.pid,
       },
     ])
 

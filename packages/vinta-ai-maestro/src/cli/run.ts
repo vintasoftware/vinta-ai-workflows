@@ -91,7 +91,7 @@ export const RUN_USAGE = `usage: vinta-ai-maestro run <workflow.json> [options]
     vinta-ai-maestro pause <runId>      finish current steps, then stop; resumable
     vinta-ai-maestro stop <runId>       kill it now; final
 
-  <workflow.json>  Usually ai-plans/<feature>.workflow.json — the committed
+  <workflow.json>  Usually ai-plans/<feature>/<feature>.workflow.json — the committed
                  document plan-feature wrote and the editor edits.
   --resume <id>  Pick up a run that was paused, interrupted or failed, instead
                  of starting one. Phases already done stay done, their lane

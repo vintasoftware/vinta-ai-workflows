@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -171,13 +172,41 @@ describe('journal', () => {
     expect(journal.lastEventId('nothing-here')).toBe(0)
   })
 
-  it('clears leases on open, because no process survives to hold one', () => {
+  it('clears the leases of a process that is gone on open', () => {
     journal.acquireLease('test-suite', 'p1')
     expect(journal.leases()).toHaveLength(1)
+    expect(journal.leases()[0]?.pid).toBe(process.pid)
     journal.close()
 
-    journal = openJournal(projectDir)
+    journal = openJournal(projectDir, { alive: () => false })
     expect(journal.leases()).toEqual([])
+  })
+
+  /**
+   * The `ui`, `status` and every command an agent runs open the journal while
+   * a run's job holds its lanes. Clearing on each open left the run view at
+   * `3 / 3` lanes captioned `idle`.
+   */
+  it('keeps a live process’s leases when another opens the journal', () => {
+    journal.acquireLease('lane', 'p2')
+    journal.acquireLease('lane', 'p3')
+    const other = openJournal(projectDir)
+    expect(other.leases().map((lease) => lease.holder_node)).toEqual(['p2', 'p3'])
+    other.close()
+    expect(journal.leases()).toHaveLength(2)
+  })
+
+  it('writes a lease after an older release rebuilt the table without its process column', () => {
+    const other = new Database(join(projectDir, '.vinta-ai-maestro', 'flow.db'))
+    other.exec('DROP TABLE leases')
+    other.exec(
+      'CREATE TABLE leases (resource TEXT NOT NULL, holder_node TEXT NOT NULL, lease_id TEXT NOT NULL, ' +
+        'acquired_at INTEGER NOT NULL, expires_at INTEGER, PRIMARY KEY (lease_id, resource))',
+    )
+    other.close()
+
+    journal.acquireLease('lane', 'p2')
+    expect(journal.leases()).toMatchObject([{ resource: 'lane', holder_node: 'p2', pid: process.pid }])
   })
 
   it('appends and tails a transcript across a reopen', () => {

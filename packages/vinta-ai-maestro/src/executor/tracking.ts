@@ -32,7 +32,8 @@ import type { Workflow } from '../types.ts'
 export type TrackingScope = 'run' | 'phase' | 'wave'
 
 /**
- * `ai-plans/PLAN_x.md#phase-1` → `ai-plans/TRACKING_<id>`. A workflow with no
+ * `ai-plans/<feature>/x_PLAN.md#phase-1` → `ai-plans/<feature>/TRACKING_<id>`: tracking
+ * sits in the feature folder, beside the plan. A workflow with no
  * `plan_ref` tracks at the repository root, which is the only location that
  * needs no guess.
  *

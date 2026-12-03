@@ -32,6 +32,7 @@ export {
   type WorkflowStore,
 } from './workflows.ts'
 export { registerPlanRoutes, type PlanRoutesOptions } from './plans.ts'
+export { registerArchitectureRoutes, type ArchitectureRoutesOptions } from './architectures.ts'
 export { startDaemon, type Daemon, type DaemonOptions } from './server.ts'
 export {
   AddContextRequestSchema,
@@ -72,9 +73,16 @@ export {
   PlanViewResponseSchema,
   PlanReviewResponseSchema,
   PlanScheduleResponseSchema,
+  ArchitectureListResponseSchema,
+  ArchitectureViewResponseSchema,
+  ArchitectureReviewResponseSchema,
+  ArchitectureCommentRequestSchema,
   formatPath,
   toWireIssues,
   type AmendResponse,
+  type ArchitectureListResponse,
+  type ArchitectureViewResponse,
+  type ArchitectureReviewResponse,
   type AgentGateResultResponse,
   type AgentLeaseGrantResponse,
   type EventFrame,

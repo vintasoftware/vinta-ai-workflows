@@ -1,5 +1,5 @@
 /**
- * Nine views, so the route is the fragment and there is still no router.
+ * Ten views, so the route is the fragment and there is still no router.
  *
  * The fragment is also the only navigation that is safe to render: the token
  * lives in the page's query string, and a fragment link leaves it exactly
@@ -25,6 +25,10 @@ import {
   AppTopbar,
   AppTopbarActions,
 } from 'vinta-design-system/layout'
+import { ArchitectureReviewView } from './ArchitectureReview.tsx'
+import { pageArchitecturesClient, type ArchitecturesClient } from './architectures-client.ts'
+import { AuthoringList, AuthoringView } from './Authoring.tsx'
+import { pageAuthoringClient, type AuthoringClient } from './authoring-client.ts'
 import { BrandMark } from './Brand.tsx'
 import type { Client } from './client.ts'
 import { DiffView } from './DiffView.tsx'
@@ -41,6 +45,8 @@ import { Replay } from './Replay.tsx'
 import { pageReplayClient, type ReplayClient } from './replay-client.ts'
 import { Run } from './Run.tsx'
 import { Runs } from './Runs.tsx'
+import { SettingsView } from './Settings.tsx'
+import { pageSettingsClient, type SettingsClient } from './settings-client.ts'
 import { ThemeProvider, ThemeToggle } from './theme.tsx'
 import { useRunWatch } from './watch.ts'
 
@@ -58,6 +64,9 @@ const ANALYTICS_ROUTE = /^#\/runs\/([^/]+)\/analytics$/
 const EDITOR_ROUTE = /^#\/editor(?:\/([^/]+))?$/
 const LOGS_ROUTE = /^#\/logs$/
 const PLANS_ROUTE = /^#\/plans(?:\/([^/]+))?$/
+const ARCHITECTURES_ROUTE = /^#\/architectures(?:\/([^/]+))?$/
+const SETTINGS_ROUTE = /^#\/settings$/
+const AUTHORING_ROUTE = /^#\/authoring(?:\/([^/]+))?$/
 
 type Route =
   | { readonly kind: 'run'; readonly runId: string; readonly nodeId: string | null }
@@ -83,10 +92,16 @@ type Route =
   // plan and its review rather than the bare workflow, and it writes comments
   // rather than the document.
   | { readonly kind: 'plans'; readonly workflowId: string | null }
+  // §23.2: a feature's architecture under review. Listed on the plans page.
+  | { readonly kind: 'architecture'; readonly architectureId: string }
   // Not addressed by a run, because the records worth reading most are the
   // ones with no run to address them by: a bind that failed, a start request
   // refused before a run id existed, a crash with three runs in flight.
   | { readonly kind: 'logs' }
+  // §18.6: the project's `.vinta-ai-workflows.yaml`, not anything a run owns.
+  | { readonly kind: 'settings' }
+  // §21: a hosted spec or plan session, or the page that starts one.
+  | { readonly kind: 'authoring'; readonly sessionId: string | null }
 
 /**
  * The editor talks to workflow endpoints the run client does not carry, so it
@@ -100,6 +115,9 @@ export function App({
   replay,
   logs,
   plans,
+  architectures,
+  settings,
+  authoring,
 }: {
   readonly client: Client
   readonly workflows?: WorkflowClient
@@ -109,12 +127,21 @@ export function App({
   readonly logs?: LogsClient
   /** §19's plan review, for the same reason again. */
   readonly plans?: PlansClient
+  /** §23.2's architecture review, for the same reason again. */
+  readonly architectures?: ArchitecturesClient
+  /** §18.6's configuration editor, for the same reason again. */
+  readonly settings?: SettingsClient
+  /** §21's hosted authoring, for the same reason again. */
+  readonly authoring?: AuthoringClient
 }) {
   const [route, setRoute] = useState<Route | null>(() => routeOf(location.hash))
   const workflowClient = useMemo(() => workflows ?? pageWorkflowClient(), [workflows])
   const replayClient = useMemo(() => replay ?? pageReplayClient(), [replay])
   const logsClient = useMemo(() => logs ?? pageLogsClient(), [logs])
   const plansClient = useMemo(() => plans ?? pagePlansClient(), [plans])
+  const architecturesClient = useMemo(() => architectures ?? pageArchitecturesClient(), [architectures])
+  const settingsClient = useMemo(() => settings ?? pageSettingsClient(), [settings])
+  const authoringClient = useMemo(() => authoring ?? pageAuthoringClient(), [authoring])
   // §9.1: a pause is announced whatever is on screen, not only on its run.
   useRunWatch(client)
 
@@ -129,9 +156,13 @@ export function App({
       ? 'editor'
       : route?.kind === 'logs'
         ? 'logs'
-        : route?.kind === 'plans'
+        : route?.kind === 'plans' || route?.kind === 'architecture'
           ? 'plans'
-          : 'runs'
+          : route?.kind === 'settings'
+            ? 'settings'
+            : route?.kind === 'authoring'
+              ? 'authoring'
+              : 'runs'
 
   return (
     <ThemeProvider>
@@ -144,6 +175,9 @@ export function App({
             <span className="hidden sm:inline">AI Maestro</span>
           </AppBrand>
           <AppNav className="min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <AppNavLink href="#/authoring" current={section === 'authoring'}>
+              New feature
+            </AppNavLink>
             <AppNavLink href="#/" current={section === 'runs'}>
               Runs
             </AppNavLink>
@@ -155,6 +189,9 @@ export function App({
             </AppNavLink>
             <AppNavLink href="#/logs" current={section === 'logs'}>
               Logs
+            </AppNavLink>
+            <AppNavLink href="#/settings" current={section === 'settings'}>
+              Settings
             </AppNavLink>
           </AppNav>
           {/* One row on a phone too: the inbox and the theme never wrap under each other. */}
@@ -172,11 +209,35 @@ export function App({
   function view() {
     if (route === null) return <Runs client={client} />
     if (route.kind === 'logs') return <Logs logs={logsClient} />
+    if (route.kind === 'settings') return <SettingsView settings={settingsClient} />
+    if (route.kind === 'authoring') {
+      return route.sessionId === null ? (
+        <AuthoringList authoring={authoringClient} />
+      ) : (
+        <AuthoringView key={route.sessionId} authoring={authoringClient} sessionId={route.sessionId} />
+      )
+    }
+    if (route.kind === 'architecture') {
+      return (
+        <ArchitectureReviewView
+          key={route.architectureId}
+          architectures={architecturesClient}
+          architectureId={route.architectureId}
+          authoring={authoringClient}
+        />
+      )
+    }
     if (route.kind === 'plans') {
       return route.workflowId === null ? (
-        <PlansList plans={plansClient} />
+        <PlansList plans={plansClient} architectures={architecturesClient} />
       ) : (
-        <PlanReviewView key={route.workflowId} plans={plansClient} planId={route.workflowId} />
+        <PlanReviewView
+          key={route.workflowId}
+          plans={plansClient}
+          planId={route.workflowId}
+          authoring={authoringClient}
+          workflows={workflowClient}
+        />
       )
     }
     if (route.kind === 'editor') {
@@ -227,6 +288,17 @@ export function App({
 
 function routeOf(hash: string): Route | null {
   if (LOGS_ROUTE.test(hash)) return { kind: 'logs' }
+  if (SETTINGS_ROUTE.test(hash)) return { kind: 'settings' }
+  const authoring = AUTHORING_ROUTE.exec(hash)
+  if (authoring !== null) {
+    const id = authoring[1]
+    return { kind: 'authoring', sessionId: id === undefined ? null : decodeURIComponent(id) }
+  }
+  const architecture = ARCHITECTURES_ROUTE.exec(hash)
+  if (architecture !== null) {
+    const id = architecture[1]
+    return id === undefined ? { kind: 'plans', workflowId: null } : { kind: 'architecture', architectureId: decodeURIComponent(id) }
+  }
   const plans = PLANS_ROUTE.exec(hash)
   if (plans !== null) {
     const id = plans[1]

@@ -28,6 +28,7 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer } from 'ws'
+import type { AuthoringHost } from '../authoring/host.ts'
 import type { Journal } from '../journal/journal.ts'
 import { errorFields, nullLogger, type Logger } from '../log/index.ts'
 import type { Monitor } from '../monitor/monitor.ts'
@@ -82,6 +83,8 @@ export interface DaemonOptions {
    * to the run.
    */
   readonly logger?: Logger
+  /** §21's hosted authoring sessions, for the `ui`. */
+  readonly authoring?: AuthoringHost
 }
 
 export interface Daemon {
@@ -155,6 +158,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     ...(options.leaseWaitMs === undefined ? {} : { leaseWaitMs: options.leaseWaitMs }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
     ...(options.upstream === undefined ? {} : { upstream: options.upstream }),
+    ...(options.authoring === undefined ? {} : { authoring: options.authoring }),
   })
   const stream = new EventStream(options.journal, options.pollMs ?? DEFAULT_POLL_MS)
   const sockets = new WebSocketServer({ noServer: true })

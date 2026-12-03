@@ -43,7 +43,9 @@ import {
   writeServerRecord,
   type InterviewServer,
 } from '../interview/index.ts'
+import { AUTHORING_SESSION_ENV } from '../authoring/wire.ts'
 import { TOKEN_QUERY } from '../daemon/auth.ts'
+import { roundDiagramIssues } from '../interview/diagrams.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { untilSignalled } from './serve.ts'
 
@@ -70,7 +72,8 @@ export const INTERVIEW_USAGE = `usage: vinta-ai-maestro interview start  --dir <
   wait    Block until answers/round-NN.json exists, then print its path.
           Exits 0 with the path; 124 after --timeout seconds (default 3600 —
           keep it under the ceiling the harness puts on one command, and run
-          wait again); 1 when the round file is missing or no server is up.
+          wait again); 1 when the round file is missing, a Mermaid diagram
+          in it or its docs/ does not parse, or no server is up.
   status  The server (alive, pid, port, URL) and every round with whether it
           is answered, as one JSON object.
   stop    Stop the server. The interview files stay where they are.
@@ -101,6 +104,8 @@ export interface InterviewDeps {
   readonly now?: () => number
   /** Where the bundle is read from. Defaults to this package's `dist/ui`. */
   readonly uiDir?: string
+  /** The environment `start` reads the hosted-session variable from. Defaults to `process.env`. */
+  readonly env?: Readonly<Record<string, string | undefined>>
 }
 
 export async function interviewCommand(
@@ -232,6 +237,16 @@ async function serveCommand(argv: readonly string[], io: Io, deps: InterviewDeps
 async function startCommand(argv: readonly string[], io: Io, deps: InterviewDeps): Promise<number> {
   const parsed = parse(argv, io)
   if (parsed === null) return USAGE
+  // §21.2: a second server on a hosted session's directory would take answers
+  // the `ui` never relays to the agent.
+  const hosted = (deps.env ?? process.env)[AUTHORING_SESSION_ENV]
+  if (hosted !== undefined && hosted !== '') {
+    io.err(
+      `vinta-ai-maestro: hosted_session — maestro's ui hosts this session (${hosted}) and its page is ` +
+        'the interview. Write the round, then end the turn with a status block (interview-ui, "Hosted by maestro").',
+    )
+    return FAILED
+  }
   ensureLayout(parsed.dir)
   const open = deps.open ?? openBrowser
 
@@ -277,6 +292,14 @@ async function waitCommand(argv: readonly string[], io: Io, deps: InterviewDeps)
   if (!existsSync(roundPath(parsed.dir, parsed.round))) {
     io.err(`vinta-ai-maestro: round file missing: ${roundPath(parsed.dir, parsed.round)}`)
     return FAILED
+  }
+  if (!existsSync(target)) {
+    const diagrams = await roundDiagramIssues(parsed.dir, parsed.round)
+    if (diagrams.length > 0) {
+      for (const line of diagrams) io.err(`vinta-ai-maestro: ${line}`)
+      io.err('vinta-ai-maestro: the page shows these as their source, not a picture; fix them and run wait again')
+      return FAILED
+    }
   }
   const live = liveServer(parsed.dir)
   if (live === null) {

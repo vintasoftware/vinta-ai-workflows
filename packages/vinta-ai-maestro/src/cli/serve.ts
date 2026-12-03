@@ -33,17 +33,16 @@
  * `--repo` is the only thing this command tells the daemon about the project,
  * and it settles both halves of §10's Editor row: the journal it serves lives
  * under `<repo>/.vinta-ai-maestro`, and the workflows it lists are
- * `<repo>/ai-plans/*.workflow.json` — the committed documents `plan-feature`
+ * `<repo>/ai-plans/<feature>/<feature>.workflow.json` — the committed documents `plan-feature`
  * wrote and `vinta-ai-maestro run` is pointed at. Neither is passed separately, so
  * they cannot come to disagree about which checkout is open.
  */
 import { networkInterfaces } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import {
   TOKEN_QUERY,
-  WORKFLOW_SUFFIX,
   createWorkflowStore,
   isWorkflowId,
   plansDirFor,
@@ -66,7 +65,10 @@ import { Monitor, monitorModel } from '../monitor/monitor.ts'
 import type { Workflow } from '../types.ts'
 import { loadProjectConfig } from '../config/project-config.ts'
 import { resolveWorkflow } from '../config/resolve.ts'
+import { AuthoringHost } from '../authoring/host.ts'
+import { PrototypeServers } from '../authoring/prototype-server.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
+import { storeFor } from './paths.ts'
 import { jobArgs, resumeRefusal, toRunPolicy, type JobTarget, type RunPolicy } from './policy.ts'
 
 export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <host>] [--port <n>]
@@ -86,7 +88,7 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
   resumed from the UI is launched as such a job, with the run settings below.
 
   --repo <dir>   The project whose .vinta-ai-maestro/ store is served, and whose
-                 ai-plans/*.workflow.json the editor opens.
+                 ai-plans/<feature>/*.workflow.json the editor opens.
                  Defaults to the current directory.
   --host <host>  Bind address. Defaults to 127.0.0.1 — this machine only.
                  Pass 0.0.0.0 to reach it from the local network; the printed
@@ -353,6 +355,17 @@ export async function serveCommand(
   const log = logging.logger
 
   const journal = openJournal(bind.repoPath)
+  // §21: sessions this process hosts. One the last `ui` left mid-turn has no
+  // turn any more, so it is marked interrupted before anything can read it.
+  const authoring = new AuthoringHost({
+    repoDir: bind.repoPath,
+    storeRoot: storeFor(bind.repoPath),
+    permission: policy.permission,
+    logger: log,
+    // §22.4: each prototype server's token is a secret like the daemon's own.
+    prototypeServers: new PrototypeServers({ onSecret: redactValue, logger: log }),
+  })
+  authoring.recover()
   let daemon: Daemon
   try {
     daemon = await startDaemon({
@@ -362,6 +375,7 @@ export async function serveCommand(
       // host and, by contract, never the token.
       warn: (message) => io.err(message),
       monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
+      authoring,
       // A live run's traffic goes to its job. Read per request, so a run
       // started — or ended — after this process came up is routed correctly
       // without anyone telling it.
@@ -390,6 +404,7 @@ export async function serveCommand(
   redactValue(daemon.token)
   redactValue(daemon.coordinatorToken)
   redactValue(daemon.agentToken)
+  authoring.setDaemonUrl(daemon.url)
 
   daemon.acceptRuns(
     jobStarter({
@@ -441,6 +456,7 @@ export async function serveCommand(
     clearInterval(versionCheck)
     removeUiRecord(bind.repoPath, process.pid)
     uninstallCrashHandlers()
+    await authoring.shutdown()
     await daemon.close()
     log.info('serve.stopped')
     reportLogFailures(logging.sink, io)
@@ -514,7 +530,7 @@ export function jobStarter(options: StarterOptions): RunStartPort {
         const workflow: Workflow = parsed.workflow
         target = {
           kind: 'workflow',
-          path: join(plansDir, `${workflow.id}${WORKFLOW_SUFFIX}`),
+          path: store.pathOf(workflow.id),
           runId: `${workflow.id}-${Date.now().toString(36)}`,
         }
       } else {

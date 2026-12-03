@@ -1,5 +1,6 @@
 /**
- * The conversation with the agent that wrote the plan (§19).
+ * The conversation with the agent that wrote the plan (§19) or the
+ * architecture (§23).
  *
  * The agent is not hosted here. It is whatever session ran `plan-feature`, and
  * it is on the other end of `vinta-ai-maestro review wait` — so this panel's
@@ -15,28 +16,43 @@ import { CheckCheckIcon, CopyIcon, MessageSquareTextIcon, SendIcon, SparklesIcon
 import { useLayoutEffect, useState } from 'react'
 import { Button } from 'vinta-design-system/ui/button'
 import { cn } from 'vinta-design-system/lib/utils'
+import type { AuthoringStatus } from '../../src/authoring/wire.ts'
 import type { PresenceResponse } from '../../src/daemon/schemas.ts'
-import type { Anchor, Message, PlanReview } from '../../src/review/document.ts'
+import { AgentChoiceFields, type Choice, choiceReady, remember, rememberedChoice } from './agent-choice.tsx'
+import type { Anchor, AnyAnchor, Message } from '../../src/review/document.ts'
 import { Chip } from './Chip.tsx'
 import { useFollowing } from './follow.ts'
 import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote } from './Panel.tsx'
 import { ago } from './time.ts'
 
-export function ReviewChat({
+export function ReviewChat<A extends AnyAnchor = Anchor>({
   review,
   presence,
-  workflowPath,
+  documentPath,
+  noun = 'plan',
   onSend,
   onReveal,
+  onHost,
   error,
 }: {
-  readonly review: PlanReview | null
+  readonly review: {
+    readonly conversation: readonly Message[]
+    readonly comments: readonly { readonly id: string; readonly anchor: A }[]
+  } | null
   readonly presence: PresenceResponse | null
-  /** Repo-relative path of the workflow, for the command that attaches an agent. */
-  readonly workflowPath: string
+  /** Repo-relative path of the reviewed document, for the command that attaches an agent. */
+  readonly documentPath: string
+  /** The document, in words: "plan" (the default), "architecture". */
+  readonly noun?: string
   readonly onSend: (body: string) => Promise<boolean>
-  readonly onReveal: (anchor: Anchor) => void
+  readonly onReveal: (anchor: A) => void
+  /**
+   * **Host an agent here** (§21.4): start a maestro session that answers this
+   * review. Resolves to a refusal to show, or null. Absent where the page has
+   * no authoring client.
+   */
+  readonly onHost?: (choice: Choice) => Promise<string | null>
   readonly error: string | null
 }) {
   const [text, setText] = useState('')
@@ -59,7 +75,7 @@ export function ReviewChat({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-review-chat>
-      <PresenceNote presence={presence} workflowPath={workflowPath} />
+      <PresenceNote presence={presence} documentPath={documentPath} noun={noun} {...(onHost === undefined ? {} : { onHost })} />
 
       <ol
         ref={listRef}
@@ -70,8 +86,9 @@ export function ReviewChat({
         {conversation.length === 0 ? (
           <li>
             <EmptyNote className="py-6 text-center">
-              Ask the agent why a phase is shaped the way it is, or tell it what to change. It edits
-              the plan and the page updates.
+              {noun === 'plan'
+                ? 'Ask the agent why a phase is shaped the way it is, or tell it what to change. It edits the plan and the page updates.'
+                : `Ask the agent why a decision went the way it did, or tell it what to change. It edits the ${noun} and the page updates.`}
             </EmptyNote>
           </li>
         ) : (
@@ -83,6 +100,7 @@ export function ReviewChat({
                 id,
                 anchor: comments.get(id)?.anchor ?? null,
               }))}
+              noun={noun}
               onReveal={onReveal}
             />
           ))
@@ -90,7 +108,7 @@ export function ReviewChat({
         {presence?.state === 'working' && (
           <li className="flex items-center gap-2 text-xs text-muted-foreground" data-working>
             <SparklesIcon aria-hidden="true" className="size-3.5 animate-pulse" />
-            The agent is revising the plan…
+            The agent is revising the {noun}…
           </li>
         )}
       </ol>
@@ -107,7 +125,11 @@ export function ReviewChat({
         <textarea
           className="min-h-16 flex-1 resize-y rounded-md border bg-background px-2.5 py-2 text-sm"
           aria-label="Message the agent"
-          placeholder="Split phase 2 — the endpoint and its tests are two concerns."
+          placeholder={
+            noun === 'plan'
+              ? 'Split phase 2 — the endpoint and its tests are two concerns.'
+              : 'Why a new service rather than a module in the orders app?'
+          }
           data-field="message"
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -127,14 +149,16 @@ export function ReviewChat({
   )
 }
 
-function ChatRow({
+function ChatRow<A extends AnyAnchor>({
   message,
   sent,
+  noun,
   onReveal,
 }: {
   readonly message: Message
-  readonly sent: readonly { readonly id: string; readonly anchor: Anchor | null }[]
-  readonly onReveal: (anchor: Anchor) => void
+  readonly sent: readonly { readonly id: string; readonly anchor: A | null }[]
+  readonly noun: string
+  readonly onReveal: (anchor: A) => void
 }) {
   const human = message.author.kind === 'human'
   const when = ago(Date.parse(message.created_at), Date.now())
@@ -142,7 +166,7 @@ function ChatRow({
   if (message.kind === 'approval') {
     return (
       <li className="flex items-center justify-center gap-2 py-1 text-xs" data-message={message.id} data-kind="approval">
-        <Chip tone="ok">Plan approved</Chip>
+        <Chip tone="ok">{noun === 'plan' ? 'Plan' : 'Architecture'} approved</Chip>
         <span className="text-muted-foreground">{when}</span>
       </li>
     )
@@ -198,14 +222,43 @@ function ChatRow({
   )
 }
 
+/** What a hosted reviewer's session status means beside the chat. */
+const HOSTED_STATE: Readonly<Partial<Record<AuthoringStatus, string>>> = {
+  starting: 'is starting.',
+  working: 'is working on your last message.',
+  awaiting_review: 'is waiting — messages start its next turn.',
+  stalled: 'stopped and needs you on its session page.',
+  interrupted: 'was interrupted. Retry it on its session page.',
+}
+
 function PresenceNote({
   presence,
-  workflowPath,
+  documentPath,
+  noun,
+  onHost,
 }: {
   readonly presence: PresenceResponse | null
-  readonly workflowPath: string
+  readonly documentPath: string
+  readonly noun: string
+  readonly onHost?: (choice: Choice) => Promise<string | null>
 }) {
   if (presence === null) return null
+  if (presence.state === 'hosted') {
+    return (
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" data-presence="hosted" data-hosted-status={presence.status}>
+        <span
+          className={`inline-flex size-2 rounded-full ${presence.status === 'working' || presence.status === 'starting' ? 'bg-tone-active' : 'bg-tone-ok'}`}
+        />
+        <span>
+          A{' '}
+          <a className="underline" href={`#/authoring/${encodeURIComponent(presence.session)}`}>
+            maestro-hosted agent
+          </a>{' '}
+          answers this review and {HOSTED_STATE[presence.status] ?? 'is attached.'}
+        </span>
+      </p>
+    )
+  }
   if (presence.state === 'listening') {
     return (
       <p className="flex items-center gap-2 text-xs" data-presence="listening">
@@ -225,7 +278,7 @@ function PresenceNote({
       </p>
     )
   }
-  const command = `vinta-ai-maestro review wait ${workflowPath}`
+  const command = `vinta-ai-maestro review wait ${documentPath}`
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-dashed p-2.5 text-xs" data-presence="away">
       <span className="flex items-center gap-2">
@@ -236,8 +289,8 @@ function PresenceNote({
         )}
       </span>
       <span className="text-muted-foreground">
-        Messages and comments are kept. Ask your agent to pick them up — in the session that wrote the
-        plan, say “check the review”, or have any agent run:
+        Messages and comments are kept. Ask your agent to pick them up — in the session that wrote the{' '}
+        {noun}, say “check the review”, or have any agent run:
       </span>
       <span className="flex items-center gap-1">
         <code className="flex-1 overflow-x-auto whitespace-nowrap rounded bg-muted px-2 py-1 font-mono text-[11px]">
@@ -253,6 +306,54 @@ function PresenceNote({
           <CopyIcon />
         </Button>
       </span>
+      {onHost !== undefined && <HostAgent onHost={onHost} />}
     </div>
+  )
+}
+
+function HostAgent({ onHost }: { readonly onHost: (choice: Choice) => Promise<string | null> }) {
+  const [open, setOpen] = useState(false)
+  const [choice, setChoice] = useState<Choice>(rememberedChoice)
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  if (!open) {
+    return (
+      <span className="flex items-center gap-2 text-muted-foreground">
+        or
+        <Button type="button" size="xs" variant="outline" data-action="host-agent" onClick={() => setOpen(true)}>
+          Host an agent here
+        </Button>
+      </span>
+    )
+  }
+  return (
+    <form
+      className="flex flex-col gap-2 border-t pt-2"
+      data-host-agent
+      onSubmit={async (event) => {
+        event.preventDefault()
+        if (!choiceReady(choice) || busy) return
+        setBusy(true)
+        remember(choice)
+        const failure = await onHost(choice)
+        setRefused(failure)
+        setBusy(false)
+        if (failure === null) setOpen(false)
+      }}
+    >
+      <span className="text-muted-foreground">
+        Maestro starts an agent in this checkout that answers the review here, with nobody keeping a terminal open.
+      </span>
+      <AgentChoiceFields choice={choice} onChange={setChoice} idPrefix="host-agent" className="grid gap-2" />
+      {refused !== null && <span className="text-destructive">{refused}</span>}
+      <span className="flex gap-2">
+        <Button type="submit" size="xs" data-action="start-host" disabled={!choiceReady(choice) || busy}>
+          {busy ? 'Starting…' : 'Start'}
+        </Button>
+        <Button type="button" size="xs" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </span>
+    </form>
   )
 }

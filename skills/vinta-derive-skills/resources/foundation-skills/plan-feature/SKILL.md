@@ -1,16 +1,55 @@
 ---
 name: plan-feature
-description: Author a phased implementation plan for a new feature following the repo's `ai-plans/` conventions — including the dependency graph that lets independent phases be implemented in parallel. Use when the user asks to "plan", "design", "scope", or "break down" a feature, write an implementation plan / IMPLEMENTATION_PLAN.md, or turn a spec/idea into a phased roadmap. Always interrogates the requester before drafting. Validates the emitted workflow with `vinta-ai-maestro validate` when maestro is installed, then hands the plan to the human for review — on maestro's review page (graph, per-phase prompts and gates, comments, and a chat the agent answers through `vinta-ai-maestro review wait|reply`) or in chat.
+description: Author a phased implementation plan for a new feature in the feature's `ai-plans/<date>-<feature>/` folder, following the repo's conventions — including the dependency graph that lets independent phases be implemented in parallel. Use when the user asks to "plan", "design", "scope", or "break down" a feature, write an implementation plan / IMPLEMENTATION_PLAN.md, or turn a spec/idea into a phased roadmap. Always interrogates the requester before drafting. Validates the emitted workflow with `vinta-ai-maestro validate` when maestro is installed, then hands the plan to the human for review — on maestro's review page (graph, per-phase prompts and gates, comments, and a chat the agent answers through `vinta-ai-maestro review wait|reply`) or in chat.
 disable-model-invocation: true
 ---
 
 # Plan Feature
 
-Plans live in `ai-plans/` as `YYYY-MM-DD-FEATURE_NAME_PLAN.md` (uppercase + underscores). `..._SPEC.md` sibling exists → **read first**. Plan translates spec into phased delivery, doesn't re-derive requirements. No spec? Point at [create-spec](../create-spec/SKILL.md) first; plan without spec = plausible-sounding but unverified. Spec/plan pair share `YYYY-MM-DD-FEATURE_NAME` prefix.
+Every feature has a folder, `ai-plans/YYYY-MM-DD-feature-name/` — below, `{FOLDER}` is its name and `{DATE}` its date. [create-spec](../create-spec/SKILL.md) creates it with the spec; the plan goes in the same folder as `{DATE}-FEATURE_NAME_PLAN.md` (uppercase + underscores). `..._SPEC.md` sibling exists → **read first**. An `{FOLDER}.architecture.json` there → **read it too** (see "When an architecture is given"). Plan translates spec into phased delivery, doesn't re-derive requirements. No spec? Point at [create-spec](../create-spec/SKILL.md) first; plan without spec = plausible-sounding but unverified. Every file in the folder keeps the full `YYYY-MM-DD-…` stem, so a file copied out of it still says which feature it is. A plan from before feature folders sits flat in `ai-plans/`; amend it in place, don't move it.
 
-Every plan ships **two** files: the markdown above, and its executable sibling `ai-plans/{TODAY}-<feature-kebab>.workflow.json` — same date prefix, the same phase graph in the form an orchestrator runs. See "Emit the executable workflow". Written every time; never gated on a question.
+Every plan ships **two** files: the markdown above, and its executable sibling `ai-plans/{FOLDER}/{FOLDER}.workflow.json` — same folder, same date prefix, the same phase graph in the form an orchestrator runs. See "Emit the executable workflow". Written every time; never gated on a question.
 
-Once both are written, the workflow is validated ("Validate the workflow with vinta-ai-maestro", when it is installed) and the plan goes to the human for review ("Review the plan with the human"). A review on maestro's page adds a third file, `ai-plans/{TODAY}-<feature-kebab>.review.json`, which holds the comments and the conversation.
+Once both are written, the workflow is validated ("Validate the workflow with vinta-ai-maestro", when it is installed) and the plan goes to the human for review ("Review the plan with the human"). A review on maestro's page adds a third file, `ai-plans/{FOLDER}/{FOLDER}.review.json`, which holds the comments and the conversation.
+
+## When a prototype is given
+
+A prototype is a folder under the project's prototypes directory (`prototypes/` unless `prototype-lab.config.ts` says otherwise) built with vinta-prototype-lab: a `prototype.md`, one React file per screen state under `screens/`, and `annotations.json` with the comments pinned to elements. When the person agreed it before planning, it is the **UI the plan has to build**, as binding as the spec.
+
+It reaches you in one of three ways:
+
+- Maestro's first message names it ("The agreed UI is the prototype in …").
+- The person names the folder.
+- `.vinta-ai-workflows.yaml` has `integrations.prototype-lab: enabled`, and a folder under the prototypes directory has a `prototype.md` whose title or flow matches the spec. Ask once via `AskUserQuestion`: *"`<folder>` looks like the prototype of this spec. Plan from it?"*, with `Plan from this prototype (Recommended)` and `Plan from the spec alone`. With the integration off or no such folder, say nothing about prototypes.
+
+With a prototype:
+
+- **Read it before Step 0.** Read `prototype.md` (front matter, **The flow**, **Rules the screens do not show**, **Open questions**, **Out of scope**, any `version-<id>` lines), every file under `screens/`, and `annotations.json`. A decision the prototype settles is not asked again. Quote it in the round's `intro` (or the batch's preamble) as "settled by the prototype", the same way the spec's are.
+- **Its open questions are decisions.** Each **Open questions** line and each `question` or `todo` note in `annotations.json` is asked in Step 0, with the option the prototype shows as the recommended default, and its answer lands in **Guiding Decisions**. None of them goes into the plan as an assumption.
+- **Shared-component notes become phases or phase changes.** When `prototype.md` says a screen needs something a shared component does not do yet (a new variant, a prop, a state), that change is a line under the phase that builds the screen, or its own foundation phase when several phases need it. A prototype never edits shared components, so nothing it needs is already done.
+- **UI phases name what they build.** A phase that builds UI carries a **Prototype** line naming the screen ids (and states) and the `anchor()` ids it builds, such as `choose-time` (`default`, `no-slots`), `#book-follow-up`. Its review can then open the prototype on exactly what it checks. `spec` notes on those anchors are acceptance material: carry them into the phase's Changes or Acceptance.
+- **Versions map to phases.** When `prototype.md` declares versions (`version-v1`, `version-v2`, …), a phase builds one version's slice. A later version's screens and `<Since>` parts are out of the earlier phases' scope.
+- **The prototype is read-only.** Do not edit it while planning. A change it needs is an Open Question for the person, who changes the prototype in its own session.
+
+## When an architecture is given
+
+An architecture is `ai-plans/{FOLDER}/{FOLDER}.architecture.json`, written by [plan-architecture](../plan-architecture/SKILL.md) and approved on maestro's architecture page (`"status": "agreed"`). Beside it is `{DATE}-{FEATURE_NAME}_ARCHITECTURE.md`, which maestro renders from the JSON. Read the JSON: the Markdown is the same content for people. An agreed architecture is **how the plan builds the feature**, as binding as the spec. Its components, boundaries, data model and accepted decisions are settled.
+
+It reaches you in one of three ways:
+
+- Maestro's first message names it ("The approved architecture is …").
+- The person names the file.
+- The spec's folder has one. Use it if it says `agreed`. If it says `draft`, ask once via `AskUserQuestion`: *"The architecture in this folder is still a draft. Plan from it?"*, with `Wait for the architecture review (Recommended)` (stop and say so) and `Plan from the draft as it stands`.
+
+With an architecture:
+
+- **Read it before Step 0.** Read `summary`, `components`, `flows`, `data_model`, `decisions`, `risks`, `open_questions` and `build_order`. A question an accepted decision (`AD<n>`) or the data model answers is not asked again: quote it in the round's `intro` as "settled by the architecture", the way the spec's decisions are. **Guiding Decisions** cites the decision ids it rests on.
+- **Its open questions are decisions.** Each `open_questions` entry is asked in Step 0, with its `default` as the recommended option, and the answer lands in **Guiding Decisions**.
+- **Every component the feature builds is built by some phase.** A component whose `change` is `new`, `changed` or `removed` is named on at least one phase's **Architecture** line. `unchanged` components are context and never need a line. A phase that builds part of a component names it too; two phases may share one.
+- **The graph follows `build_order`.** A component's `after` entries are `**Depends on**:` edges between the phases that build them, unless the plan says in **Guiding Decisions** why it splits them differently. `risks` with a mitigation become a phase's Changes, a test, or a **Risk & Rollout Notes** line.
+- **The data model is the migration plan.** Each entity and field the architecture marks `new` or `changed` is in **Data Model Changes**, and each `migrations` entry is a phase's Changes. One marked `reversible: false` gets a **Risk & Rollout Notes** line.
+- **Ids, never paraphrase.** The **Architecture** line names ids in backticks: components first, then any decisions (`AD<n>`), flows or entities the phase follows. Maestro checks the lines. A hosted `DONE` fails when a component to build appears on no line, or when a line names an id the architecture does not have.
+- **The architecture is read-only.** Do not edit it while planning. If the plan needs a different structure, that is an Open Question for the person, who changes the architecture in its own review.
 
 ## Step 0 — Interrogate before drafting (NON-NEGOTIABLE)
 
@@ -19,6 +58,25 @@ Once both are written, the workflow is validated ("Validate the workflow with vi
 Ask below in **batched, numbered groups**. Skip only when SPEC.md or prior conversation **explicitly** answers — never because guess. Can guess but not 100% sure → ask + state default ("default: per-user; confirm or override").
 
 Drop irrelevant groups; don't drop questions inside relevant group:
+
+### Pick the interview surface first — browser or chat
+
+When `ai-tools/skills/interview-ui/SKILL.md` exists in the project, ask once before the first batch, via `AskUserQuestion`: *"Where do you want to make the plan decisions?"*, with the options `In the browser (one decision per screen, with diagrams)` and `Here in chat`. The browser needs `vinta-ai-maestro` runnable from the project (`npx --no-install vinta-ai-maestro`, or `npx vinta-ai-maestro`) and a browser on this machine. When either is in doubt, say so and default to chat. When the skill is absent, interview in chat and don't mention the browser.
+
+**Hosted by maestro.** When your first message says maestro hosts this session (`VINTA_AI_MAESTRO_AUTHORING_SESSION` is set), the surface is the browser and there is nothing to ask. Follow the browser surface below, with the changes in the **Hosted by maestro** section of `ai-tools/skills/interview-ui/SKILL.md`: no `interview start|wait|stop`, no chat or `AskUserQuestion` questions, and every turn ends with a status block. Your `DONE` block lists the plan markdown and its `workflow.json`, after `validate` passes. The review then continues in the same session (see "Review the plan with the human").
+
+**Browser surface.** Follow `ai-tools/skills/interview-ui/SKILL.md`. Everything below about *what* to ask still holds: groups A–J, the clarity loop, the read-back and the exit conditions. What changes is *how*:
+
+- Read the spec before writing round 1, and quote it back. A decision the spec already settles is not asked again. Put it in the round's `intro` as "settled by the spec" so the person can see it was read.
+- Each numbered question below becomes one **decision** in a round file (`interview-round.v1`). Its finite options become `input.options[]`, each with a `consequences` line saying what picking it does to the plan: a phase added or split, a wave that can no longer run in parallel, a feature flag and its removal phase, a migration that becomes a one-way door. Mark your recommended default. Questions with no candidate answers are `text` inputs.
+- `context` quotes what you already know that bears on the decision: the spec's use-cases, earlier answers, repo facts you found (the model a field lands on, the endpoint a change touches). Draw a Mermaid diagram for data flows and for the phase graph a choice would produce. When the options need a comparison table to be weighed, add an `explainer` doc under `docs/`.
+- Round 1 covers what the spec leaves open in groups A–D, plus phase granularity. Groups E–G depend on the data model and API those answers fix, and H–J depend on the shape of the rollout, so they go in later rounds with that context quoted back. Never put every group in one round.
+- The clarity loop is the next round. `replies[]` answers every question from the previous `answers` file. Re-ask any decision an answer could change.
+- The read-back is a `kind: "readback"` round. `summary` carries the one-paragraph read-back, and a single `confirm` decision carries `Looks good` / `Some corrections (I'll list)` / `More to clarify` / `Stop, rethink`, with `allow_other: true`.
+- A `waived` answer means "not applicable". Record it in **Guiding Decisions** as out of scope, never under **Open Questions**. Quote `note` fields; don't paraphrase them.
+- In chat, say only which round is ready and at what URL. The decisions happen in the browser.
+
+**Chat surface.** Continue below as written.
 
 ### Use `AskUserQuestion` for finite-choice questions
 
@@ -273,10 +331,10 @@ Don't contort the plan for concurrency, though. A genuinely sequential feature i
 
 ### Read the previous runs' post-mortems before drawing the graph
 
-Every plan you write is a guess about coupling. Every plan the orchestrator *ran* turned that guess into evidence, and it wrote the evidence down: one `postmortem.json` per finished run under `.vinta-ai-maestro/runs/<run-id>/`, plus any copy the team committed beside its plan as `ai-plans/{DATE}-<feature-kebab>.postmortem.json`. **Read them before the `**Depends on**:` lines, not after.** Newest first, and all of them — one run is an anecdote, three runs saying the same thing about the same layer is a rule about this codebase.
+Every plan you write is a guess about coupling. Every plan the orchestrator *ran* turned that guess into evidence, and it wrote the evidence down: one `postmortem.json` per finished run under `.vinta-ai-maestro/runs/<run-id>/`, plus any copy the team committed beside its plan as `ai-plans/<folder>/<folder>.postmortem.json`. **Read them before the `**Depends on**:` lines, not after.** Newest first, and all of them — one run is an anecdote, three runs saying the same thing about the same layer is a rule about this codebase.
 
 ```bash
-ls -t .vinta-ai-maestro/runs/*/postmortem.json ai-plans/*.postmortem.json 2>/dev/null | head -5
+ls -t .vinta-ai-maestro/runs/*/postmortem.json ai-plans/*/*.postmortem.json ai-plans/*.postmortem.json 2>/dev/null | head -5
 ```
 
 Each file carries `findings` and `gaps`. Use them like this:
@@ -322,7 +380,10 @@ Reviewer should read ≤4000 LoC + understand in isolation. Guidelines:
 
   Unit tests of the helpers stay. The reason is that wiring bugs live in the routing layer: a form that posts to a route with no action, an index route reached without its marker, a method the route does not accept, middleware that turns the request away. A test that calls the helper directly passes straight by every one of them.
   - **Cover every state that changes which route answers.** The empty or first-run screen often renders the same control from a different route than the populated screen, so test both when they differ.
-  - **This holds whether or not e2e coverage was opted into.** With it, the phase's e2e spec can be that test. Without it, nothing else will start the app and press the button.
+  - **Nothing else will start the app and press the button**, so this test is the phase's only check of the wiring.
+<!-- e2e:start -->
+  - With e2e coverage, the phase's e2e spec can be that test.
+<!-- e2e:end -->
 - **Acceptance criterion.** Each phase ends with one-line "Acceptance:" — literally testable. For a phase a person or client reaches, the line names how they reach the change (the URL and method, or the screen and the control) and holds when checked through that entry point. "Through the action layer", "through the service" or any other internal seam does not satisfy it.
 
 ### Phase granularity (confirm in Step 0)
@@ -369,6 +430,10 @@ Changes:
 3. ...
 
 Spec use-case: {SPEC **Decisions → Use-cases** id/name(s) this phase implements, or "shared scaffolding — no use-case yet"}.
+
+**Prototype** (only when planning from a prototype, and only on a phase that builds UI): `{prototype folder}` — screens {screen id (states)}, anchors {`#anchor-id`, …}. See "When a prototype is given".
+
+**Architecture** (only when planning from an architecture): `{component-id}`, … — the components this phase builds, then any `AD<n>`, flow or entity ids it follows, each in backticks. See "When an architecture is given".
 
 Tests:
 - **Unit**: {file path} — {what it covers}.
@@ -633,17 +698,20 @@ Don't mix styles within one sentence. In **Touch List**, use `@path` for new fil
 
 ## Emit the executable workflow
 
-Alongside the markdown plan, write `ai-plans/{TODAY}-<feature-kebab>.workflow.json` — same directory, same date prefix as the plan and the spec, feature name lowercased with hyphens (`2026-03-04` + `BOOKMARK_FOLDERS` → `ai-plans/2026-03-04-bookmark-folders.workflow.json`). The markdown is what humans review; the JSON is the same phase graph in the form an orchestrator runs — one worktree lane per phase, branches cut from each phase's dependencies, gates queued behind capacity limits instead of stampeding.
+Alongside the markdown plan, write `ai-plans/{FOLDER}/{FOLDER}.workflow.json` — the same folder, its stem the folder's name (`2026-03-04-bookmark-folders` → `ai-plans/2026-03-04-bookmark-folders/2026-03-04-bookmark-folders.workflow.json`). The markdown is what humans review; the JSON is the same phase graph in the form an orchestrator runs — one worktree lane per phase, branches cut from each phase's dependencies, gates queued behind capacity limits instead of stampeding.
 
-**The date prefix is what keeps the three files together.** `ai-plans/` accumulates every feature this repo has ever planned, and a dateless `bookmark-folders.workflow.json` sorts into a different part of the directory from the `2026-03-04-BOOKMARK_FOLDERS_PLAN.md` it belongs to — so the one file you need when the plan is in front of you is the one you have to search for. With the prefix a feature's three files land adjacent:
+**The folder is what keeps a feature's files together.** `ai-plans/` accumulates every feature this repo has ever planned; one folder per feature puts the files you need when a plan is in front of you side by side:
 
 ```
-ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md
-ai-plans/2026-03-04-BOOKMARK_FOLDERS_SPEC.md
-ai-plans/2026-03-04-bookmark-folders.workflow.json
+ai-plans/2026-03-04-bookmark-folders/
+  2026-03-04-BOOKMARK_FOLDERS_SPEC.md
+  2026-03-04-bookmark-folders.architecture.json   (when the architecture step ran)
+  2026-03-04-BOOKMARK_FOLDERS_ARCHITECTURE.md
+  2026-03-04-BOOKMARK_FOLDERS_PLAN.md
+  2026-03-04-bookmark-folders.workflow.json
 ```
 
-The case difference is not an inconsistency to fix: the markdown convention is `UPPERCASE_WITH_UNDERSCORES`, and the workflow's stem **is** its `id`, which the schema requires to be lowercase kebab-case. They cannot be spelled the same way, so they share the one part that can be shared.
+The case difference is not an inconsistency to fix: the markdown convention is `UPPERCASE_WITH_UNDERSCORES`, and the workflow's stem **is** its `id`, which the schema requires to be lowercase kebab-case — the same spelling as the folder. Maestro finds a workflow by that id in the folder of the same name.
 
 **Unconditional.** Write it on every plan. Don't ask, don't gate it on a config field, don't skip it because the project has no orchestrator installed — a project without one carries a few KB it never reads, and a project that installs one later finds its plans already executable. The one thing that is *not* free is emitting it inconsistently: a half-populated `ai-plans/` teaches the team the file is optional.
 
@@ -657,8 +725,8 @@ First key in the file is `"$schema"`, pointing at `https://github.com/vintasoftw
 |---|---|
 | `$schema` | The URL above, literally. |
 | `schema_version` | `1`. |
-| `id` | `{TODAY}-<feature-kebab>` — the filename's stem, exactly. Digits and hyphens only, no underscores and no uppercase: it is both the filename the daemon resolves and the slug in every branch name (`plan/2026-03-04-bookmark-folders/wave-2`), and the daemon refuses a workflow whose `id` and filename disagree. |
-| `plan_ref` | Repo-relative path of the markdown plan, e.g. `ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md`. |
+| `id` | `{FOLDER}` — the filename's stem and the folder's name, exactly. Digits and hyphens only, no underscores and no uppercase: it is both the filename the daemon resolves and the slug in every branch name (`plan/2026-03-04-bookmark-folders/wave-2`), and the daemon refuses a workflow whose `id` and filename disagree. |
+| `plan_ref` | Repo-relative path of the markdown plan, e.g. `ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md`. |
 | `plan_context_refs` | The two plan sections that bound **every** phase, as anchors into the plan you just wrote: `<plan_ref>#1-goals` (which carries Non-goals with it) and `<plan_ref>#2-guiding-decisions`, in that order. Same file-and-anchor form as `prompt_ref`. See "Plan-level context". |
 | `base_branch` | What `**Depends on**: nothing — starts from the base branch` means concretely: the repo's default branch, unless **Guiding Decisions** names a long-lived feature branch. |
 | `project` | The databases a lane must **fork** to be a working checkout, the command that migrates the template they are forked from, and `env_files` — the gitignored files every lane needs its own copy of (`.env`, the local settings module). Omit the databases when lanes can share the main checkout's; never omit `env_files` the project needs — see "The `project` block". This is the one part of the document you *ask* about and *read off the project* rather than transcribe from the plan. Prefer declaring it once in `.vinta-ai-workflows.yaml` under `maestro.project` (see "What the project already says"). |
@@ -747,8 +815,8 @@ Each step must be **deterministic**: the same inputs give byte-identical outputs
 
 ```json
 "plan_context_refs": [
-  "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#1-goals",
-  "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#2-guiding-decisions"
+  "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#1-goals",
+  "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#2-guiding-decisions"
 ]
 ```
 
@@ -903,17 +971,17 @@ and this **Execution graph** table:
 reads it. `tier2-1` in wave 3, `tier1` in waves 2 and 3.
 ```
 
-and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
+and this `ai-plans/2026-03-04-bookmark-folders/2026-03-04-bookmark-folders.workflow.json`:
 
 ```json
 {
   "$schema": "https://github.com/vintasoftware/vinta-ai-workflows/schemas/workflow.v1.schema.json",
   "schema_version": 1,
   "id": "2026-03-04-bookmark-folders",
-  "plan_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md",
+  "plan_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md",
   "plan_context_refs": [
-    "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#1-goals",
-    "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#2-guiding-decisions"
+    "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#1-goals",
+    "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#2-guiding-decisions"
   ],
   "base_branch": "main",
   "project": {
@@ -1004,7 +1072,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
       "id": "p1",
       "name": "BookmarkFolder model + migration",
       "depends_on": [],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-1",
+      "prompt_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-1",
       "touches": [
         "apps/bookmarks/models.py",
         "apps/bookmarks/migrations/",
@@ -1026,7 +1094,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the `BookmarkFolder` model and its migration"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-2",
+      "prompt_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-2",
       "touches": [
         "apps/bookmarks/api/views.py",
         "apps/bookmarks/api/urls.py",
@@ -1048,7 +1116,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the `BookmarkFolder.parent` self-FK the tree is walked over"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-3",
+      "prompt_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-3",
       "touches": [
         "apps/bookmarks/api/serializers.py",
         "tests/bookmarks/test_serializers.py"
@@ -1073,7 +1141,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the `FolderTreeSerializer` payload shape"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-4",
+      "prompt_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-4",
       "touches": [
         "apps/bookmarks/api/views.py",
         "apps/bookmarks/use_cases/list_folder_tree.py",
@@ -1104,7 +1172,7 @@ and this `ai-plans/2026-03-04-bookmark-folders.workflow.json`:
           "artifact": "the flag branch in the nested listing action"
         }
       ],
-      "prompt_ref": "ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-5",
+      "prompt_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-5",
       "touches": [
         "apps/core/feature_flags.py",
         "apps/bookmarks/api/views.py",
@@ -1152,7 +1220,7 @@ None works: maestro is not installed. Skip validation, and say so once in your f
 **Run it from the repository root:**
 
 ```bash
-vinta-ai-maestro validate ai-plans/{TODAY}-<feature-kebab>.workflow.json --json
+vinta-ai-maestro validate ai-plans/{FOLDER}/{FOLDER}.workflow.json --json
 ```
 
 | Exit | Meaning | What to do |
@@ -1181,6 +1249,19 @@ A plan is cheapest to change before anything runs. Once both files are written a
 
 When maestro is not installed, add one line before the question: a visual review page with comments and a chat comes with `vinta-ai-maestro`. Do not install it.
 
+**Hosted by maestro.** When maestro hosts this session, don't ask: the review happens on the page, and maestro has already opened it. Skip steps 1 and 3 of "The review page" below. Never run `review open` or `review wait`, because a hosted session is the plan's listener and `review wait` refuses to run while it is. Instead:
+
+1. Post the opening message (step 2) with `review reply`, then end your turn with:
+
+   ```
+   status: AWAITING_REVIEW
+   ```
+
+2. When the person sends something, your next turn carries the same JSON object `review wait` would print, with `kind: "messages"`. Handle each comment as step 4 says, through `review reply`, then end the turn with `status: AWAITING_REVIEW` again.
+3. On `kind: "approved"`, end with `status: DONE`. The session ends there.
+
+A session started on the page's **Host an agent here** button begins at item 1 above, for a plan that is already written. Its first message names the workflow.
+
 ### The review page
 
 The page is maestro's UI, opened on this plan. The person reads the graph, each phase's brief, prompts and gates, and the plan itself. They comment on any of it and send the comments to you as a batch, and they can message you directly. You answer from here, with two commands, and they see your edits to the plan as you make them.
@@ -1188,7 +1269,7 @@ The page is maestro's UI, opened on this plan. The person reads the graph, each 
 1. **Serve the page** in the background. It is a long-running server, so use your harness's background mode, or `nohup … &`:
 
    ```bash
-   vinta-ai-maestro review open ai-plans/{TODAY}-<feature-kebab>.workflow.json
+   vinta-ai-maestro review open ai-plans/{FOLDER}/{FOLDER}.workflow.json
    ```
 
    Read its output for the line starting `http://`. That URL opens on this plan's page. **It carries the page's access token**, so give it to the human in your reply and nowhere else: not in the plan, a commit, a PR or a log.
@@ -1196,13 +1277,13 @@ The page is maestro's UI, opened on this plan. The person reads the graph, each 
 2. **Open the conversation.** Post one short message as the opening of the review. Say what the plan does, how many phases and waves it has, and the two or three decisions you are least sure of. Those are where the review should look first.
 
    ```bash
-   vinta-ai-maestro review reply ai-plans/{TODAY}-<feature-kebab>.workflow.json --as <your harness> -m "…"
+   vinta-ai-maestro review reply ai-plans/{FOLDER}/{FOLDER}.workflow.json --as <your harness> -m "…"
    ```
 
 3. **Wait for the person.** This blocks until they send something, then prints it as one JSON object:
 
    ```bash
-   vinta-ai-maestro review wait ai-plans/{TODAY}-<feature-kebab>.workflow.json --timeout 110
+   vinta-ai-maestro review wait ai-plans/{FOLDER}/{FOLDER}.workflow.json --timeout 110
    ```
 
    Keep `--timeout` under your harness's limit for one command (110 seconds fits a two-minute limit). Act on `kind`:
@@ -1224,7 +1305,7 @@ The page is maestro's UI, opened on this plan. The person reads the graph, each 
 
    Finish each round with one message in the conversation that sums up what changed. Every edit you make shows on the page within seconds. The page tells the person the plan changed, so they can re-read it before replying.
 
-5. **The review is a file**: `ai-plans/{TODAY}-<feature-kebab>.review.json`, beside the plan, validated by `plan-review.v1.schema.json`. Never edit it by hand. Comments, replies, delivery and approval all go through `review wait` / `review reply` and the page, which share a lock. It is committed with the plan, so the next reader can see what was questioned and what changed.
+5. **The review is a file**: `ai-plans/{FOLDER}/{FOLDER}.review.json`, beside the plan, validated by `plan-review.v1.schema.json`. Never edit it by hand. Comments, replies, delivery and approval all go through `review wait` / `review reply` and the page, which share a lock. It is committed with the plan, so the next reader can see what was questioned and what changed.
 
 If the human answers in the terminal instead of on the page, that is fine. Handle it the same way, and post a line in the conversation so the page's history stays whole.
 
@@ -1266,7 +1347,7 @@ Then ask with `AskUserQuestion`: header `Plan`, question "Anything to change bef
 
 ## Worked references
 
-When in doubt, model the plan after a recent example in `ai-plans/` — look for ones that:
+When in doubt, model the plan after a recent example under `ai-plans/` — look for ones that:
 
 - wire a cross-repo producer (`Phase 1b` parallel to in-repo phases) with an "API contract first, persist later" rollout;
 - split a large mutation phase into `4a/4b/4c/4d` sub-phases;
@@ -1276,7 +1357,9 @@ When in doubt, model the plan after a recent example in `ai-plans/` — look for
 ## Checklist
 
 - [ ] Step 0 questions answered (or explicitly waived); decisions echoed back.
-- [ ] Filename: `ai-plans/{TODAY}-{FEATURE_NAME}_PLAN.md`.
+- [ ] **When planning from an architecture:** every component it marks `new`, `changed` or `removed` is on some phase's **Architecture** line, every id on those lines exists in it, its open questions are answered in **Guiding Decisions**, the graph follows its `build_order` (or **Guiding Decisions** says why not), and the architecture is unchanged.
+- [ ] **When planning from a prototype:** its open questions and `question` / `todo` notes are answered in **Guiding Decisions**, its shared-component notes are in a phase's Changes, every UI phase carries a **Prototype** line, and the prototype folder is unchanged.
+- [ ] Filename: `ai-plans/{FOLDER}/{DATE}-{FEATURE_NAME}_PLAN.md`, in the spec's folder.
 - [ ] **Goals + Non-goals** section present.
 - [ ] **Guiding Decisions** table — each row has *why*.
 - [ ] Phases MR-sized (≤4000 LoC) + independently mergeable, and no phase of a few hundred lines that could fold into a neighbour without crossing a repo, a wave or a concern.
@@ -1310,7 +1393,7 @@ When in doubt, model the plan after a recent example in `ai-plans/` — look for
 - [ ] Open Questions lists what couldn't resolve, with recommended default.
 - [ ] Touch List groups files by phase.
 - [ ] All file references use `@path/to/file.py` or `[name](relative-path#Lline)`.
-- [ ] **`ai-plans/{TODAY}-<feature-kebab>.workflow.json` written** — every plan, no exceptions — with `$schema` set to the canonical URL and `schema_version: 1`.
+- [ ] **`ai-plans/{FOLDER}/{FOLDER}.workflow.json` written** — every plan, no exceptions — with `$schema` set to the canonical URL and `schema_version: 1`.
 - [ ] Workflow graph matches the **Execution graph** table: one node per phase, one `depends_on` entry per `**Depends on**:` clause carrying both the node id and the artifact, same waves.
 - [ ] Every node has `prompt_ref` (`<plan_ref>#phase-<number>`), `touches` from its **Touch List** block, and either no `gates` key (inheriting `defaults.gates`, the plan's or the project's) or the list it must pass. No node carries `"gates": []` unless `defaults.allow_ungated_phases` says the plan means it.
 - [ ] `project.env_files` — here or in `.vinta-ai-workflows.yaml`'s `maestro.project` — names every gitignored file the project's hooks, gates and settings read, found by reading `.gitignore`'s `*.example` siblings, the compose `env_file:` lines and the settings module.

@@ -39,7 +39,9 @@ export function Segmented<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className={cn(tabsListVariants(), 'max-w-full overflow-x-auto', size === 'sm' && 'h-8', className)}
+      // justify-start: the list is w-fit, so it only differs once the tabs
+      // overflow, and then centring would push the first tab out of reach.
+      className={cn(tabsListVariants(), 'max-w-full justify-start overflow-x-auto', size === 'sm' && 'h-8', className)}
     >
       {options.map((option) => {
         const active = option.value === value

@@ -24,6 +24,7 @@ import { JUDGE_USAGE, judgeCommand } from './judge.ts'
 import { PAUSE_USAGE, STOP_USAGE, pauseCommand, stopCommand } from './halt.ts'
 import { LOGS_USAGE, logsCommand } from './logs.ts'
 import { PURGE_USAGE, purgeCommand } from './purge.ts'
+import { ARCHITECTURE_USAGE, architectureCommand } from './architecture.ts'
 import { REVIEW_USAGE, reviewCommand } from './review.ts'
 import { RUN_USAGE, runCommand } from './run.ts'
 import { SERVE_USAGE, serveCommand } from './serve.ts'
@@ -59,7 +60,12 @@ usage: vinta-ai-maestro <command> [options]
   review open <workflow.json>
                              Serve the plan's review page — graph, prompts,
                              gates, comments, and a chat with its author.
+                             Given an <id>.architecture.json, the
+                             architecture's review page instead.
   review wait|reply …        The authoring agent's side of that chat.
+  architecture validate|render <id>.architecture.json
+                             Check a feature's architecture, or write the
+                             Markdown rendered from it.
   interview start|wait|status|stop --dir <interview-dir>
                              A decision-heavy interview as a browser form:
                              the agent writes rounds as JSON, the person
@@ -133,6 +139,7 @@ const USAGES: Readonly<Record<string, string>> = {
   doctor: DOCTOR_USAGE,
   validate: VALIDATE_USAGE,
   review: REVIEW_USAGE,
+  architecture: ARCHITECTURE_USAGE,
   interview: INTERVIEW_USAGE,
   simulate: SIMULATE_USAGE,
   serve: SERVE_USAGE,
@@ -190,6 +197,8 @@ export async function main(argv: readonly string[], io: Io = processIo()): Promi
       return await validateCommand(rest, io)
     case 'review':
       return await reviewCommand(rest, io)
+    case 'architecture':
+      return await architectureCommand(rest, io)
     case 'interview':
       return await interviewCommand(rest, io)
     case 'simulate':
@@ -267,7 +276,8 @@ export { OK, FAILED, USAGE, processIo, type Io } from './io.ts'
 export { doctorCommand } from './doctor.ts'
 export { simulateCommand } from './simulate.ts'
 export { validateCommand } from './validate.ts'
-export { reviewCommand, describeAnchor, type ReviewDeps } from './review.ts'
+export { reviewCommand, type ReviewDeps } from './review.ts'
+export { describeAnchor } from '../review/index.ts'
 export { interviewCommand, INTERVIEW_USAGE, WAIT_TIMED_OUT, type InterviewDeps } from './interview.ts'
 export { serveCommand, announce, type ServeDeps } from './serve.ts'
 export { runCommand, type RunDeps } from './run.ts'

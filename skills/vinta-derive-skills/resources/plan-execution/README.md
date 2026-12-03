@@ -19,7 +19,7 @@ plan-execution/
 
 ## Assembly mechanism
 
-[`../render-plan-execution.mjs`](../render-plan-execution.mjs) does this. The `vinta-derive-skills` agent supplies a JSON file of placeholder values, and the script does the rest. Its `list` command prints the placeholders those values must cover, and `check` validates the written skills. `render --pr-creation branches-only` drops the review-canvas paragraph, and `check --fix-links` rewrites links to skills the project doesn't ship. Each shell carries include directives, and the script, per skill:
+[`../render-plan-execution.mjs`](../render-plan-execution.mjs) does this. The `vinta-derive-skills` agent supplies a JSON file of placeholder values, and the script does the rest. Its `list` command prints the placeholders those values must cover, and `check` validates the written skills. `render --pr-creation branches-only` drops the review-canvas paragraph, and `check --fix-links` rewrites links to skills the project doesn't ship. `render` also writes each skill's `agents/openai.yaml`, the Codex policy that keeps a workflow skill from loading on a description match, and `check` reports a workflow skill without one. Each shell carries include directives, and the script, per skill:
 
 1. **Expand includes.**
    - `<!-- include: partials/<file>.md -->` — splice the whole partial body in place of the marker.

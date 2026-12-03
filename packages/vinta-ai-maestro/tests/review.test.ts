@@ -19,7 +19,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { describeAnchor, reviewCommand } from '../src/cli/review.ts'
+import { reviewCommand } from '../src/cli/review.ts'
+import { describeAnchor } from '../src/review/index.ts'
 import { validateCommand } from '../src/cli/validate.ts'
 import type { Io } from '../src/cli/io.ts'
 import {
@@ -55,8 +56,8 @@ import { WorkflowSchema } from '../src/types.ts'
 
 const FIXTURES = join(import.meta.dirname, 'fixtures')
 const ID = '2026-03-04-bookmark-folders'
-const WORKFLOW_FILE = `ai-plans/${ID}.workflow.json`
-const PLAN_FILE = 'ai-plans/2026-03-04-BOOKMARK_FOLDERS_PLAN.md'
+const WORKFLOW_FILE = `ai-plans/${ID}/${ID}.workflow.json`
+const PLAN_FILE = `ai-plans/${ID}/2026-03-04-BOOKMARK_FOLDERS_PLAN.md`
 const SCHEMA_PATH = join(import.meta.dirname, '..', '..', '..', 'schemas', 'plan-review.v1.schema.json')
 
 const HUMAN = { kind: 'human' } as const
@@ -67,7 +68,7 @@ const T1 = '2026-10-05T10:01:00.000Z'
 /** A checkout holding the worked example: workflow, plan, nothing else. */
 function repo(): string {
   const dir = mkdtempSync(join(tmpdir(), 'vinta-ai-maestro-review-'))
-  mkdirSync(join(dir, 'ai-plans'), { recursive: true })
+  mkdirSync(join(dir, 'ai-plans', ID), { recursive: true })
   cpSync(join(FIXTURES, 'plan-feature-example.workflow.json'), join(dir, WORKFLOW_FILE))
   cpSync(join(FIXTURES, 'plan-review', '2026-03-04-BOOKMARK_FOLDERS_PLAN.md'), join(dir, PLAN_FILE))
   return dir
@@ -94,9 +95,9 @@ function recordingIo(): Io & { readonly outs: string[]; readonly errs: string[] 
 
 function storeIn(dir: string, alive: (pid: number) => boolean = () => true) {
   return createReviewStore({
-    plansDir: join(dir, 'ai-plans'),
+    dir: join(dir, 'ai-plans', ID),
     stateRoot: join(dir, '.vinta-ai-maestro'),
-    workflowId: ID,
+    id: ID,
     alive,
   })
 }
@@ -193,14 +194,14 @@ describe('the review store', () => {
     const read = store.read()
     expect(read).toMatchObject({ ok: true, exists: false })
     store.update((review) => addComment(review, { anchor: { kind: 'plan' }, body: 'x', author: HUMAN }, T0))
-    const onDisk = JSON.parse(readFileSync(join(dir, 'ai-plans', `${ID}.review.json`), 'utf8')) as PlanReview
+    const onDisk = JSON.parse(readFileSync(join(dir, 'ai-plans', ID, `${ID}.review.json`), 'utf8')) as PlanReview
     expect(onDisk.comments).toHaveLength(1)
     expect(onDisk.$schema).toContain('plan-review.v1.schema.json')
   })
 
   it('never overwrites a review somebody broke by hand', () => {
     const dir = repo()
-    const path = join(dir, 'ai-plans', `${ID}.review.json`)
+    const path = join(dir, 'ai-plans', ID, `${ID}.review.json`)
     writeFileSync(path, '{ not json', 'utf8')
     const store = storeIn(dir)
     expect(store.read()).toEqual({ ok: false, reason: 'invalid' })
@@ -268,7 +269,7 @@ describe('references', () => {
 describe('the plan view', () => {
   it('composes each phase’s real cold prompts from the plan', async () => {
     const dir = repo()
-    const built = await buildPlanView(dir, join(dir, 'ai-plans'), ID)
+    const built = await buildPlanView(dir, join(dir, WORKFLOW_FILE), ID)
     if (!built.ok) throw new Error('expected a view')
     const { view } = built
     expect(view.valid).toBe(true)
@@ -292,7 +293,7 @@ describe('the plan view', () => {
       const p1 = nodes.find((node) => node.id === 'p1')
       if (p1 !== undefined) p1.depends_on = [{ node: 'p4', artifact: 'a cycle' }]
     })
-    const built = await buildPlanView(dir, join(dir, 'ai-plans'), ID)
+    const built = await buildPlanView(dir, join(dir, WORKFLOW_FILE), ID)
     if (!built.ok) throw new Error('expected a view')
     expect(built.view.valid).toBe(false)
     expect(built.view.workflow?.nodes).toHaveLength(5)
@@ -305,7 +306,7 @@ describe('the plan view', () => {
     editWorkflow(dir, (doc) => {
       doc.plan_ref = '../../etc/hosts'
     })
-    const built = await buildPlanView(dir, join(dir, 'ai-plans'), ID)
+    const built = await buildPlanView(dir, join(dir, WORKFLOW_FILE), ID)
     if (!built.ok) throw new Error('expected a view')
     expect(built.view.plan).toBeNull()
     expect(built.view.issues).toContainEqual({
@@ -496,7 +497,7 @@ describe('vinta-ai-maestro review', () => {
     const handed = JSON.parse(io.outs[0] ?? '{}')
     expect(handed).toMatchObject({
       kind: 'messages',
-      review_path: `ai-plans/${ID}.review.json`,
+      review_path: `ai-plans/${ID}/${ID}.review.json`,
       messages: [
         {
           id: 'm1',
@@ -648,7 +649,7 @@ describe('plan routes', () => {
     expect(approved.review.status).toBe('approved')
     expect((await call(daemon, `${base}/approve`, { method: 'POST', body: {} })).status).toBe(409)
 
-    const onDisk = JSON.parse(readFileSync(join(dir, 'ai-plans', `${ID}.review.json`), 'utf8')) as PlanReview
+    const onDisk = JSON.parse(readFileSync(join(dir, 'ai-plans', ID, `${ID}.review.json`), 'utf8')) as PlanReview
     expect(onDisk.status).toBe('approved')
   })
 

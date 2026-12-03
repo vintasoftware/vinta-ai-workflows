@@ -289,7 +289,7 @@ export function gateColumns(workflow: Workflow): string[] {
 
 export type CommentFilter = 'open' | 'resolved' | 'all'
 
-export function filterComments(comments: readonly Comment[], filter: CommentFilter): Comment[] {
+export function filterComments<C extends Pick<Comment, 'status'>>(comments: readonly C[], filter: CommentFilter): C[] {
   return comments.filter((comment) => filter === 'all' || comment.status === filter)
 }
 
@@ -300,7 +300,7 @@ export function commentsAt(review: PlanReview | null, anchor: Anchor): Comment[]
 }
 
 /** A person's comment the agent has not been sent. */
-export function isUnsent(comment: Comment): boolean {
+export function isUnsent(comment: Pick<Comment, 'author' | 'sent_at' | 'replies'>): boolean {
   return (
     comment.author.kind === 'human' &&
     (comment.sent_at === undefined ||

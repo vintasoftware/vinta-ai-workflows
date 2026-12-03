@@ -129,7 +129,11 @@ import {
   type WorkflowListResponse,
   type WorkflowResponse,
 } from './schemas.ts'
+import { registerArchitectureRoutes } from './architectures.ts'
 import { registerPlanRoutes } from './plans.ts'
+import type { AuthoringHost } from '../authoring/host.ts'
+import { prototypeCors, prototypeTokenMayReach, registerAuthoringRoutes } from './authoring.ts'
+import { registerSettingsRoutes } from './settings.ts'
 import { createWorkflowStore, isWorkflowId, plansDirFor } from './workflows.ts'
 
 /**
@@ -330,6 +334,11 @@ export interface ApiOptions {
    * workflow it writes.
    */
   readonly upstream?: UpstreamFor
+  /**
+   * §21's hosted authoring sessions. Only the `ui` hosts them; a run's own job
+   * passes none, and the routes are then absent.
+   */
+  readonly authoring?: AuthoringHost
 }
 
 export function createApi(options: ApiOptions): Hono {
@@ -349,6 +358,8 @@ export function createApi(options: ApiOptions): Hono {
   const liveExecs = new Map<string, LiveExec>()
   /** Requests the coordinator's token authenticated. Everyone else is the operator. */
   const actors = new WeakMap<Request, Actor>()
+  /** Requests that came with a prototype server's scoped token (§22.4). */
+  const scoped = new WeakSet<Request>()
   const actorOf = (c: Context): Actor => actors.get(c.req.raw) ?? 'operator'
   /** `X-Maestro-Reason`, decoded and bounded; undefined when absent, blank or malformed. */
   const reasonOf = (c: Context): string | undefined => {
@@ -449,6 +460,9 @@ export function createApi(options: ApiOptions): Hono {
    * rather than left to each handler to remember. Its routes read no actor, so
    * it is not given one.
    */
+  // §22.4: a preflight carries no token, so the Maestro tab's CORS is answered first.
+  if (options.authoring !== undefined) app.use('*', prototypeCors(options.authoring))
+
   app.use('*', async (c, next) => {
     const presented = presentedToken(c.req.header('authorization'), new URL(c.req.url))
     if (options.coordinatorToken !== undefined && tokenMatches(options.coordinatorToken, presented)) {
@@ -456,7 +470,11 @@ export function createApi(options: ApiOptions): Hono {
     } else if (options.agentToken !== undefined && tokenMatches(options.agentToken, presented)) {
       if (!agentMayReach(c.req.method, c.req.path)) return fail(c, 403, 'agent_forbidden')
     } else if (!tokenMatches(options.token, presented)) {
-      return fail(c, 401, 'unauthorized')
+      // §22.4: a prototype server's token reaches its own session's tab routes and nothing else.
+      const session = options.authoring?.prototypeTokenSession(presented) ?? null
+      if (session === null) return fail(c, 401, 'unauthorized')
+      if (!prototypeTokenMayReach(session, c.req.method, c.req.path)) return fail(c, 403, 'prototype_forbidden')
+      scoped.add(c.req.raw)
     }
     await next()
   })
@@ -1831,7 +1849,7 @@ export function createApi(options: ApiOptions): Hono {
   // -------------------------------------------------------------------------
   // Workflows — the documents §10's Editor row edits.
   //
-  // The documents are `ai-plans/<id>.workflow.json`: source, committed, and
+  // The documents are `ai-plans/<id>/<id>.workflow.json`: source, committed, and
   // the same files `vinta-ai-maestro run` takes a path to. A `PUT` therefore rewrites
   // a *reviewed* file in place — atomically, and only after `parseWorkflow`
   // accepts it — and the review of that rewrite is the project's own diff, the
@@ -2023,7 +2041,35 @@ export function createApi(options: ApiOptions): Hono {
   })
 
   // §19: plans under review, read from the same `ai-plans/` the editor opens.
-  registerPlanRoutes(app, { repoDir, stateRoot: journal.root, workflows: store })
+  registerPlanRoutes(app, {
+    repoDir,
+    stateRoot: journal.root,
+    workflows: store,
+    onSent: (workflowId) => options.authoring?.reviewSent(workflowId),
+  })
+
+  // §23: feature architectures under review, from the same plans directory.
+  registerArchitectureRoutes(app, {
+    repoDir,
+    stateRoot: journal.root,
+    plansDir: store.dir,
+    onSent: (architectureId) => options.authoring?.reviewSent(architectureId, 'architecture'),
+  })
+
+  // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
+  registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })
+
+  // §21: hosted create-spec and plan-feature sessions, the operator's alone.
+  if (options.authoring !== undefined) {
+    registerAuthoringRoutes(app, {
+      repoDir,
+      host: options.authoring,
+      token: options.token,
+      isOperator: (c) => actorOf(c) === 'operator' && !scoped.has(c.req.raw),
+      isScoped: (c) => scoped.has(c.req.raw),
+      logger: log,
+    })
+  }
 
   return app
 

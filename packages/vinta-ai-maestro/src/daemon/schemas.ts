@@ -25,18 +25,22 @@
  * become a second copy of it.
  */
 import { z } from 'zod'
+import { AUTHORING_STATUSES } from '../authoring/wire.ts'
 import type { HarnessCapabilities } from '../harness/adapter.ts'
 import type { NodeStatus, OperatorDelivery, RunStatus } from '../journal/events.ts'
 import { AgentAnswersSchema, AgentAskSchema } from '../questions/shape.ts'
 import { EFFORT_LEVELS, WorkflowSchema } from '../types.ts'
 import {
   AnchorSchema,
+  ArchitectureAnchorSchema,
+  ArchitectureReviewSchema,
   COMMENT_STATUSES,
   MAX_BODY,
   MAX_QUOTE,
   PlanReviewSchema,
   REVIEW_STATUSES,
 } from '../review/document.ts'
+import { ArchitectureSchema } from '../architecture/document.ts'
 import { PtyServerFrameSchema } from './pty-frames.ts'
 
 /** Compile-time exhaustiveness: a new status must be added to the enum below. */
@@ -280,7 +284,7 @@ export const AnswerRequestSchema = z
  */
 export const StartRunRequestSchema = z
   .strictObject({
-    /** A workflow id — the basename of `ai-plans/<id>.workflow.json`. */
+    /** A workflow id — the basename of `ai-plans/<id>/<id>.workflow.json`. */
     workflow: z.string().min(1).optional(),
     /** A run id from `GET /api/runs`. */
     resume: z.string().min(1).optional(),
@@ -1182,6 +1186,8 @@ export const PresenceSchema = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('listening'), since: z.string() }),
   z.strictObject({ state: z.literal('working'), lastSeenAt: z.string() }),
   z.strictObject({ state: z.literal('away'), lastSeenAt: z.string().nullable() }),
+  /** A maestro authoring session is the plan's reviewer (§21.4). */
+  z.strictObject({ state: z.literal('hosted'), session: z.string(), status: z.enum(AUTHORING_STATUSES) }),
 ])
 
 /**
@@ -1217,6 +1223,57 @@ export const ChatRequestSchema = z.strictObject({
   send: z.enum(['unsent', 'none']).default('none'),
 })
 
+// ---------------------------------------------------------------------------
+// Architecture review — §23
+// ---------------------------------------------------------------------------
+
+/** One row of the architecture list. */
+export const ArchitectureSummarySchema = z.strictObject({
+  id: z.string(),
+  title: z.string().nullable(),
+  /** Repo-relative path of the `.architecture.json`. */
+  path: z.string(),
+  /** The document's own status, `null` when it does not parse. */
+  documentStatus: z.enum(['draft', 'agreed']).nullable(),
+  valid: z.boolean(),
+  status: z.enum(REVIEW_STATUSES),
+  openComments: z.number().int(),
+  unsentComments: z.number().int(),
+})
+
+export const ArchitectureListResponseSchema = z.strictObject({ architectures: z.array(ArchitectureSummarySchema) })
+
+/**
+ * Everything the architecture page draws. The document is null when it does
+ * not parse, and the issues then say why, by path: the page still opens, as
+ * the plan page does on a broken plan.
+ */
+export const ArchitectureViewResponseSchema = z.strictObject({
+  id: z.string(),
+  stamp: z.string(),
+  path: z.string(),
+  architecture: ArchitectureSchema.nullable(),
+  valid: z.boolean(),
+  issues: z.array(z.strictObject({ path: z.string(), message: z.string() })),
+  /** Repo-relative path of the rendered Markdown, and whether it matches the JSON. */
+  markdownPath: z.string().nullable(),
+  fresh: z.boolean(),
+})
+
+export const ArchitectureReviewResponseSchema = z.strictObject({
+  id: z.string(),
+  stamp: z.string(),
+  path: z.string(),
+  review: ArchitectureReviewSchema,
+  presence: PresenceSchema,
+})
+
+export const ArchitectureCommentRequestSchema = z.strictObject({
+  anchor: ArchitectureAnchorSchema,
+  body: z.string().trim().min(1).max(MAX_BODY),
+  quote: z.string().max(MAX_QUOTE).optional(),
+})
+
 /** §13.1's projection, for a plan that has not run: when each phase would start and end. */
 export const PlanScheduleResponseSchema = z.strictObject({
   status: z.enum(['completed', 'stopped']),
@@ -1232,6 +1289,61 @@ export const PlanScheduleResponseSchema = z.strictObject({
     }),
   ),
   criticalPath: z.array(z.string()),
+})
+
+// ---------------------------------------------------------------------------
+// Settings — §18.6
+// ---------------------------------------------------------------------------
+
+/** A path into `.vinta-ai-workflows.yaml`: keys, and indices into sequences. */
+export const SettingsPathSchema = z
+  .array(z.union([z.string().min(1).max(200), z.number().int().min(0)]))
+  .min(1)
+  .max(16)
+
+/** One change the form made. The form sends these, never the document (§18.6). */
+export const SettingsEditSchema = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('set'), path: SettingsPathSchema, value: z.json() }),
+  z.strictObject({ op: z.literal('delete'), path: SettingsPathSchema }),
+])
+
+/** sha256 of the file's text, as the read returned it. */
+const SettingsHashSchema = z.string().regex(/^[0-9a-f]{64}$/)
+
+/** A save or a check: the form's edits, or the YAML tab's whole text, over the read's hash. */
+export const SettingsChangeRequestSchema = z.union([
+  z.strictObject({ hash: SettingsHashSchema, edits: z.array(SettingsEditSchema).min(1).max(1000) }),
+  z.strictObject({ hash: SettingsHashSchema, text: z.string().max(1_000_000) }),
+])
+
+export const SettingsResponseSchema = z.strictObject({
+  /** The file's name, relative to the checkout. */
+  file: z.string(),
+  text: z.string(),
+  hash: SettingsHashSchema,
+  /** `false` when the text is not YAML: the page shows the YAML tab alone. */
+  parses: z.boolean(),
+  /** The parsed file, or `null` when it does not parse. */
+  value: z.unknown(),
+  /** What is wrong with the file as it stands. Paths and rules, never values. */
+  issues: z.array(IssueSchema),
+  /** The bundled `vinta-ai-workflows-config.v1.schema.json` the form is drawn from. */
+  schema: z.record(z.string(), z.unknown()),
+  /** Top-level fields the form shows read-only, and the skill that changes them. */
+  bootstrapOwned: z.array(z.string()),
+  bootstrapSkill: z.string(),
+})
+
+export const SettingsCheckResponseSchema = z.strictObject({
+  valid: z.boolean(),
+  issues: z.array(IssueSchema),
+  /** Bootstrap-owned fields the change would alter — warned about, not refused. */
+  bootstrapChanged: z.array(z.string()),
+})
+
+export const SettingsSaveResponseSchema = z.strictObject({
+  settings: SettingsResponseSchema,
+  bootstrapChanged: z.array(z.string()),
 })
 
 // ---------------------------------------------------------------------------
@@ -1377,6 +1489,11 @@ export type EventPage = z.infer<typeof EventPageSchema>
 export type JournalEvent = z.infer<typeof JournalEventSchema>
 export type Frame = z.infer<typeof FrameSchema>
 export type Issue = z.infer<typeof IssueSchema>
+export type SettingsEdit = z.infer<typeof SettingsEditSchema>
+export type SettingsChangeRequest = z.infer<typeof SettingsChangeRequestSchema>
+export type SettingsResponse = z.infer<typeof SettingsResponseSchema>
+export type SettingsCheckResponse = z.infer<typeof SettingsCheckResponseSchema>
+export type SettingsSaveResponse = z.infer<typeof SettingsSaveResponseSchema>
 export type WorkflowResponse = z.infer<typeof WorkflowResponseSchema>
 export type WorkflowListResponse = z.infer<typeof WorkflowListResponseSchema>
 export type PlanIssueResponse = z.infer<typeof PlanIssueSchema>
@@ -1384,6 +1501,10 @@ export type PlanSummary = z.infer<typeof PlanSummarySchema>
 export type PlanListResponse = z.infer<typeof PlanListResponseSchema>
 export type PlanViewResponse = z.infer<typeof PlanViewResponseSchema>
 export type PlanReviewResponse = z.infer<typeof PlanReviewResponseSchema>
+export type ArchitectureSummary = z.infer<typeof ArchitectureSummarySchema>
+export type ArchitectureListResponse = z.infer<typeof ArchitectureListResponseSchema>
+export type ArchitectureViewResponse = z.infer<typeof ArchitectureViewResponseSchema>
+export type ArchitectureReviewResponse = z.infer<typeof ArchitectureReviewResponseSchema>
 export type PresenceResponse = z.infer<typeof PresenceSchema>
 export type PlanScheduleResponse = z.infer<typeof PlanScheduleResponseSchema>
 

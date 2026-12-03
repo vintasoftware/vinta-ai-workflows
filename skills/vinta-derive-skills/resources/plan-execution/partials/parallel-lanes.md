@@ -242,10 +242,10 @@ An implementer is held for the **whole phase**, not one turn of it: answering th
 <!-- block-end: LANE_SCHEDULER -->
 
 <!-- block-begin: TRACKING_DIR -->
-Tracking lives in a **directory**, not a single file: `{{PLAN_DIR}}/TRACKING_{plan-id}/`.
+Tracking lives in a **directory**, not a single file: `{plan-dir}/TRACKING_{plan-id}/`.
 
 ```
-{{PLAN_DIR}}/TRACKING_{plan-id}/
+{plan-dir}/TRACKING_{plan-id}/
 ├─ run.md                 # conductor-owned run state
 ├─ phase-{phase.id}.md    # one per executed phase
 └─ waves/wave-{N}.md      # one per completed wave integration
@@ -269,7 +269,7 @@ Tracking lives in a **directory**, not a single file: `{{PLAN_DIR}}/TRACKING_{pl
 
 **`waves/wave-{N}.md`** carries: which lane branches were merged, in what order, any conflicts and how they were resolved, and the outer-gate result on the merged tree.
 
-**Migrating a legacy single-file tracking.** A plan started before this layout has `{{PLAN_DIR}}/TRACKING_{plan-id}.md`. On resume: create the directory, split the existing content (run options + graph → `run.md`; each completed-phase entry → its own `phase-{id}.md`), `git rm` the old file, and continue. Say so in the resume report.
+**Migrating a legacy single-file tracking.** A plan started before this layout has `{plan-dir}/TRACKING_{plan-id}.md`. On resume: create the directory, split the existing content (run options + graph → `run.md`; each completed-phase entry → its own `phase-{id}.md`), `git rm` the old file, and continue. Say so in the resume report.
 
 **Deletion.** [Step 2](#step-2--final-report) deletes the whole directory (`git rm -r`) on the final integration branch, in one commit. The plan file stays.
 <!-- block-end: TRACKING_DIR -->

@@ -38,7 +38,7 @@ Today `implement-plan` *is* the orchestrator, written as a prompt. That prompt i
 
 **Non-goals, stated so they don't get built by accident:**
 
-- Authoring plans. `plan-feature` keeps that job; `vinta-ai-maestro` executes and reports back (§13.6).
+- Authoring plans. `plan-feature` keeps that job; `vinta-ai-maestro` executes and reports back (§13.6). Hosting the session that runs `create-spec`, `plan-feature` (§21) or prototype-lab's `build-prototype` (§22) is not authoring: the skill's agent writes every question and every artifact.
 - Multi-user access control. Runs are operator-owned; anyone who can reach the daemon can drive it, which is why it binds loopback behind a token.
 - Speculative execution — starting a node on a dependency that is reviewed-green but not yet merged. It would cut latency on deep chains, and it makes every rollback path a partial-rebase problem. Revisit only with a measured critical path (§13.3) showing it would pay.
 
@@ -156,7 +156,7 @@ Expressing parallel phase execution inside a single state machine would require 
   "$schema": "https://…/workflow.v1.schema.json",
   "schema_version": 1,
   "id": "bookmark-folders",
-  "plan_ref": "ai-plans/PLAN_bookmark-folders.md",
+  "plan_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md",
   "base_branch": "main",
 
   "defaults": { "harness": "claude-code", "model": "opus", "pipeline": "standard-phase" },
@@ -184,7 +184,7 @@ Expressing parallel phase execution inside a single state machine would require 
       "id": "p1",
       "name": "BookmarkFolder model + migration",
       "depends_on": [],
-      "prompt_ref": "ai-plans/PLAN_bookmark-folders.md#phase-1",
+      "prompt_ref": "ai-plans/2026-03-04-bookmark-folders/2026-03-04-BOOKMARK_FOLDERS_PLAN.md#phase-1",
       "touches": ["apps/bookmarks/models.py", "apps/bookmarks/migrations/"],
       "pipeline": "standard-phase",
       "gates": ["types", "unit"],
@@ -740,9 +740,11 @@ React + Vite, served by `vinta-ai-maestro ui` at `127.0.0.1` behind a random tok
 | Analytics | `#/runs/<run>/analytics`: where the run's time is going (§13.3), live — working time by pipeline step under filters (phase, wave, harness, crew member, model), a breakdown grouped by any of those, what each gate and chore cost, the critical path and lane idleness; open activities are timed against the page's clock and every figure says it is a floor. Once the run has ended the same page leads with the post-mortem (§13.6), drawn as a report with a short diagnosis. Served by `GET …/analytics` (the §13.3 split beside a flat list of every pipeline step, gate run, chore and integration step, each tagged with the phase's staffing at the time) and `GET …/postmortem` (the artifact on disk, through the same schema `plan-feature` reads). |
 | Changes | The node's whole diff, full page and linkable (`#/runs/<run>/nodes/<node>/changes`): a sticky file list, unified hunks with syntax highlighting and both line numbers. Served by `GET …/nodes/:nodeId/changes`, which the git unit answers from the lane's working tree while the lane holds the branch — uncommitted work included — and from the branch after that |
 | Terminal | `xterm.js` over WebSocket — PTY takeover and raw stream tailing |
-| Editor | `vinta-dag-editor` in edit mode (add node, draw dependency, set gates/harness/model/effort) plus `vinta-state-machine-editor` for pipelines |
-| Plans | §19's review page for a plan that has not run: the graph coloured by review state, each phase's brief, composed prompts and gates, its crew member and effort, the plan's markdown, a gate matrix, the projected schedule, comments anchored to any of them, and the conversation with the agent that wrote the plan |
+| Editor | `vinta-dag-editor` in edit mode (add node, draw dependency, set gates/harness/model/effort) plus `vinta-state-machine-editor` for pipelines. **Start run** for a saved, valid workflow — offered only with no unsaved edits, since the run reads the file on disk |
+| Plans | §19's review page for a plan that has not run: the graph coloured by review state, each phase's brief, composed prompts and gates, its crew member and effort, the plan's markdown, a gate matrix, the projected schedule, comments anchored to any of them, and the conversation with the agent that wrote the plan. Once the plan is approved and valid, **Start run**: `POST /api/runs` with the workflow, launched as a job under the `ui`'s own flags (§4), asked once and then opening the run's monitor. The request answers once the job reports the run under way, after its environment check, plan branch and lane worktrees, because a refusal there has no run to show; until then the button says that is what it waits for, with the seconds waited |
 | Logs | The daemon's own log (§13.8) — level, run, node and substring filters, following the tail. Its own section rather than a run panel, because the records worth reading most are the ones with no run to file them under |
+| New feature | `#/authoring`, a **New feature** section: a feature prompt, a harness, model and effort, and the list of authoring sessions with their status. `#/authoring/<id>` is one session (§21): its interview inline (the Interview view's component, against the `ui`'s mounted interview routes; while a round is open it takes the page's width and the transcript sits under it, and its columns follow its own width rather than the window's), the agent's transcript, a message box, Stop and Discard, any out-of-scope writes, and, once the spec is written, the spec rendered with **Generate plan** and, in a project set up for prototyping, **Build prototype** (§22). A prototype session shows **Open prototype**, its conversation with the agent, and **Approve prototype**. A plan session hands over to Plans when its plan validates |
+| Settings | `#/settings`: `.vinta-ai-workflows.yaml` as a form generated from its schema, with a YAML tab (§18.6). Bootstrap-owned fields are read-only with the skill that changes them named; a save is validated whole and refused on a stale read |
 | Interview | `interview.html`, served by `vinta-ai-maestro interview` (§20) rather than by `ui`: an agent's interview as a form, one decision per screen — the rail of groups and decisions, the decision with its context, explainer and option cards, the question panel for the agent — and a bar that moves between decisions and submits the round |
 
 The run view and the workflow editor are **the same component in two modes**, which is what keeps them from drifting into two different pictures of the same graph.
@@ -756,7 +758,7 @@ Transport: HTTP for commands and snapshots, one WebSocket for the event stream a
 ## 11. Security and data handling
 
 - Binds `127.0.0.1` by default. A random token is required on every request including the WebSocket upgrade. `--host` for remote access is explicit, printed with a warning, and never the default.
-- **Three tokens, one per kind of caller.** Each daemon mints the operator's token (the URL's, and the only one that opens the WebSocket or is forwarded by `ui` to a run's job), the run coordinator's, and the agents'. Lanes receive the agents' token as `VINTA_AI_MAESTRO_TOKEN`, and it reaches only what a lane calls: `POST`/`PUT`/`DELETE` on `/api/runs/:runId/leases…` (`with`), `POST /api/runs/:runId/gates` (`gate`), and the judge and guard hooks (`/permission`, `/guard`). Every other route answers it `403 agent_forbidden` — the §9 operations, `/amend`, `/exec`, `/pause`, `/stop`, the editor, and the reads. All three are registered with `redactValue`, so none reaches a log.
+- **Three tokens, one per kind of caller.** Each daemon mints the operator's token (the URL's, and the only one that opens the WebSocket or is forwarded by `ui` to a run's job), the run coordinator's, and the agents'. Lanes receive the agents' token as `VINTA_AI_MAESTRO_TOKEN`, and it reaches only what a lane calls: `POST`/`PUT`/`DELETE` on `/api/runs/:runId/leases…` (`with`), `POST /api/runs/:runId/gates` (`gate`), and the judge and guard hooks (`/permission`, `/guard`). Every other route answers it `403 agent_forbidden` — the §9 operations, `/amend`, `/exec`, `/pause`, `/stop`, the editor, and the reads. All three are registered with `redactValue`, so none reaches a log. A fourth kind is minted per prototype server (§22.4): it reaches one authoring session's `/prototype/*` routes and nothing else, it answers CORS only for that server's origin, and it is redacted the same way.
 - **No credentials, ever.** No API keys, no token storage, no login flows. Auth lives entirely in the harness CLIs the user already logged into.
 - Transcripts and gate logs contain repository contents verbatim. They stay inside the project under `.vinta-ai-maestro/` (gitignored), never in a global cache directory. `vinta-ai-maestro purge <run-id>` and a documented retention default.
 - Structured log fields carry opaque identifiers — run id, node id, session id — never file contents or record data.
@@ -1281,6 +1283,24 @@ A claude-code `PreToolUse` hook (`guard-hook`) is installed for every spawn in e
 - **opencode enforcement.** Its plugin API could host the guard before a call runs.
 - **A plan branch on a remote.** The reload reads the local ref, and a commit pushed from another machine is not fetched.
 
+### 18.6 Editing the configuration
+
+The **Settings** view (§10) edits `.vinta-ai-workflows.yaml`, the whole file and not only the two blocks a run reads. The file is the project's single source of truth for the bootstrap and every skill, and a person tuning a gate command should not need a second tool for the PR policy beside it.
+
+**The form is generated from the schema.** `vinta-ai-workflows-config.v1.schema.json` is bundled into maestro's build, and a test fails when the bundled copy differs from the root's. Objects become sections, enums become selects, booleans become toggles, strings and numbers become inputs, scalar lists become list editors, and keyed maps (`maestro.gates`, `maestro.resources`, `commands`) become keyed lists with add and remove. A `description` becomes the field's help text. A subtree the generator cannot draw faithfully (a `oneOf` with overlapping branches) falls back to an inline YAML editor for that subtree alone, not to a guess. The **YAML** tab is the file's text.
+
+**Bootstrap-owned fields are shown, not edited, in the form**: `schema_version`, `vinta_ai_workflows_version`, `last_synced_at`, `vendors`, `stacks`, `stack_specialist_agents`, `foundation_skills`, `foundation_agents`, `integrations`. Each one decides what is installed in `ai-tools/`, and changing it without re-running the skill that installs things leaves the file describing a project that does not exist. Each is labelled with that skill (`vinta-update-project-skills`). The YAML tab can still change them, and a save that does gets a warning that names the skill.
+
+**A save writes what changed, and keeps the file a person wrote.** As in §18.1's editor, the form sends the changed paths, not the document. The server applies them to the file's parsed `yaml` Document, which keeps comments, key order and quoting, and writes back the edited text. A save from the YAML tab replaces the text. Either way, before anything is written:
+
+- The result is validated against the bundled schema (Ajv, strict 2020-12, the same check `npm run validate-schemas` makes) and against `config/project-config.ts`'s own validation, which is the load a run does. Any issue refuses the save with each issue's path and rule, never the value (§11).
+- A read returns the file's content hash, and a save carries it. A file that changed since the read is refused `409 stale`, because an agent or a person in an editor may have written it meanwhile, and the page reloads it.
+- The write is atomic. A file that does not parse is shown in the YAML tab and is never overwritten from the form.
+
+`POST /api/settings/check` runs the same validation without writing, which is what the form's inline errors read. All settings routes take only the operator's token.
+
+**A save does not reach a live run.** A run reads the configuration from its plan branch (§18.2), and the page says so: a change reaches a running plan when it is committed and merged there. The page never commits. No file means a project that has not been bootstrapped, so the page says to run the bootstrap. It does not write a skeleton that would pass for the bootstrap's output.
+
 ## 19. Plan review
 
 A plan is cheapest to fix before anything has run, and a reviewer who sees only the markdown sees half of what will happen. The other half is three things: the graph, the prompts each agent will be sent, and the gates each phase must pass. Plan review puts all of it on one page and gives the reviewer a channel back to the agent that wrote the plan.
@@ -1305,7 +1325,7 @@ This does not make maestro a plan author, so the §1 non-goal stands. The agent 
 
 ### 19.2 The review document
 
-`ai-plans/<id>.review.json` sits beside the plan and is committed with it. It is generated from `src/review/document.ts` as `schemas/plan-review.v1.schema.json`. It holds:
+`<id>.review.json` sits beside the plan, in its feature folder (§21.3), and is committed with it. It is generated from `src/review/document.ts` as `schemas/plan-review.v1.schema.json`. It holds:
 
 - **Comments.** Each comment has an anchor: the plan, a section, a phase, a role's prompt, or a gate, optionally on a phase. It can carry a quote, replies, and a status of open or resolved.
 - **A conversation.** Messages and one approval.
@@ -1316,6 +1336,8 @@ A person's comment is a **draft** until it is sent. One "Send to agent" message 
 Every change is a pure function over the document. `src/review/store.ts` applies it as a read-modify-write under an exclusive lock file, with atomic writes. The daemon and the agent's CLI are separate processes editing one file, and the lock is what lets them do it safely. A review file that does not parse is never overwritten.
 
 **The browser writes only as the person.** A request body names no author; the route stamps `human`. The agent writes only through `review reply`. A page that could post as the agent would let anyone holding the token put words in its mouth that the agent would later read back as its own.
+
+**One protocol, two subjects.** §23.2's architecture review is this document, store, lock, listener and hosted claim on a second subject (`src/review/subject.ts`). The subject decides the reviewed document's suffix, the review's filename and schema, the key its id is kept under (`workflow_id` or `architecture_id`, in the file and in the handover alike), the page, and the per-machine state files' stem. A plan and its architecture share an id, the feature folder's name, so the architecture's lock and listener are `<id>.architecture.lock` and `<id>.architecture.listener.json`. `review open|wait|reply` take either document and pick the subject from its filename.
 
 ### 19.3 The agent's loop
 
@@ -1338,7 +1360,7 @@ The page polls the review every two seconds, along with a stamp of every file th
 
 ### 19.5 Not done here
 
-- **A hosted reviser.** When no agent is listening, messages wait. Spawning a harness to answer them would add an author maestro would have to permission. A §17-style adapter for that is the natural next step.
+- ~~**A hosted reviser.**~~ **Done in §21.4**: a hosted `plan-feature` session listens in place of `review wait`, under the `ui`'s permission.
 - **Multi-reviewer identity.** A comment's author is `human`, with an optional name. Runs are operator-owned (§1), and so are reviews.
 - **Line-anchored comments on the plan.** Anchors are headings, not lines. A heading survives the edits a review causes; a line number does not.
 
@@ -1370,5 +1392,293 @@ Both schemas are generated from `src/interview/document.ts`. The agent's loop is
 
 ### 20.4 Not done here
 
-- **Hosting the interviewer.** When no agent is running `wait`, a submitted round waits. Spawning a harness to read it would make maestro the author of the interview.
+- ~~**Hosting the interviewer.**~~ **Done in §21.** Maestro hosts a session for the interview; the skill's agent still writes every question, so maestro is still not the author.
 - **Editing a round from the page.** The person answers; the agent revises by writing the next round. A page that let the person rewrite a question would leave two authors of one file.
+
+---
+
+## 21. Hosted authoring
+
+A feature reaches maestro as a plan, and before this section every plan began in a terminal: a person opened their harness, invoked `create-spec`, answered its interview (in chat or on §20's page), invoked `plan-feature` on the spec, answered a second interview, opened §19's review and kept a session attached to it with `review wait`. The browser already held most of that work, but no part of it could start there, and a terminal had to stay attached throughout.
+
+Hosted authoring starts the whole path from the `ui`. A person types the feature, answers the spec interview on the page, presses **Generate plan**, answers the plan interview, and reviews the plan on §19's page while the same hosted session answers the review. This crosses two lines this document had drawn: §20.4 left *hosting the interviewer* undone, and §19.5 left *a hosted reviser* undone. It does not cross the §1 non-goal. **Maestro hosts the session; the skill still authors.** The skill's agent writes every question, every reply and every artifact; maestro starts the session, carries the person's answers to it, checks what it claims, and shows the result. Nothing in this section has maestro write a word of a spec or a plan.
+
+### 21.1 The session
+
+An **authoring session** is one hosted agent conversation running one skill in the main checkout: `create-spec`, `plan-architecture` (§23), or `plan-feature`. A lane is the wrong place for it, because a spec and a plan are written beside the code they describe, on the branch the person is on, and nothing about either needs isolation from a run. Its record is `.vinta-ai-maestro/authoring/<id>/session.json`: the skill, harness, model and effort; the permission it runs under; its status; the vendor's session id; its interview directory; its inputs (the spec for a plan or architecture session, and the prototype and architecture they were given); the artifacts it reported; and the session it was started from. The transcript is `transcript.jsonl` beside it, in the normalized entries a phase's transcript uses, so the run view's transcript renderer draws it unchanged. All of it lives in the project, gitignored, for §11's reasons. The feature prompt is the person's text about their codebase, so it is stored there and nowhere else. It is never logged, and `purge --authoring [<id>]` removes the record.
+
+**The brief names the skill by path.** Since workflow skills load only when invoked by name, the first turn says to follow `ai-tools/skills/<skill>/SKILL.md`. It quotes the person's feature prompt verbatim in a fence, gives the interview directory, and says the session is hosted, which is the contract in §21.2. The skill file must exist. A project without it is refused `skill_missing`, and the page prints the bootstrap command instead of a session that would improvise the skill from memory. The session's environment carries `VINTA_AI_MAESTRO_AUTHORING_SESSION=<id>`, which the skills read as the same signal.
+
+**Who works it is the person's choice.** The page offers the three adapters (§7) with a model and an effort, and remembers the last choice in the browser. The adapter is driven the way the coordinator is (`monitor/monitor.ts`): `spawn` with the brief, keep the vendor's session id, and `resumeSessionId` on every later turn, down `defaults.model_fallbacks` when a model is out of quota. It runs under the `ui`'s `--permission`, with `judged` dropping to `auto` as the coordinator's does (`judged` needs a run's hook). On claude-code the session gets a settings file whose deny rules keep the editing tools inside `project.ai_plans_dir` and its own interview directory (`scopeDenyRules` in `harness/read-access.ts`: the lane deny list with two corridors instead of one, dropped under `full` as a lane's is). The other two harnesses have no such file, and no harness scopes the shell, so the brief states the scope on all three and every turn is bracketed by `git status` snapshots. The page lists any path whose state moved during the turn outside the scope as a warning. The warning names the paths, never their contents.
+
+**A turn ends at its result.** The adapter is built without `backgroundWork` (§7): the session ends at the turn's first `result`, and the agent's process tree is killed with it, whatever the agent left running. Held open for background work as a lane's session is, a `find /` the CLI moved to the background kept a plan session `working` for minutes after it had written its round and its status block, and the turn the CLI then started for the scan's notification was one nobody asked for. The brief tells the agent to run every command in the foreground.
+
+**The brief names the interview schemas.** Each turn writes `interview-round.v1.schema.json` and `interview-answers.v1.schema.json` into the session's directory, serialized from the zod schemas §21.2's check uses, and the brief names both paths. They are the running maestro's own, so they cannot disagree with the check the way the repo's `schemas/` copy or its URL can across versions, and they need no network: an agent without a copy searched the disk for one.
+
+**One turn at a time, and none between turns.** Each session keeps a serial queue, as the coordinator does, so an answer and an operator message never share a turn. More than one session may exist per project, each with its own directory. While a session waits for a person, no process of it is alive, so a closed tab or a stopped `ui` loses nothing. A session recorded `working` whose turn is gone after a `ui` restart becomes `interrupted`. Resuming it sends "your last turn was cut off; read the interview directory and continue". A vendor that has forgotten the session (§15.4) gets a cold brief that also points at the interview directory. The rounds and answers there are the record of what was asked and decided, so a lost conversation costs a re-read and loses no decisions.
+
+Statuses: `starting`, `working`, `awaiting_answers`, `awaiting_review`, `awaiting_feedback` (§22), `interrupted`, `stalled`, `done`, `failed`, `cancelled`.
+
+### 21.2 The turn-based interview
+
+§20's agent loop blocks in `interview wait` inside one long turn, which is right for a session a person runs in a terminal and wrong for a hosted one: it pins a live process to every unanswered round and loops on a harness's command timeout. A hosted session ends its turn instead, and the answers start the next one. The contract is written once, in the `interview-ui` skill's *Hosted by maestro* section, so the brief points at it rather than restating it:
+
+- The surface is decided: the browser. No surface question, no `interview start|wait|stop`, no URL to share. The page is the `ui`'s.
+- No question goes through chat or the harness's question tool, because no person reads the terminal. Every question for the person is a decision in a round.
+- A turn ends with a status block. `status: AWAITING_ANSWERS` with `round: NN` after writing a round. `status: DONE` with `artifacts:` once the artifact is written. `status: BLOCKED` with a one-line `reason:` when it cannot go on.
+
+**The block is a claim, and maestro checks it against the files.** `AWAITING_ANSWERS` holds only when `rounds/round-NN.json` parses under `interview-round.v1` and has no answers. `DONE` holds only when each artifact exists inside `project.ai_plans_dir`, after following symlinks. For a plan session that means the markdown and its `workflow.json`, and the workflow passes §19.4's `validate`. Both claims, and `AWAITING_REVIEW`, also hold only when every Mermaid diagram in the files parses (`src/mermaid/check.ts`, the library the page draws with): fences in Markdown, in a round's fields and in the `docs/` explainers it points at, and an architecture's `diagrams[]`. A failure names the file, the JSON path or line, and the token Mermaid stopped at (`round-02.json: /groups/2/decisions/1/context (line 1): Mermaid: syntax error on diagram line 3: unexpected DESCR, …`). `interview wait` refuses such a round the same way outside a hosted session. On the page, a diagram that still fails to draw is shown as its source under a warning, with Mermaid's error a click away. A claim that does not hold is answered once, in the same session, with what failed by location (`round-03.json: /groups/1/decisions/0/input: required`, `validate: 2 issues`), never with the file's text. A second failure makes the session `stalled`, with the reason on the page and a box to message the agent or retry. A turn that ends with no block, or with a question tool call as its last act (`src/questions` reads it as it reads a phase's), is answered the same way: once with the contract, then `stalled`.
+
+**Answers resume the session.** The interview routes are §20.2's app (`createInterviewApp`), mounted in the `ui` under `/api/authoring/:id/interview` behind the operator's token rather than a token of its own. Validation, write-once and `409` are unchanged. A submission writes `answers/round-NN.json` and queues the turn "Round NN is answered: `<path>`". The `interview` CLI is unchanged for the terminal path. `interview start` inside a hosted session (the environment variable is set) is refused `hosted_session`, because a second server on the same directory would take answers the host never relays.
+
+**The person may talk to the agent between rounds.** A message box sends free text as the next turn, prefixed "From the operator:", which the skill treats as interview input. The page offers **Stop** (cut the running turn; the session is `interrupted`) and **Discard** (`cancelled`; the record stays until purged).
+
+### 21.3 From spec to plan
+
+**Every feature has a folder.** Each artifact written for one feature sits in `<ai_plans_dir>/<date>-<feature-kebab>/`. That covers the spec, the architecture (§23), the plan, the workflow, the reviews and the run's tracking. Every file keeps its full stem, so a file moved out of its folder still says what it is:
+
+```
+ai-plans/2026-03-04-bookmark-folders/
+  2026-03-04-BOOKMARK_FOLDERS_SPEC.md
+  2026-03-04-bookmark-folders.architecture.json
+  2026-03-04-BOOKMARK_FOLDERS_ARCHITECTURE.md
+  2026-03-04-bookmark-folders.architecture-review.json
+  2026-03-04-BOOKMARK_FOLDERS_PLAN.md
+  2026-03-04-bookmark-folders.workflow.json
+  2026-03-04-bookmark-folders.review.json
+  TRACKING_2026-03-04-bookmark-folders/
+```
+
+`create-spec` makes the folder. Every later skill writes into the folder of the spec it was given. The workflow's id is the folder's name, so the workflow store (`daemon/workflows.ts`) looks for a workflow in three places, in order: its own folder, then flat in `ai-plans/` (a plan written before folders existed), then any other folder. The id rule still bounds every path, because folder names come from `readdir` and never from a request. A new workflow saved from the editor is written into its id's folder. Plan review, the hosted reviewer and a run's start all resolve a workflow through the store, and a review document is the sibling of the workflow it reviews. A flat legacy plan keeps working where it is: nothing moves a committed file.
+
+A `create-spec` session that ends `done` shows its spec rendered from the artifact, beside **Generate plan**. That starts a `plan-feature` session with the spec as its input and the spec session as its origin. Harness and model start from the spec session's and can be changed. `plan-feature`'s Step 0 has the same browser surface `create-spec`'s has, and reads the spec first, so its rounds hold the decisions a plan adds (phase granularity, flag, rollout, staffing) rather than the spec's again. Where the project has the `plan-architecture` skill, the same panel offers **Plan architecture** (§23.1), the optional step that settles the structure before the plan.
+
+A plan session's `DONE` is checked as above, and then the session does not end. It becomes the plan's reviewer (§21.4), its status `awaiting_review`, and the page hands over to `#/plans/<workflow-id>`.
+
+### 21.4 The hosted reviser
+
+§19.3's listener is a terminal session beating a heartbeat while it blocks in `review wait`. A hosted plan session is the listener without the block. Its claim is written into the same `.vinta-ai-maestro/reviews/<id>.listener.json` as `host: { kind: 'authoring', session: <id> }`, and the page shows a fourth state, **hosted**, beside listening, working and away. When the person sends ("Send to agent"), the `ui` marks the message delivered under the review lock, as `review wait` does. It then queues a turn carrying the JSON object `review wait` would have printed, so the skill's handling of a message is one piece of text whichever way it arrives. The agent answers through `review reply` and edits the plan as §19.3 describes. §19.2's authorship rule is unchanged: the browser writes only as the person, and only the agent's `review reply` writes as the agent. It ends the turn `status: AWAITING_REVIEW`. An approval ends it `status: DONE`, and the session with it.
+
+A reviewer's blocks are checked like any other (§21.2). `AWAITING_REVIEW` holds only for a session that reviews a plan, and only while its workflow still passes `validate`. A reviewer's `DONE` lists no artifacts and holds only once the review is approved. A message sent while the session is stalled or interrupted waits in the review: a Retry whose turn ends `AWAITING_REVIEW` picks it up. Discard releases the claim.
+
+**One listener per plan.** While a hosted claim stands, `review wait` from another process is refused `hosted_listener`, naming the session. `--take-over` releases the claim, and the hosted session ends `done` with `review_taken_over`. A claim whose session is `failed` or `cancelled` is not a claim.
+
+**Any plan can get one.** A plan with no listener shows **Host an agent here** on the away state, beside the `review wait` command it already prints. It starts a `plan-feature` session briefed to review this plan: no interview, straight to `awaiting_review`. So a plan written in a terminal can still be reviewed with nobody keeping that terminal attached.
+
+### 21.5 Not done here
+
+- **Starting the run from the authoring page.** An approved plan is run from the Plans and Runs views as before.
+- **Write scoping on codex and opencode.** Their writes outside the scope are reported, not refused (§21.1).
+- **Concurrent authoring across projects.** One project per daemon (§1) holds here too.
+- **Editing a round from the page.** §20.4's reason stands.
+
+---
+
+## 22. Hosted prototyping
+
+A spec says what a feature does. It cannot show what a person clicks, sees next, or loses when a screen is empty, and a plan written from the spec alone is where those gaps first surface, usually in a phase's review. [vinta-prototype-lab](https://github.com/vintasoftware/vinta-prototype-lab) builds the missing piece: clickable screens made from the project's own components, the flow between them, the states each one can be in, and comments pinned to the elements they are about. Its `build-prototype` skill writes one.
+
+This section puts that step between §21.3's spec and its plan, and makes it a conversation. The person clicks through the prototype in prototype-lab's own viewer and talks to the agent from a **Maestro** tab in the viewer's side panel. Each message carries what the person was looking at: the screen and its state, the picked component, the comment, the viewport and frame size. The agent changes the prototype in place, and the viewer reloads it. Once the prototype is agreed, the plan session reads it as the UI the plan has to build.
+
+It is optional at every point. A project without prototype-lab sees nothing of it, and a spec can still go straight to **Generate plan**. The §1 line holds as it does in §21: maestro hosts the session and relays the conversation, and the skill's agent writes every screen, every comment and every reply.
+
+### 22.1 Where it sits
+
+A `create-spec` session that ends `done` in a project set up for prototyping (§22.6) shows **Build prototype** beside **Generate plan**. It starts a hosted session that runs prototype-lab's `build-prototype` skill. The session takes the spec as its input and the spec session as its origin, and its harness, model and effort default to the spec session's. It runs in four stages:
+
+1. **Interview.** The skill's "ask before building" becomes rounds on the page (§21.2). The spec answers most of it, so a round holds only what the spec leaves open: which states each screen has, and whether to use real feature components or the design system only.
+2. **Build.** The agent writes `prototypes/<slug>/` and ends `status: DONE` with the folder's `prototype.md` listed. Maestro checks the claim (§22.2) and starts the prototype server (§22.3).
+3. **Feedback.** The session is `awaiting_feedback`. The page shows **Open prototype**, and the conversation runs in the viewer's Maestro tab (§22.4), turn by turn (§22.5).
+4. **Approval.** **Approve prototype** gives the agent a closing turn. The session ends `done`, the server stops, and the page offers **Generate plan** with the prototype as an input (§22.7).
+
+The session statuses gain `awaiting_feedback`, which sits beside `awaiting_answers` and `awaiting_review` as a state where no process is alive and the session waits for a person.
+
+### 22.2 The session
+
+**The skill is prototype-lab's, not this repo's.** `npx prototype-lab install-skill` copies it into the project. The brief names it by path, as §21.1 does. Maestro looks in `ai-tools/skills/build-prototype/`, then `.claude/skills/` and `.agents/skills/`, where `install-skill` puts it by default. If none has it, the session is refused `skill_missing`, and the page prints `npx prototype-lab install-skill --target ai-tools/skills`.
+
+**The brief adapts a skill that knows nothing of maestro.** `create-spec` and `plan-feature` read the hosted signal themselves; `build-prototype` does not. So the brief carries what the skill would otherwise get wrong:
+
+- It points at `interview-ui`'s *Hosted by maestro* section for the status blocks and the rounds (§21.2).
+- It maps the skill's step 1, "ask in one message", onto a round. It gives the spec's path and says to read it first and ask only what it leaves open.
+- It replaces step 0's "suggest installing it" with `status: BLOCKED`. §22.6's checks make that rare.
+- It replaces step 9's viewer checks, which need a browser the agent does not have, with the project's type check and linter over the new files. The viewer's checks are the person's, from the tab, and every message the tab sends carries the viewer's Problems list (§22.4).
+- It says to end every feedback turn with the reply to the person as plain text, then the status block (§22.5).
+
+**Writes stay inside the prototypes folder.** The scope is the prototypes directory from the project's `prototype-lab.config.ts` (`prototypes/` by default) plus the session's interview directory. On claude-code these are the two corridors of the deny rules (§21.1). Screens import the project's components and do not edit them. A change a screen needs in a shared component becomes a line in `prototype.md` for the plan, not an edit. `ai_plans_dir` is outside this scope: a prototype session writes no spec and no plan.
+
+**`DONE` is checked against the folder and the build.** The claim holds when all of these hold:
+
+- the listed `prototype.md` exists inside the prototypes directory, after following symlinks;
+- its folder has at least one screen under `screens/`;
+- `prototype-lab build --out-dir .vinta-ai-maestro/authoring/<id>/build` succeeds.
+
+The build compiles every screen, so a syntax error, a bad import or a missing default export fails it. A failure is answered by location only, as §21.2 does: the file and line of the build's first error, never the code around it. The folder's slug is recorded on the session as `prototype`.
+
+### 22.3 The prototype server
+
+**Maestro runs `prototype-lab dev`, one server per session.** On a checked `DONE`, the `ui` starts `npx prototype-lab dev --port <port>` in the project root as its own child. The port is the first free one from 6007. Maestro reads the address the server prints rather than assuming the port, because a project config may set its own.
+
+**The server listens on loopback only.** prototype-lab's `--host` is a switch that adds the network, so maestro never passes it. A server that prints a `Network:` address anyway, because the project's own config sets `server.host`, is stopped and the start fails `server_failed`, with the reason in its log: its pages carry the tab's token, and its screens the project's code. The child's environment carries three values for the tab (§22.4):
+
+- `VITE_VINTA_AI_MAESTRO_URL`: the daemon's origin.
+- `VITE_VINTA_AI_MAESTRO_SESSION`: the session id.
+- `VITE_VINTA_AI_MAESTRO_TOKEN`: the scoped token.
+
+The server's output goes to `prototype-lab.log` in the session directory, not to the daemon log, since a compile error quotes the screen.
+
+**It stays up across turns.** The agent edits screens while the person watches, and the viewer reloads each edit as it lands. It stops when the session ends `done`, on Discard, and when the `ui` stops. After a `ui` restart, an `awaiting_feedback` session has no server, and its page shows **Start prototype server** in place of **Open prototype**. A new server mints a new token, which makes the old tab's token stop working.
+
+**Open prototype** goes to `<server>/#/p/<slug>` with the side panel on the Maestro tab.
+
+### 22.4 The Maestro tab
+
+**The tab ships inside maestro, as the `vinta-ai-maestro/prototype-lab` export.** Its `maestroTabs(env)` returns a tab list for prototype-lab's `tabs` option. A project adds `vinta-ai-maestro` to its devDependencies, adds the tab to its tabs module, and passes that module's own `import.meta.env`:
+
+```tsx
+// prototype-lab.tabs.tsx — and `tabs: './prototype-lab.tabs.tsx'` in prototype-lab.config.ts
+import { definePanelTabs } from 'vinta-prototype-lab'
+import { maestroTabs } from 'vinta-ai-maestro/prototype-lab'
+
+export default definePanelTabs([...maestroTabs(import.meta.env) /*, the project's own tabs */])
+```
+
+The project's module reads the environment, not the tab. Vite pre-bundles a dependency once, and the browser caches that bundle as immutable. An `import.meta.env` read inside the tab would keep the first server's token after maestro restarted the server with a new one, and every request would then be refused. The project's own module is transformed afresh by each server, so it always carries the running server's token.
+
+It is a native React tab written against prototype-lab's `PrototypeLabApi`, and imports nothing but React and prototype-lab. Maestro declares `react` ≥ 19 and `vinta-prototype-lab` ≥ 0.6.1 as **optional** peer dependencies, so a project that runs maestro with `npx` and never prototypes installs neither. The sources are under `packages/vinta-ai-maestro/prototype-lab/`, compiled with their own tsconfig into `dist/prototype-lab/`, apart from the daemon and the `ui`, so neither can import the other. Installing maestro as a devDependency does bring its native modules (`node-pty`, `better-sqlite3`) into the project's install: one package and one version to keep in step, rather than a second package to publish. The tab's styles ship compiled under their own class prefix and read prototype-lab's shadcn tokens, so the tab matches the viewer's chrome without the project's Tailwind having to scan `node_modules`.
+
+The daemon a tab talks to may still be another release than the project's devDependency, when the person runs maestro with `npx`. So the tab declares the protocol version it speaks, and the daemon refuses a mismatch with `protocol_mismatch`, naming `vinta-ai-maestro` as the package to update.
+
+**Outside a maestro session the tab does nothing.** Without the three environment values, the server was started by hand. The tab then says so and explains how to start a session from maestro, and does not go looking for a daemon.
+
+**It holds a token scoped to one session, never the operator's.** A `VITE_` value is readable by anything that loads the dev server's modules, so the operator token, which drives runs, must not be one. The scoped token is minted when the server starts and is held in the `ui`'s memory only. It authorizes the session's `/api/authoring/<id>/prototype/*` routes and nothing else, and it stops working when the session leaves `working`, `awaiting_feedback`, `stalled` and `interrupted`. Those routes answer CORS for exactly the origin of the server maestro started.
+
+**A message carries references, built from the API's state.** The composer starts with one reference for what is on stage, and **Add** stacks another, so one message can compare two screens or point at three buttons. Typing `@` offers the prototype's screens, its anchor ids and its comment ids. Each reference is one of these:
+
+| Reference | Read from | Carries |
+|---|---|---|
+| `screen` | `screen`, `screenId`, `variant`, `version` | prototype slug, screen id, variant and its label, title, the screen's source file, the version picked |
+| `component` | `component`, `componentTree`, the picked element | the selector the URL uses, the anchor id when the selector starts with one, the component name, its source `file:line` from the dev server's stamp (`data-proto-src`), its accessible name |
+| `comment` | `notes`, `selectedNoteId` | id, kind, status, title, target, screen |
+| `frame` | `viewport`, `deviceFrame`, `zoom`, `toggles.canvas` | viewport, width × height, zoom, whether the canvas is open |
+
+Every message also carries the prototype's Problems list (`prototype.issues`) when it is not empty. The agent cannot see the viewer, so this is how it learns what the viewer reports.
+
+**A reply drives the viewer.** The agent's reply is markdown. A link whose target is `prototype:` becomes a chip that moves the viewer through the API:
+
+- `prototype:?screen=choose-time&variant=no-slots` shows that screen state.
+- `&component=book-follow-up` also picks a component.
+- `&viewport=mobile` also switches the viewport.
+- `prototype:?note=home-primary-action` shows that comment's screen and picks the comment.
+
+So "I moved the primary action, [here](prototype:?screen=review&component=confirm-booking&viewport=mobile)" is one click to check. A target that is not in the prototype is drawn struck through with "not in the prototype", and clicking it throws nothing.
+
+The tab shows the conversation, the session's state (working, waiting for you, stalled with a link to the maestro page's Retry), messages queued behind a running turn, and **Approve prototype**. It follows the session over server-sent events and polls as a fallback, as §20.2's page does.
+
+### 22.5 The conversation
+
+**The conversation lives beside the session.** It is stored in `prototype-chat.jsonl` in the session directory: one entry per message, with its id, who wrote it (the person or the agent), its text, its references and its time. Like the feature prompt, it is the person's text about their product. It stays in the project, gitignored, and is never logged. `purge --authoring` removes it with the record.
+
+**A message becomes a turn.** `POST /api/authoring/<id>/prototype/messages` appends the message and queues a turn headed "From the designer, on the prototype:". The turn carries a fenced JSON object: `kind: prototype_messages`, the prototype's slug, and the undelivered messages, each with its text, references and problems. Messages sent while a turn runs are carried together in the next one, so the agent reads them in order and answers once. The maestro page shows the same conversation beside the transcript, and its message box sends there too, as a message with no references.
+
+**The agent answers in place.** It edits the screens, the doc and `annotations.json` inside its scope. When something is the person's call rather than the agent's, it can pin a `question` comment, which then shows on the screen it is about. It ends the turn with the reply to the person as its last text, followed by `status: AWAITING_FEEDBACK`. Maestro takes that text, minus the block, from the transcript as the agent's entry in the conversation. `AWAITING_FEEDBACK` holds only for a prototype session, and only while the prototype still builds (§22.2). A claim that fails is answered once and then stalls the session, as in §21.2.
+
+**Approval closes it.** **Approve prototype**, in the tab or on the page, records the approval and queues a turn. That turn tells the agent the prototype is agreed and asks it to set `prototype.md`'s `status` to `Agreed` and end with `status: DONE`. That `DONE` lists no artifacts and holds only after an approval, as a reviewer's does (§21.4). The session ends `done`, the server stops, and the token stops working.
+
+### 22.6 Setup and refusals
+
+**A project opts in with `integrations.prototype-lab: enabled`** in `.vinta-ai-workflows.yaml`. It is an integration in AGENTS.md's sense: an external tool whose CLI installs its own skills. So it gets a bootstrap question (group D.2), its Step 0.5 emission, and a CHANGELOG entry, and no content of the tool's is bundled here. Bootstrap never installs the packages. It prints the install command when `vinta-prototype-lab` is missing, and once it is there runs the tool's own `install-skill`, which copies `build-prototype` and `build-guided-tour` and keeps a copy that is already there:
+
+```bash
+npm install --save-dev vinta-prototype-lab vinta-ai-maestro
+npx prototype-lab install-skill --target ai-tools/skills
+```
+
+It also prints the tabs module above, for the team to add. The index the page reads carries the flag. With it off, **Build prototype** is not shown, and a create request for a prototype session is refused `prototyping_disabled`. With it on, starting a session checks the setup and refuses with what to fix:
+
+- `prototype_lab_missing`: `vinta-prototype-lab` does not resolve from the project root, or it is older than 0.6.1.
+- `skill_missing`: the `build-prototype` skill is in none of the three places (§22.2).
+- `prototype_tab_missing`: the config names no tabs module, or that module does not import `vinta-ai-maestro/prototype-lab`.
+
+### 22.7 Into the plan
+
+**Generate plan** on an approved prototype session starts a `plan-feature` session with two inputs, the spec and the prototype folder, and with the prototype session as its origin. A spec session with an approved prototype offers the same button, with its latest approved prototype ticked by default. The create request's `prototype` field takes the folder's path. Only a plan or architecture session (§23.1) takes one, and the folder must be inside the prototypes directory, after following symlinks, and hold a `prototype.md`; otherwise the request is refused `prototype_missing`. The record keeps it as `inputs.prototype`. The plan's write scope is unchanged, so the prototype is read-only to it.
+
+The plan brief names the folder as the agreed UI:
+
+- Read `prototype.md` and the screens before the interview.
+- Phases that build UI name the screen ids and anchor ids they build, so a phase's review can open the prototype on the thing it checks.
+- The open questions and the shared-component notes in `prototype.md` become plan decisions, not assumptions.
+
+`plan-feature`'s skill gains a short *When a prototype is given* section that says the same for the terminal path.
+
+### 22.8 Not done here
+
+- **Screenshots in a message.** A message carries references and the agent reads the files. A PNG of the frame would need prototype-lab to return one as a `Blob`, where today `downloadPng` only saves it. That is a prototype-lab change to make once references prove not enough.
+- **A generic agent tab in prototype-lab.** The tab is maestro's. If a second host wants one, the transport is the seam to extract.
+- **Changing a prototype after its plan exists.** A new **Build prototype** starts a new session. An agreed prototype is changed in a terminal, and the plan is amended as before.
+- **Editing the project's components from a prototype session.** §22.2's scope keeps the session in the prototypes folder.
+- **Hosting `build-guided-tour`.** The tour is written for a finished prototype, from a terminal.
+- **Write scoping on codex and opencode.** As §21.5 says.
+
+---
+
+## 23. Architecture
+
+Between an agreed spec (and prototype) and a plan sit decisions a plan otherwise makes silently, phase by phase: where the feature lives, which components it adds or changes, how data flows, what the data model becomes, and which option on each was chosen. The `plan-architecture` skill makes them with the person and records them as a document the person reviews and approves before the plan is written. The step is optional. **Generate plan** still works straight from a spec or a prototype.
+
+§1's non-goal holds as in §21: the skill's agent writes the architecture, and maestro hosts it, checks it, renders it and serves its review.
+
+### 23.1 Where it sits
+
+```
+spec ──► [prototype] ──► [architecture] ──► plan ──► run
+```
+
+A finished `create-spec` session, and an approved prototype session, show **Plan architecture** beside **Generate plan** when the project's index says the skill is installed (`skills['plan-architecture']`). It starts a `plan-architecture` session (id prefix `arch-`) with the spec as its input, the prototype folder when there is one, and the session it came from as its origin. A create request for `plan-architecture` without a spec is invalid. Its `prototype` is checked as §22.7's is.
+
+The session interviews the way `plan-feature` does (§21.2), with Mermaid in its rounds' `context` and per-option explainers, and HTML explainers only where Mermaid cannot carry a comparison. Its write scope is a plan session's: the plans directory and its interview directory.
+
+### 23.2 The document and its page
+
+`<id>.architecture.json` sits in the feature folder (§21.3) and follows `schemas/architecture.v1.schema.json`, generated from `src/architecture/document.ts` (`architecture:schema:gen`, checked by `architecture:schema:check` and a test). It is diagram-first. `diagrams[]` holds every Mermaid diagram once, typed `context`, `container`, `component`, `sequence`, `data`, `state`, `deployment` or `other`. The sections point at diagrams by id:
+
+- `summary`, and `context` with its actors;
+- `components`, each with what the feature does to it (`new`, `changed`, `unchanged`, `removed`), its responsibility, boundary, interfaces, dependencies and paths;
+- `flows`, each with the use cases it covers;
+- `data_model`: entities, fields, invariants and migrations, each migration marked reversible or not;
+- `decisions`: ADRs with every option weighed (at least two), pros and cons, the chosen one, consequences, reversibility, and what they affect;
+- `risks`, `open_questions` (each with a default), `traceability` to the spec and prototype, and `build_order`.
+
+`checkArchitecture` adds what a JSON Schema cannot say:
+
+- ids are unique across the document;
+- every reference resolves;
+- a section's diagram is of the right kind;
+- an accepted decision chooses exactly one option;
+- a trace to a prototype needs a prototype input.
+
+Issues are reported by JSON path, never with the document's text.
+
+**The Markdown is rendered.** `vinta-ai-maestro architecture render <json>` writes `<date>-<FEATURE>_ARCHITECTURE.md` beside it from `src/architecture/render.ts`, deterministically. `architecture validate <json> [--json]` reports the issues and whether the `.md` on disk is exactly what `render` would write. That freshness check is how a hosted claim (§23.3) knows the person reads what the JSON says. `architecture schema` prints the schema.
+
+**The page** is `#/architectures/<id>`. It is listed under the plans on the Plans page and has tabs: Overview (summary, context diagram, actors), Components (structural diagrams, components, build order), Flows, Data, Decisions (each ADR with its options side by side, the chosen one marked), and Risks & questions. Every section, item and diagram takes a comment. Its review is §19's protocol on the architecture subject (§19.2): `<id>.architecture-review.json` beside the document, generated as `schemas/architecture-review.v1.schema.json`, with anchors `architecture`, `section`, `item {section, id}` and `diagram {id}`. The routes are `src/daemon/architectures.ts`: `GET /api/architectures`, `GET /api/architectures/:id` (the document, its issues, the Markdown's path and whether it is fresh), and the review routes §19's page has. Ids come from a `readdir` listing of the plans directory, flat or one folder deep, so a request names no path. The page polls the review and a stamp of the JSON and the Markdown, as §19.3's does.
+
+### 23.3 The hosted session and its claims
+
+An architecture session's `DONE` must list the `.architecture.json`, and every listed architecture is checked: it parses, `checkArchitecture` finds nothing, its inputs exist, and the `.md` beside it is fresh. A failed claim is answered by location, as in §21.2. Once the claim holds, the session becomes the architecture's reviewer, as a plan session does (§21.4), and the page hands over to `#/architectures/<id>`. **Host an agent here** on an unattended architecture review starts a `plan-architecture` session on it (`POST /api/authoring/reviews` with `architecture` in place of `workflow`; `architecture_missing` when there is none).
+
+A reviewer's `DONE` holds only when the review is approved, the document says `"status": "agreed"`, and the `.md` was rendered again after that edit. The approval is what the agent records in the document, so a plan never starts from an architecture whose file still says `draft`.
+
+### 23.4 Into the plan
+
+An approved architecture session shows **Generate plan**. It starts `plan-feature` with the spec, the prototype when there was one, and the architecture as `inputs.architecture`. A spec session that already has an approved architecture ticks it by default. The create request's `architecture` field takes a repo-relative `.architecture.json` inside the plans directory that parses, and only a plan session takes one. Anything else is refused `architecture_missing`. The brief names it as the approved architecture and points at the skill's *When an architecture is given* section.
+
+**The plan is checked against it.** Each phase of a plan built from an architecture carries an `**Architecture**:` line naming, in backticks, the components it builds and any decisions, flows or entities it follows. A plan session's `DONE` fails when a component the architecture marks `new`, `changed` or `removed` is on no phase's line, or when a line names an id the architecture does not have (`architectureCoverage` in `src/authoring/claims.ts`). Ids, not prose, because a phrase can be checked only by guessing.
+
+### 23.5 Not done here
+
+- **Editing an agreed architecture from the plan.** The plan reads it and never edits it. A change goes back to the architecture's review, and a plan already written is amended as before.
+- **Diagram editing on the page.** Diagrams are Mermaid in the JSON, and the agent edits them. A comment anchors to a diagram, not a node inside one.
+- **Coverage of decisions and flows.** The check requires every changed component on some phase. A decision or flow no phase names is the reviewer's call, not a refusal.
+- **An architecture without a spec.** The skill stops and points at `create-spec`.

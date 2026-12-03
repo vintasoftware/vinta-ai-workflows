@@ -1,0 +1,26 @@
+{
+  "name": "vinta-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end test of the whole vinta-ai-workflows flow: a sample project is bootstrapped, specced, prototyped, planned and built by real agents through maestro, and the run is recorded to video.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "e2e": "node src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "biome check src tests"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "playwright": "1.64.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.12",
+    "@types/node": "^22.20.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.0"
+  }
+}

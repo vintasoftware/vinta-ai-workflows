@@ -1,0 +1,78 @@
+{
+  "name": "todos-lists-tags-due",
+  "title": "TODOs with lists, tags and due dates",
+  "subtitle": "A local TODOs app over SQLite behind React Router server functions, built by agents from spec to shipped, with independent features in parallel lanes",
+  "template": "react-router",
+  "model": "claude-sonnet-5-5",
+  "bootstrap": {
+    "project": "todos-app",
+    "decisions": [
+      "Vendors: Claude Code only. Project name `todos-app`, default branch `main`, plans dir `ai-plans`. No code host (no remote): agents open no PRs — the schema values for branches only / local.",
+      "Commands: build `npm run build`, unit tests `npm test`, type check `npm run typecheck` (as `commands.typecheck`, and wherever the schema puts a static check). No e2e.",
+      "Foundation skills: `create-spec`, `plan-feature`, `open-pr-from-context`, `interview-ui` (required), `plan-architecture`, the plan-execution family (`implement-plan` and its sub-skills, `amend-plan`), `write-unit-test`, `deslop-comments`, `thermo-nuclear-code-quality-review` and whatever those require. Disable `add-e2e-test` and the rest.",
+      "Integrations: `prototype-lab: enabled`, `pr-review-canvas: disabled`.",
+      "Maestro: the bootstrap's normal `maestro:` section, with gates from the commands.",
+      "Worktrees: the option that provisions lanes with dependencies (`npm ci`), working with the `file:.vendor/…tgz` dependency. `run_options.implement-plan.max_parallel_lanes: 3`, `parallel_phases: true`. `agent_models` unset."
+    ]
+  },
+  "spec": {
+    "prompt": "A local TODOs app with lists, tags and due dates. Todos live in lists I create, rename and delete, picked from a sidebar. A todo can be marked done, renamed, deleted, given tags I can filter by, and an optional due date; overdue todos stand out and a list can be sorted by due date. Everything is kept in a SQLite file on the server, read and written only through React Router loaders and actions. Single user, no login.\n\nEvery control has an accessible name, and these ones exactly: the sidebar's \"New list\" button, whose name field is labelled \"List name\" and saves on Enter; the todo form's fields \"New todo\", \"Tags\" (comma-separated) and \"Due date\" (a date input), and its \"Add todo\" button; each todo's checkbox \"Done: <title>\"; a \"Sort by due date\" control; and one \"Filter by <tag>\" control per tag."
+  },
+  "prototype": {
+    "notes": "Desktop first. Show the sidebar with lists, a list with tags and due dates (one overdue), the tag filter, sorting by due date, and the first-run state.",
+    "feedback": "The sidebar needs the list states too: New list opening an inline name field, renaming a list in place, and deleting a list with a confirmation that says how many todos go with it. Also show a todo row being edited (title, tags, due date)."
+  },
+  "architecture": {
+    "notes": "Keep it inside the React Router app: no separate API server. The parallel phases must not collide, so settle the storage seam and the routes each feature owns.",
+    "comment": "Keep every SQLite read and write in one storage module that the loaders and actions call, so the lists, tags and due-date lanes share one seam instead of each opening the database its own way."
+  },
+  "plan": {
+    "notes": "No feature flag. Staff three claude-sonnet-5-5 implementers. After a shared storage and layout foundation, build lists, tags and due dates as independent phases in the same wave, so they run side by side in parallel lanes. Keep the accessible names the spec fixes."
+  },
+  "answers": [
+    { "match": "who (is|are|will).*(use|using)", "pick": ["One person"] },
+    { "match": "(today|currently|right now).*(track|keep|manage)|how .*today", "text": "A notes file with a heading per project. Nothing sorts by date, overdue things get buried, and tags are just words I search for." },
+    { "match": "hypothesis|success|how will (we|you) know", "text": "If we build this, I stop missing due dates: nothing overdue goes unnoticed for more than a day. It did not work if I still keep the notes file." },
+    { "match": "journey|walk ?through|scenario", "text": "I open the app on my Work list, add 'Send the invoice' due Friday tagged billing, sort by due date, filter by the billing tag, and tick the done ones. Later I create a Home list from the sidebar and rename it to Household." }
+  ],
+  "defaultText": "Keep it simple: a single person on their own machine, no accounts, nothing beyond what the feature description says.",
+  "expect": {
+    "parallelWave": true,
+    "maxRunMinutes": 90
+  },
+  "demo": [
+    { "do": "caption", "text": "Create a list from the sidebar" },
+    { "do": "click", "target": { "role": "button", "name": "New list", "exact": true } },
+    { "do": "type", "target": { "label": "List name", "exact": true }, "text": "Work" },
+    { "do": "press", "key": "Enter" },
+    { "do": "expect", "target": { "role": "link", "name": "/^Work\\b/" } },
+    { "do": "click", "target": { "role": "link", "name": "/^Work\\b/" } },
+    { "do": "caption", "text": "Add todos with tags and due dates, one of them overdue" },
+    { "do": "type", "target": { "label": "New todo", "exact": true }, "text": "Send the invoice" },
+    { "do": "type", "target": { "label": "Tags", "exact": true }, "text": "billing" },
+    { "do": "fill", "target": { "label": "Due date", "exact": true }, "value": "2099-03-14" },
+    { "do": "click", "target": { "role": "button", "name": "Add todo", "exact": true } },
+    { "do": "expect", "target": { "text": "Send the invoice", "exact": true } },
+    { "do": "type", "target": { "label": "New todo", "exact": true }, "text": "Review the contract" },
+    { "do": "type", "target": { "label": "Tags", "exact": true }, "text": "legal" },
+    { "do": "fill", "target": { "label": "Due date", "exact": true }, "value": "2020-01-15" },
+    { "do": "click", "target": { "role": "button", "name": "Add todo", "exact": true } },
+    { "do": "type", "target": { "label": "New todo", "exact": true }, "text": "Pay the contractor" },
+    { "do": "type", "target": { "label": "Tags", "exact": true }, "text": "billing, urgent" },
+    { "do": "click", "target": { "role": "button", "name": "Add todo", "exact": true } },
+    { "do": "expect", "target": { "text": "Pay the contractor", "exact": true } },
+    { "do": "caption", "text": "Sort by due date: the overdue todo comes first" },
+    { "do": "click", "target": { "text": "Sort by due date", "exact": true } },
+    { "do": "caption", "text": "Filter by a tag" },
+    { "do": "click", "target": { "label": "Filter by billing", "exact": true } },
+    { "do": "expect", "target": { "text": "Review the contract", "exact": true }, "state": "hidden" },
+    { "do": "caption", "text": "Mark one done" },
+    { "do": "check", "target": { "role": "checkbox", "name": "Done: Send the invoice", "exact": true } },
+    { "do": "restart" },
+    { "do": "caption", "text": "After a restart, the list, the todos and the done mark are all still there" },
+    { "do": "expect", "target": { "text": "Pay the contractor", "exact": true } },
+    { "do": "expect", "target": { "role": "checkbox", "name": "Done: Send the invoice", "exact": true }, "state": "checked" },
+    { "do": "wait", "ms": 2500 },
+    { "do": "caption", "text": "" }
+  ]
+}

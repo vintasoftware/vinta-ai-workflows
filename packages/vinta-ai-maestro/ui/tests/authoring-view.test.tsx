@@ -1,0 +1,694 @@
+/**
+ * The New feature page (§21) on screen.
+ *
+ * The authoring client is an in-memory double: the wire and the host are
+ * covered against real routes in `tests/authoring.test.ts`, and what this file
+ * asserts is the page — that starting a session sends the person's words and
+ * choices, that a project without the skill is told how to install it instead
+ * of being offered a session, and that a session's stall, its out-of-scope
+ * writes, its spec and its controls each show as what they are — and that a
+ * finished spec offers Generate plan, a plan session hands over to its review,
+ * and the review page's chat shows a hosted reviewer and can start one.
+ */
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { afterEach, expect, test } from 'vitest'
+import type { PrototypeView } from '../../src/authoring/prototype-wire.ts'
+import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest } from '../../src/authoring/wire.ts'
+import { InterviewRoundSchema } from '../../src/interview/document.ts'
+import type { InterviewState } from '../../src/interview/wire.ts'
+import type { PresenceResponse } from '../../src/daemon/schemas.ts'
+import type { HostReviewRequest } from '../../src/authoring/wire.ts'
+import { AuthoringList, AuthoringView, withViewerLinks } from '../src/Authoring.tsx'
+import { ReviewChat } from '../src/ReviewChat.tsx'
+import { AuthoringRefused, type AuthoringClient } from '../src/authoring-client.ts'
+import type { InterviewClient } from '../src/interview-client.ts'
+
+// Radix's checkbox measures itself with ResizeObserver when it sits in a form,
+// and jsdom has none.
+globalThis.ResizeObserver ??= class {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+} as unknown as typeof ResizeObserver
+
+afterEach(() => {
+  cleanup()
+  location.hash = ''
+  localStorage.clear()
+})
+
+const record = (overrides: Partial<AuthoringRecord> = {}): AuthoringRecord => ({
+  version: 1,
+  id: 'spec-20261129-abcdef',
+  skill: 'create-spec',
+  harness: 'claude-code',
+  model: 'claude-opus-5-5',
+  effort: null,
+  permission: 'auto',
+  status: 'awaiting_answers',
+  vendor_session: 'v1',
+  interview_dir: '.vinta-ai-workflows/interviews/spec-20261129-abcdef',
+  prompt: 'Tag orders so ops can filter them.',
+  inputs: {},
+  artifacts: [],
+  origin: null,
+  review: null,
+  prototype: null,
+  approved_at: null,
+  delivered: 0,
+  round: 1,
+  reason: null,
+  claim_failures: 0,
+  out_of_scope: [],
+  created_at: '2026-11-29T10:00:00.000Z',
+  updated_at: '2026-11-29T10:00:00.000Z',
+  ...overrides,
+})
+
+const EMPTY_INTERVIEW: InterviewState = { rounds: [], latest: null, current: null }
+
+/** One round waiting for answers, the shape `create-spec` writes. */
+const OPEN_ROUND = InterviewRoundSchema.parse({
+  schema_version: 1,
+  round: 1,
+  interview: { slug: 'order-tags', title: 'Order tags — spec interview', skill: 'create-spec' },
+  groups: [
+    {
+      id: 'A',
+      title: 'Problem',
+      decisions: [
+        {
+          id: 'A1',
+          title: 'Who is the primary user of order tags?',
+          short: 'Primary user',
+          input: { type: 'single', options: [{ value: 'ops', label: 'Internal ops staff' }] },
+        },
+      ],
+    },
+  ],
+})
+
+function interviewDouble(open = false): InterviewClient {
+  return {
+    state: async () =>
+      open
+        ? {
+            rounds: [{ round: 1, title: OPEN_ROUND.interview.title, kind: null, answered: false, error: null }],
+            latest: 1,
+            current: 1,
+          }
+        : EMPTY_INTERVIEW,
+    round: async () => {
+      if (open) return OPEN_ROUND
+      throw new Error('no rounds')
+    },
+    answers: async () => {
+      throw new Error('no answers')
+    },
+    submit: async () => '',
+    doc: async () => '',
+    docUrl: () => '',
+  }
+}
+
+interface Double extends AuthoringClient {
+  readonly created: CreateSessionRequest[]
+  readonly hosted: HostReviewRequest[]
+  readonly sent: string[]
+  readonly calls: string[]
+}
+
+function double(
+  options: {
+    index?: Partial<AuthoringIndex>
+    session?: AuthoringRecord | (() => AuthoringRecord)
+    artifact?: string
+    roundOpen?: boolean
+    prototype?: PrototypeView | (() => PrototypeView)
+  } = {},
+): Double {
+  const current = (): AuthoringRecord | undefined =>
+    typeof options.session === 'function' ? options.session() : options.session
+  const self: Double = {
+    created: [],
+    hosted: [],
+    sent: [],
+    calls: [],
+    index: async () => ({
+      sessions: current() === undefined ? [] : [current() as AuthoringRecord],
+      plansDir: 'ai-plans',
+      skills: { 'create-spec': true, 'plan-architecture': false, 'plan-feature': true, 'build-prototype': false },
+      bootstrap: 'npx vinta-ai-workflows install',
+      permission: 'auto',
+      prototyping: { enabled: false, missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
+      ...options.index,
+    }),
+    create: async (request) => {
+      self.created.push(request)
+      return record({ status: 'starting', ...(request.skill === 'plan-feature' ? { id: 'plan-20261129-abcdef' } : {}) })
+    },
+    hostReview: async (request) => {
+      self.hosted.push(request)
+      return record({ id: 'plan-20261129-abcdef', skill: 'plan-feature', status: 'starting' })
+    },
+    detail: async () => ({ session: current() ?? record(), transcript: [] }),
+    artifact: async () => options.artifact ?? '',
+    message: async (_id, text) => {
+      self.sent.push(text)
+    },
+    stop: async () => {
+      self.calls.push('stop')
+      return record({ status: 'interrupted' })
+    },
+    discard: async () => {
+      self.calls.push('discard')
+      return record({ status: 'cancelled' })
+    },
+    retry: async () => {
+      self.calls.push('retry')
+    },
+    interview: () => interviewDouble(options.roundOpen ?? false),
+    prototype: async () => {
+      const view = typeof options.prototype === 'function' ? options.prototype() : options.prototype
+      if (view === undefined) throw new Error('no prototype')
+      return view
+    },
+    approvePrototype: async () => {
+      self.calls.push('approve-prototype')
+    },
+    startPrototypeServer: async () => {
+      self.calls.push('start-prototype-server')
+      return 'http://127.0.0.1:6007'
+    },
+  }
+  return self
+}
+
+test('starts a spec session with the prompt and the chosen harness, model and effort', async () => {
+  const client = double()
+  const page = render(<AuthoringList authoring={client} />)
+  const start = page.container.querySelector('[data-action="start-session"]') as HTMLButtonElement
+  expect(start.disabled).toBe(true)
+
+  fireEvent.change(page.container.querySelector('[data-field="prompt"]') as Element, {
+    target: { value: 'Tag orders so ops can filter them.' },
+  })
+  fireEvent.change(page.container.querySelector('[data-field="harness"]') as Element, { target: { value: 'codex' } })
+  fireEvent.change(page.container.querySelector('[data-field="model"]') as Element, { target: { value: 'gpt-6.1-terra' } })
+  fireEvent.change(page.container.querySelector('[data-field="effort"]') as Element, { target: { value: 'high' } })
+  await waitFor(() => expect(start.disabled).toBe(false))
+  fireEvent.click(start)
+
+  await waitFor(() => expect(location.hash).toBe('#/authoring/spec-20261129-abcdef'))
+  expect(client.created).toEqual([
+    {
+      skill: 'create-spec',
+      harness: 'codex',
+      model: 'gpt-6.1-terra',
+      effort: 'high',
+      prompt: 'Tag orders so ops can filter them.',
+    },
+  ])
+  expect(JSON.parse(localStorage.getItem('vinta-ai-maestro.authoring.choice') ?? '{}')).toEqual({
+    harness: 'codex',
+    model: 'gpt-6.1-terra',
+    effort: 'high',
+  })
+})
+
+test('a project without the skill is told how to install it, and cannot start', async () => {
+  const client = double({ index: { skills: { 'create-spec': false, 'plan-architecture': false, 'plan-feature': false, 'build-prototype': false } } })
+  const page = render(<AuthoringList authoring={client} />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring="skill-missing"]')).not.toBeNull())
+  expect(page.container.textContent).toContain('npx vinta-ai-workflows install')
+  fireEvent.change(page.container.querySelector('[data-field="prompt"]') as Element, { target: { value: 'x' } })
+  fireEvent.change(page.container.querySelector('[data-field="model"]') as Element, { target: { value: 'm' } })
+  expect((page.container.querySelector('[data-action="start-session"]') as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('lists sessions with their status', async () => {
+  const page = render(<AuthoringList authoring={double({ session: record({ status: 'stalled' }) })} />)
+  await waitFor(() => expect(page.container.querySelector('[data-session="spec-20261129-abcdef"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-session-status="stalled"]')).not.toBeNull()
+  expect(page.container.textContent).toContain('Tag orders so ops can filter them.')
+})
+
+test('an open round gets the page’s width, and the transcript moves under it', async () => {
+  const client = double({ session: record({ status: 'awaiting_answers', round: 1 }), roundOpen: true })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-decision="A1"]')).not.toBeNull())
+  const layout = page.container.querySelector('[data-authoring-layout]')
+  expect(layout?.getAttribute('data-authoring-layout')).toBe('stacked')
+  expect(layout?.className).not.toContain('grid-cols')
+})
+
+test('with no round open, the interview and the transcript sit side by side', async () => {
+  const client = double({ session: record({ status: 'working', round: null }) })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring-layout]')).not.toBeNull())
+  expect(page.container.querySelector('[data-authoring-layout]')?.getAttribute('data-authoring-layout')).toBe('split')
+})
+
+test('a stalled session says why, lists out-of-scope writes, and offers Retry', async () => {
+  const client = double({
+    session: record({ status: 'stalled', reason: 'question_tool', out_of_scope: ['src/orders.py'] }),
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring="reason"]')).not.toBeNull())
+  expect(page.container.textContent).toContain('asked a question in its terminal')
+  expect(page.container.querySelector('[data-authoring="out-of-scope"]')?.textContent).toContain('src/orders.py')
+  expect(page.container.querySelector('[data-action="stop"]')).toBeNull()
+  fireEvent.click(page.container.querySelector('[data-action="retry"]') as Element)
+  await waitFor(() => expect(client.calls).toEqual(['retry']))
+})
+
+test('a working session can be stopped and messaged', async () => {
+  const client = double({ session: record({ status: 'working', round: null }) })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="stop"]')).not.toBeNull())
+  fireEvent.change(page.container.querySelector('[data-field="message"]') as Element, {
+    target: { value: 'Ops also need bulk tagging.' },
+  })
+  fireEvent.click(page.container.querySelector('[data-action="send"]') as Element)
+  await waitFor(() => expect(client.sent).toEqual(['Ops also need bulk tagging.']))
+  fireEvent.click(page.container.querySelector('[data-action="stop"]') as Element)
+  await waitFor(() => expect(client.calls).toEqual(['stop']))
+})
+
+test('a done session renders its spec and closes the message box', async () => {
+  const client = double({
+    session: record({ status: 'done', round: null, artifacts: ['ai-plans/tags-spec.md'] }),
+    artifact: '# Order tags\n\nOps tag orders.',
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring-spec] h1')?.textContent).toBe('Order tags'))
+  expect((page.container.querySelector('[data-field="message"]') as HTMLTextAreaElement).disabled).toBe(true)
+  expect(page.container.querySelector('[data-action="discard"]')).toBeNull()
+})
+
+test('an unknown session says so', async () => {
+  const client = double()
+  const missing: AuthoringClient = {
+    ...client,
+    detail: async () => {
+      throw new AuthoringRefused('unknown_session')
+    },
+  }
+  const page = render(<AuthoringView authoring={missing} sessionId="spec-20261129-000000" />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring="unknown"]')).not.toBeNull())
+})
+
+test('a done spec offers Generate plan, started from the spec session’s harness and model', async () => {
+  const client = double({
+    session: record({ status: 'done', round: null, effort: 'high', artifacts: ['ai-plans/tags-spec.md'] }),
+    artifact: '# Order tags',
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate]') as HTMLElement
+  expect((form.querySelector('[data-field="model"]') as HTMLInputElement).value).toBe('claude-opus-5-5')
+  fireEvent.change(form.querySelector('[data-field="notes"]') as Element, { target: { value: 'Behind a flag.' } })
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(location.hash).toBe('#/authoring/plan-20261129-abcdef'))
+  expect(client.created).toEqual([
+    {
+      skill: 'plan-feature',
+      harness: 'claude-code',
+      model: 'claude-opus-5-5',
+      effort: 'high',
+      prompt: 'Behind a flag.',
+      spec: 'ai-plans/tags-spec.md',
+      origin: 'spec-20261129-abcdef',
+    },
+  ])
+})
+
+test('a plan session hands over to its review page when the plan is written, and only then', async () => {
+  let status: AuthoringRecord['status'] = 'working'
+  const plan = (): AuthoringRecord =>
+    record({
+      id: 'plan-20261129-abcdef',
+      skill: 'plan-feature',
+      prompt: '',
+      inputs: { spec: 'ai-plans/tags-spec.md' },
+      status,
+      round: null,
+      review: status === 'awaiting_review' ? 'ai-plans/2026-11-29-tags.workflow.json' : null,
+    })
+  const client = double({ session: plan })
+  const page = render(<AuthoringView authoring={client} sessionId="plan-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="stop"]')).not.toBeNull())
+  expect(page.container.textContent).toContain('Plan for tags-spec.md')
+
+  status = 'awaiting_review'
+  fireEvent.click(page.container.querySelector('[data-action="stop"]') as Element)
+  await waitFor(() => expect(location.hash).toBe('#/plans/2026-11-29-tags'))
+  cleanup()
+
+  // Coming back to a session already in review shows the link and stays put.
+  location.hash = '#/authoring/plan-20261129-abcdef'
+  const again = render(<AuthoringView authoring={client} sessionId="plan-20261129-abcdef" />)
+  await waitFor(() => expect(again.container.querySelector('[data-action="open-review"]')).not.toBeNull())
+  expect(location.hash).toBe('#/authoring/plan-20261129-abcdef')
+})
+
+function chat(presence: PresenceResponse, onHost?: (choice: unknown) => Promise<string | null>) {
+  return render(
+    <ReviewChat
+      review={null}
+      presence={presence}
+      documentPath="ai-plans/2026-11-29-tags.workflow.json"
+      onSend={async () => true}
+      onReveal={() => {}}
+      {...(onHost === undefined ? {} : { onHost })}
+      error={null}
+    />,
+  )
+}
+
+test('the review chat names a hosted reviewer and links its session', () => {
+  const page = chat({ state: 'hosted', session: 'plan-20261129-abcdef', status: 'working' })
+  const note = page.container.querySelector('[data-presence="hosted"]') as HTMLElement
+  expect(note.querySelector('a')?.getAttribute('href')).toBe('#/authoring/plan-20261129-abcdef')
+  expect(note.textContent).toContain('is working on your last message')
+})
+
+test('an unattended review offers Host an agent here beside the command', async () => {
+  const hosted: unknown[] = []
+  const page = chat({ state: 'away', lastSeenAt: null }, async (choice) => {
+    hosted.push(choice)
+    return hosted.length === 1 ? 'A maestro session already answers this review.' : null
+  })
+  expect(page.container.textContent).toContain('vinta-ai-maestro review wait ai-plans/2026-11-29-tags.workflow.json')
+  fireEvent.click(page.container.querySelector('[data-action="host-agent"]') as Element)
+  const form = page.container.querySelector('[data-host-agent]') as HTMLElement
+  const start = form.querySelector('[data-action="start-host"]') as HTMLButtonElement
+  expect(start.disabled).toBe(true)
+  fireEvent.change(form.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(start)
+  await waitFor(() => expect(form.textContent).toContain('already answers this review'))
+  fireEvent.click(start)
+  await waitFor(() => expect(page.container.querySelector('[data-host-agent]')).toBeNull())
+  expect(hosted).toEqual([
+    { harness: 'claude-code', model: 'opus', effort: null },
+    { harness: 'claude-code', model: 'opus', effort: null },
+  ])
+})
+
+// §22: Build prototype, and a prototype session's panel.
+
+const doneSpec = () => record({ status: 'done', round: null, artifacts: ['ai-plans/tags-spec.md'] })
+
+test('a done spec offers Build prototype only in a project set up for it, and says what is missing', async () => {
+  const ready = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { prototyping: { enabled: true, missing: null, prototypesDir: 'prototypes' } },
+  })
+  const page = render(<AuthoringView authoring={ready} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="build-prototype"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="build-prototype"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="prototype"]') as HTMLElement
+  fireEvent.change(form.querySelector('[data-field="notes"]') as Element, { target: { value: 'Phone first.' } })
+  fireEvent.click(form.querySelector('[data-action="start-prototype"]') as Element)
+  await waitFor(() => expect(ready.created).toHaveLength(1))
+  expect(ready.created[0]).toMatchObject({
+    skill: 'build-prototype',
+    prompt: 'Phone first.',
+    spec: 'ai-plans/tags-spec.md',
+    origin: 'spec-20261129-abcdef',
+  })
+  cleanup()
+
+  const halfway = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { prototyping: { enabled: true, missing: 'prototype_tab_missing', prototypesDir: 'prototypes' } },
+  })
+  const second = render(<AuthoringView authoring={halfway} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(second.container.querySelector('[data-authoring="prototype-setup"]')).not.toBeNull())
+  expect(second.container.querySelector('[data-authoring="prototype-setup"]')?.textContent).toContain('vinta-ai-maestro/prototype-lab')
+  expect(second.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+  cleanup()
+
+  // A project that did not opt in hears nothing of it, set up or not.
+  for (const missing of ['prototype_lab_missing', null] as const) {
+    const off = double({
+      session: doneSpec(),
+      artifact: '# Order tags',
+      index: { prototyping: { enabled: false, missing, prototypesDir: 'prototypes' } },
+    })
+    const none = render(<AuthoringView authoring={off} sessionId="spec-20261129-abcdef" />)
+    await waitFor(() => expect(none.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+    expect(none.container.querySelector('[data-authoring="prototype-setup"]')).toBeNull()
+    expect(none.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+    cleanup()
+  }
+})
+
+// §22.7: an approved prototype is the plan's second input.
+
+const approvedPrototype = () =>
+  record({
+    id: 'proto-20261130-abcdef',
+    skill: 'build-prototype',
+    status: 'done',
+    prompt: '',
+    round: null,
+    origin: 'spec-20261129-abcdef',
+    inputs: { spec: 'ai-plans/tags-spec.md' },
+    prototype: 'prototypes/order-tags',
+    approved_at: '2026-11-30T01:00:00.000Z',
+    artifacts: ['prototypes/order-tags/prototype.md'],
+  })
+
+test('Generate plan on a spec with an approved prototype takes it, ticked by default', async () => {
+  const ticked = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { sessions: [doneSpec(), approvedPrototype()] },
+  })
+  const page = render(<AuthoringView authoring={ticked} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  await waitFor(() => expect(form.querySelector('[data-field="prototype"]')).not.toBeNull())
+  expect(form.textContent).toContain('prototypes/order-tags')
+  fireEvent.change(form.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(ticked.created).toHaveLength(1))
+  expect(ticked.created[0]).toMatchObject({
+    skill: 'plan-feature',
+    spec: 'ai-plans/tags-spec.md',
+    prototype: 'prototypes/order-tags',
+    origin: 'spec-20261129-abcdef',
+  })
+  cleanup()
+
+  const unticked = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { sessions: [doneSpec(), approvedPrototype()] },
+  })
+  const second = render(<AuthoringView authoring={unticked} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(second.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(second.container.querySelector('[data-action="generate-plan"]') as Element)
+  const plain = second.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  await waitFor(() => expect(plain.querySelector('[data-field="prototype"]')).not.toBeNull())
+  fireEvent.click(plain.querySelector('[data-field="prototype"]') as Element)
+  fireEvent.change(plain.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(plain.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(unticked.created).toHaveLength(1))
+  expect(unticked.created[0]).not.toHaveProperty('prototype')
+  cleanup()
+
+  // A prototype not yet approved is not offered.
+  const pending = double({
+    session: doneSpec(),
+    artifact: '# Order tags',
+    index: { sessions: [doneSpec(), { ...approvedPrototype(), status: 'awaiting_feedback', approved_at: null }] },
+  })
+  const third = render(<AuthoringView authoring={pending} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(third.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  fireEvent.click(third.container.querySelector('[data-action="generate-plan"]') as Element)
+  expect(third.container.querySelector('[data-field="prototype"]')).toBeNull()
+})
+
+test('an approved prototype session offers Generate plan from itself', async () => {
+  const done = double({ session: approvedPrototype(), prototype: { ...feedback(), status: 'done', approved_at: '2026-11-30T01:00:00.000Z', server: null } })
+  const page = render(<AuthoringView authoring={done} sessionId="proto-20261130-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-action="build-prototype"]')).toBeNull()
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  fireEvent.change(form.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(done.created).toHaveLength(1))
+  expect(done.created[0]).toMatchObject({
+    skill: 'plan-feature',
+    spec: 'ai-plans/tags-spec.md',
+    prototype: 'prototypes/order-tags',
+    origin: 'proto-20261130-abcdef',
+  })
+})
+
+const prototypeSession = (overrides: Partial<AuthoringRecord> = {}) =>
+  record({
+    id: 'proto-20261130-abcdef',
+    skill: 'build-prototype',
+    status: 'awaiting_feedback',
+    prompt: '',
+    round: null,
+    inputs: { spec: 'ai-plans/tags-spec.md' },
+    prototype: 'prototypes/order-tags',
+    artifacts: ['prototypes/order-tags/prototype.md'],
+    ...overrides,
+  })
+
+const feedback = (overrides: Partial<PrototypeView> = {}): PrototypeView => ({
+  session: 'proto-20261130-abcdef',
+  status: 'awaiting_feedback',
+  prototype: 'prototypes/order-tags',
+  slug: 'order-tags',
+  approved_at: null,
+  server: { url: 'http://127.0.0.1:6007', entry: 'http://127.0.0.1:6007/#/p/order-tags' },
+  chat: [
+    { id: 'm-1', from: 'agent', text: 'Built the **list**.', references: [], problems: [], at: '2026-11-30T00:00:00.000Z' },
+    {
+      id: 'm-2',
+      from: 'person',
+      text: 'Move the filter up',
+      references: [
+        { type: 'component', screen: 'list', variant: 'default', selector: 'tag-filter', anchor: 'tag-filter', component: 'Button', source: null, name: null },
+        { type: 'frame', viewport: 'mobile', width: 390, height: 844, zoom: 'fit', canvas: false },
+      ],
+      problems: [],
+      at: '2026-11-30T00:00:01.000Z',
+    },
+  ],
+  queued: 1,
+  ...overrides,
+})
+
+test('a prototype session opens the prototype, shows the conversation and approves', async () => {
+  const client = double({ session: prototypeSession(), prototype: feedback() })
+  const page = render(<AuthoringView authoring={client} sessionId="proto-20261130-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring-prototype]')).not.toBeNull())
+  expect(page.container.querySelector('h1, [data-view="authoring-session"]')?.textContent).toContain('Prototype of tags-spec.md')
+  const open = page.container.querySelector('[data-action="open-prototype"]') as HTMLAnchorElement
+  expect(open.href).toBe('http://127.0.0.1:6007/#/p/order-tags')
+  expect(open.target).toBe('_blank')
+  const entries = [...page.container.querySelectorAll('[data-field="prototype-chat"] > li')]
+  expect(entries.map((entry) => entry.getAttribute('data-from'))).toEqual(['agent', 'person'])
+  expect(entries[0]?.querySelector('strong')?.textContent).toBe('list')
+  expect([...(entries[1]?.querySelectorAll('[data-reference]') ?? [])].map((chip) => chip.textContent)).toEqual([
+    '#tag-filter',
+    'mobile 390×844',
+  ])
+  expect(page.container.querySelector('[data-field="queued"]')?.textContent).toContain('1 message waiting')
+
+  const confirm = window.confirm
+  window.confirm = () => true
+  try {
+    fireEvent.click(page.container.querySelector('[data-action="approve-prototype"]') as Element)
+    await waitFor(() => expect(client.calls).toContain('approve-prototype'))
+  } finally {
+    window.confirm = confirm
+  }
+})
+
+test('a prototype session without its server offers to start it', async () => {
+  const client = double({ session: prototypeSession(), prototype: feedback({ server: null }) })
+  const page = render(<AuthoringView authoring={client} sessionId="proto-20261130-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="start-prototype-server"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-action="open-prototype"]')).toBeNull()
+  fireEvent.click(page.container.querySelector('[data-action="start-prototype-server"]') as Element)
+  await waitFor(() => expect(client.calls).toContain('start-prototype-server'))
+})
+
+test('the agent’s prototype: links open the running viewer at what they name', () => {
+  const server = { url: 'http://localhost:6007', entry: 'http://localhost:6007/#/p/order-tags' }
+  const text = 'See [the filter](prototype:?screen=list&component=order-card/Button~1&viewport=mobile), [empty](prototype:?screen=list&variant=empty) and [the question](prototype:?note=q1).'
+  expect(withViewerLinks(text, { server, slug: 'billing/refunds' })).toBe(
+    'See [the filter](http://localhost:6007/#/p/billing/refunds/list?component=order-card%2FButton~1), [empty](http://localhost:6007/#/p/billing/refunds/list/empty) and **the question**.',
+  )
+  expect(withViewerLinks(text, { server: null, slug: 'order-tags' })).toBe('See **the filter**, **empty** and **the question**.')
+})
+
+const ARCH = 'ai-plans/2026-11-29-tags/2026-11-29-tags.architecture.json'
+const withArchitectureSkill = {
+  skills: { 'create-spec': true, 'plan-architecture': true, 'plan-feature': true, 'build-prototype': false },
+}
+
+test('a done spec offers Plan architecture where the project has the skill', async () => {
+  const without = double({ session: record({ status: 'done', round: null, artifacts: ['ai-plans/tags-spec.md'] }) })
+  const plain = render(<AuthoringView authoring={without} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(plain.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  expect(plain.container.querySelector('[data-action="plan-architecture"]')).toBeNull()
+  cleanup()
+
+  const client = double({
+    session: record({ status: 'done', round: null, artifacts: ['ai-plans/tags-spec.md'] }),
+    index: withArchitectureSkill,
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="plan-architecture"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="plan-architecture"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="architecture"]') as HTMLElement
+  fireEvent.click(form.querySelector('[data-action="start-architecture"]') as Element)
+  await waitFor(() => expect(client.created).toHaveLength(1))
+  expect(client.created[0]).toMatchObject({ skill: 'plan-architecture', spec: 'ai-plans/tags-spec.md', origin: 'spec-20261129-abcdef' })
+})
+
+test('an architecture session hands over to the architecture’s review page', async () => {
+  let status: AuthoringRecord['status'] = 'working'
+  const architecture = (): AuthoringRecord =>
+    record({
+      id: 'arch-20261129-abcdef',
+      skill: 'plan-architecture',
+      prompt: '',
+      inputs: { spec: 'ai-plans/tags-spec.md' },
+      status,
+      round: null,
+      review: status === 'awaiting_review' ? ARCH : null,
+    })
+  const client = double({ session: architecture })
+  const page = render(<AuthoringView authoring={client} sessionId="arch-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="stop"]')).not.toBeNull())
+  expect(page.container.textContent).toContain('Architecture for tags-spec.md')
+  status = 'awaiting_review'
+  fireEvent.click(page.container.querySelector('[data-action="stop"]') as Element)
+  await waitFor(() => expect(location.hash).toBe('#/architectures/2026-11-29-tags'))
+})
+
+test('an approved architecture offers Generate plan, carrying the architecture and the prototype', async () => {
+  const client = double({
+    session: record({
+      id: 'arch-20261129-abcdef',
+      skill: 'plan-architecture',
+      prompt: '',
+      status: 'done',
+      round: null,
+      inputs: { spec: 'ai-plans/tags-spec.md', prototype: 'prototypes/order-tags' },
+      review: ARCH,
+      artifacts: [ARCH],
+    }),
+    index: withArchitectureSkill,
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="arch-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="generate-plan"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-action="plan-architecture"]')).toBeNull()
+  fireEvent.click(page.container.querySelector('[data-action="generate-plan"]') as Element)
+  const form = page.container.querySelector('[data-authoring-generate="plan"]') as HTMLElement
+  expect((form.querySelector('[data-field="architecture"]') as HTMLElement).getAttribute('data-state')).toBe('checked')
+  fireEvent.click(form.querySelector('[data-action="start-plan"]') as Element)
+  await waitFor(() => expect(client.created).toHaveLength(1))
+  expect(client.created[0]).toMatchObject({
+    skill: 'plan-feature',
+    spec: 'ai-plans/tags-spec.md',
+    prototype: 'prototypes/order-tags',
+    architecture: ARCH,
+    origin: 'arch-20261129-abcdef',
+  })
+})

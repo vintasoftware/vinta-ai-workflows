@@ -11,6 +11,7 @@ import {
   snapshot,
   statusEvent,
 } from './fixtures.ts'
+import { holdersCaption } from '../src/Run.tsx'
 import { cardColorOf, cardLabelOf, renderApp, textOf, toneOf } from './render-app.tsx'
 import { startStubDaemon, type StubDaemon } from './stub-daemon.ts'
 
@@ -717,6 +718,36 @@ test('a running node’s card carries its step, the edges follow the run, and th
     'db-a',
   ])
   expect(container.querySelector('[data-pools-strip] [data-action="show-all"]')).toBe(null)
+})
+
+/**
+ * An e2e run showed the lane pool at `3 / 3` captioned `idle` while p2, p3 and
+ * p4 ran: the count is the live pool, the names the journal's lease rows.
+ */
+test('a pool card’s caption agrees with its count', async () => {
+  const stub = await startStubDaemon({
+    runs: [runSummary()],
+    snapshots: {
+      [RUN_ID]: snapshot({
+        nodes: [node('p2', 'running'), node('p3', 'running'), node('p4', 'running')],
+        resources: [
+          resource('lane', 3, 3, ['p2', 'p3', 'p4']),
+          resource('test-suite', 2, 2, ['p2']),
+          resource('db-a', 1, 1),
+          resource('db-b', 1, 0),
+        ],
+      }),
+    },
+  })
+  daemon = stub
+  const { container } = renderApp(stub, RUN_ROUTE)
+
+  const caption = (id: string): string => textOf(container, `[data-pools-strip] [data-resource="${id}"] [data-holders]`)
+  await waitFor(() => expect(caption('lane')).toBe('held by p2, p3, p4'))
+  expect(textOf(container, '[data-pools-strip] [data-resource="lane"] [data-occupancy]')).toBe('3 / 3')
+  expect(caption('test-suite')).toBe('held by p2 and 1 more')
+  expect(caption('db-a')).toBe('1 held')
+  expect(holdersCaption({ held: 0, holders: [] })).toBe('idle')
 })
 
 test('the pools panel shows the two that matter now, and the rest in a dialog', async () => {

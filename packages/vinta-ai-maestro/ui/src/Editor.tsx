@@ -65,6 +65,7 @@ import {
 } from './editor-model.ts'
 import { EditorDag } from './EditorDag.tsx'
 import { EditorPipeline } from './EditorPipeline.tsx'
+import { StartRun } from './StartRun.tsx'
 import { EmptyNote, ErrorNote, Hint, Panel } from './Panel.tsx'
 
 const REFUSALS: Readonly<Record<string, string>> = {
@@ -154,6 +155,9 @@ export function EditorView({
   const [notice, setNotice] = useState<string | null>(null)
   const [refused, setRefused] = useState<{ message: string; issues: readonly Issue[] } | null>(null)
   const [saved, setSaved] = useState(false)
+  // Edited since it was loaded or last saved. A run reads the file on disk, so
+  // **Start run** waits for a save rather than starting the version before it.
+  const [dirty, setDirty] = useState(false)
   const [openPipeline, setOpenPipeline] = useState<string | null>(null)
 
   useEffect(() => {
@@ -174,6 +178,7 @@ export function EditorView({
   const edit = useCallback((next: Workflow): void => {
     setDraft(next)
     setSaved(false)
+    setDirty(true)
     setRefused(null)
   }, [])
 
@@ -185,6 +190,7 @@ export function EditorView({
     setNotice(null)
     setDraft((current) => (current === null ? current : applyDag(current, dag)))
     setSaved(false)
+    setDirty(true)
     setRefused(null)
   }, [])
 
@@ -238,8 +244,18 @@ export function EditorView({
             <SaveIcon />
             Save
           </Button>
+          <StartRun
+            workflows={workflows}
+            workflowId={workflowId}
+            disabled={dirty || issues.length > 0}
+          />
         </PageHeaderActions>
       </PageHeader>
+      {dirty && issues.length === 0 && (
+        <Hint className="-mt-3 text-xs" data-role="start-run-hint">
+          Save before starting a run: a run starts from the workflow on disk.
+        </Hint>
+      )}
 
       {notice !== null && <ErrorNote data-role="notice">{notice}</ErrorNote>}
 
@@ -312,6 +328,7 @@ export function EditorView({
     try {
       await workflows.save(workflowId, current)
       setSaved(true)
+      setDirty(false)
       setRefused(null)
     } catch (reason: unknown) {
       setSaved(false)

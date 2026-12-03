@@ -713,11 +713,15 @@ class CodexSession implements AgentSession {
     return this.#child.pid
   }
 
-  constructor(child: ChildProcess, rpc: Rpc, queue: EventQueue, idleMs: number) {
+  /** Hold the session open for background work (`CodexAdapterOptions.backgroundWork`). */
+  readonly #holdsBackground: boolean
+
+  constructor(child: ChildProcess, rpc: Rpc, queue: EventQueue, idleMs: number, holdsBackground = true) {
     this.#child = child
     this.#rpc = rpc
     this.#queue = queue
     this.#idleMs = idleMs
+    this.#holdsBackground = holdsBackground
   }
 
   get id(): string {
@@ -1005,6 +1009,7 @@ class CodexSession implements AgentSession {
     }
     if (this.#stopping || status === 'interrupted') return void this.#finish('interrupted')
     if (this.#turnErrored) return void this.#finish('error')
+    if (!this.#holdsBackground) return void this.#finish('ok')
 
     // Whatever outlived the turn was handed back to the model as a session id.
     for (const command of this.#commands.values()) if (!command.exited) command.backgrounded = true
@@ -1433,6 +1438,13 @@ export interface CodexAdapterOptions {
    * minutes by default.
    */
   readonly backgroundIdleMs?: number
+  /**
+   * Whether a turn end that leaves background work pending holds the session
+   * open for it (`capabilities.backgroundWork`). True by default; a hosted
+   * authoring session passes false, as it does to claude-code
+   * (`ClaudeCodeAdapterOptions.backgroundWork`).
+   */
+  readonly backgroundWork?: boolean
   readonly preflightTimeoutMs?: number
 }
 
@@ -1460,13 +1472,14 @@ const olderThan = (version: readonly number[], floor: readonly number[]): boolea
 
 export class CodexAdapter implements HarnessAdapter {
   readonly id = 'codex'
-  readonly capabilities = CAPABILITIES
+  readonly capabilities: HarnessCapabilities
   readonly bin: string
 
   #forced: SpawnRefusalKind | null = null
 
   constructor(private readonly options: CodexAdapterOptions = {}) {
     this.bin = options.bin ?? process.env['VINTA_AI_MAESTRO_CODEX_BIN'] ?? 'codex'
+    this.capabilities = { ...CAPABILITIES, backgroundWork: options.backgroundWork ?? true }
   }
 
   /**
@@ -1584,6 +1597,7 @@ export class CodexAdapter implements HarnessAdapter {
         rpc,
         queue,
         this.options.backgroundIdleMs ?? BACKGROUND_IDLE_MS,
+        this.capabilities.backgroundWork,
       )
       let diagnostics = ''
       let settled = false

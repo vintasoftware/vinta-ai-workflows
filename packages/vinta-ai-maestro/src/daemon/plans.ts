@@ -20,7 +20,7 @@
  *   mouth that the agent then reads back as its own.
  */
 import type { Context, Hono } from 'hono'
-import { join } from 'node:path'
+import { dirname } from 'node:path'
 import { z } from 'zod'
 import {
   addComment,
@@ -37,7 +37,6 @@ import {
   ReviewRefusal,
   setCommentStatus,
   unsentThreads,
-  WORKFLOW_FILE_SUFFIX,
   type PlanReview,
   type ReviewStore,
 } from '../review/index.ts'
@@ -65,16 +64,20 @@ export interface PlanRoutesOptions {
   readonly stateRoot: string
   /** The editor's store: the same `ai-plans/` listing, so the two never disagree. */
   readonly workflows: WorkflowStore
+  /**
+   * A person's message or approval was saved. A hosted reviewer (§21.4) takes
+   * it as its next turn; a terminal listener finds it on its next poll.
+   */
+  readonly onSent?: (workflowId: string) => void
 }
 
 const HUMAN = { kind: 'human' } as const
 
 export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void {
   const { repoDir, workflows } = options
-  const plansDir = workflows.dir
 
   function storeFor(id: string): ReviewStore {
-    return createReviewStore({ plansDir, stateRoot: options.stateRoot, workflowId: id })
+    return createReviewStore({ dir: dirname(workflows.pathOf(id)), stateRoot: options.stateRoot, id })
   }
 
   /** The id from the path, if it names a workflow on disk. */
@@ -86,7 +89,7 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
   app.get('/api/plans', async (c) => {
     const plans: PlanListResponse['plans'] = []
     for (const id of workflows.list()) {
-      const inspected = await inspectWorkflow(repoDir, join(plansDir, `${id}${WORKFLOW_FILE_SUFFIX}`), id)
+      const inspected = await inspectWorkflow(repoDir, workflows.pathOf(id), id)
       const workflow = inspected.ok ? inspected.workflow : null
       const planRef = workflow?.plan_ref ?? null
       const markdown = planRef === null ? null : readContained(repoDir, planRef)
@@ -109,8 +112,8 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
   app.get('/api/plans/:id', async (c) => {
     const id = known(c)
     if (id === null) return fail(c, 404, 'unknown_plan')
-    const stamp = planStamp(repoDir, plansDir, id) ?? ''
-    const built = await buildPlanView(repoDir, plansDir, id)
+    const stamp = planStamp(repoDir, workflows.pathOf(id)) ?? ''
+    const built = await buildPlanView(repoDir, workflows.pathOf(id), id)
     if (!built.ok) {
       return built.reason === 'missing'
         ? fail(c, 404, 'unknown_plan')
@@ -169,7 +172,7 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
   app.get('/api/plans/:id/schedule', async (c) => {
     const id = known(c)
     if (id === null) return fail(c, 404, 'unknown_plan')
-    const inspected = await inspectWorkflow(repoDir, join(plansDir, `${id}${WORKFLOW_FILE_SUFFIX}`), id)
+    const inspected = await inspectWorkflow(repoDir, workflows.pathOf(id), id)
     if (!inspected.ok || inspected.workflow === null) return fail(c, 409, 'invalid_workflow')
     // Reference issues do not stop a projection — it never reads a brief —
     // but a graph the validator refused might not even schedule.
@@ -240,8 +243,11 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
     if (id === null) return fail(c, 404, 'unknown_plan')
     const body = await readJson(c, ChatRequestSchema)
     if ('issues' in body) return fail(c, 400, 'invalid_request', body.issues)
-    return change(c, id, (review, now) =>
-      postMessage(review, { body: body.value.body, author: HUMAN, send: body.value.send }, now),
+    return sent(
+      id,
+      change(c, id, (review, now) =>
+        postMessage(review, { body: body.value.body, author: HUMAN, send: body.value.send }, now),
+      ),
     )
   })
 
@@ -250,8 +256,16 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
     if (id === null) return fail(c, 404, 'unknown_plan')
     const body = await readJson(c, NoArgsRequestSchema)
     if ('issues' in body) return fail(c, 400, 'invalid_request', body.issues)
-    return change(c, id, (review, now) => approve(review, HUMAN, now))
+    return sent(
+      id,
+      change(c, id, (review, now) => approve(review, HUMAN, now)),
+    )
   })
+
+  function sent(id: string, response: Response): Response {
+    if (response.ok) options.onSent?.(id)
+    return response
+  }
 
   /** One locked read-modify-write, answered with the review as it now is. */
   function change(
@@ -274,7 +288,7 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
   function reviewResponse(id: string, store: ReviewStore, review: PlanReview): PlanReviewResponse {
     return {
       id,
-      stamp: planStamp(repoDir, plansDir, id) ?? '',
+      stamp: planStamp(repoDir, workflows.pathOf(id)) ?? '',
       path: repoRelative(repoDir, store.path),
       review,
       presence: store.presence(),
@@ -282,11 +296,11 @@ export function registerPlanRoutes(app: Hono, options: PlanRoutesOptions): void 
   }
 }
 
-function fail(c: Context, status: 400 | 404 | 409, error: string, issues?: Issue[]): Response {
+export function fail(c: Context, status: 400 | 404 | 409, error: string, issues?: Issue[]): Response {
   return c.json({ error, issues: issues ?? null }, status)
 }
 
-async function readJson<T>(
+export async function readJson<T>(
   c: Context,
   schema: z.ZodType<T>,
 ): Promise<{ value: T } | { issues: Issue[] }> {
