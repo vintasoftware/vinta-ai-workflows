@@ -130,6 +130,32 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Entry-point tests go through the route tree the server runs.**
+  `plan-feature`'s "Test through the entry point" rule, the `REVIEW.md`
+  template and `write-unit-test`'s React Router pack now say that a request
+  must go through the app's real route tree. For React Router that means a
+  handler built from the server build, with the root route in it. A route
+  table the test assembles by hand does not count. An e2e run shipped a
+  "New list" form that answered 405: the form sat in a pathless layout, so
+  React Router sent the post to the root route, which has no action. The
+  phase's test passed because its hand-built table left the root route out.
+  The React Router pack also says how a form in a pathless layout must name
+  its `action`.
+- **The plan-execution renderer does the last two manual edits itself.**
+  `render --pr-creation branches-only` drops the review-canvas paragraph,
+  which no agent reaches when no agent opens PRs. `check --fix-links`
+  rewrites links to skills the project doesn't ship by the documented rule:
+  the skill's name in backticks, or a section's name in bold. `check` no
+  longer reports links to integration skills (`pr-review-canvas`,
+  `build-prototype`, `build-guided-tour`). Their runtime gate decides
+  whether they are used, and their own CLI installs them.
+- **Scoped test commands pass when no test relates to the change.** The
+  bootstrap now proposes `vitest related … --run --passWithNoTests` and
+  `jest --findRelatedTests … --passWithNoTests`. Without the flag, a phase
+  that touched only files with no tests failed its scoped gate.
+- **`{{CODE_HOST}}` has a value for every `project.code_host`**, including
+  `self-hosted` and `other`. `{{TYPECHECK_NOTE}}` now says what to render
+  when `commands.typecheck` is set.
 - **`integrate-phase`'s branch-naming section rendered from one rule.**
   Its template included `partials/commit-strategy/<RESOLVED>.md`, while
   `vinta-derive-skills` documented a `{{BRANCH_NAMING_BLOCK}}` placeholder

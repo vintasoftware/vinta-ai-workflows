@@ -311,12 +311,14 @@ Reviewer should read ≤4000 LoC + understand in isolation. Guidelines:
 - **Independently mergeable.** Phase N merged + Phase N+1 stalled → system still working. No half-finished features behind flag with no flag-on path.
 - **Own tests.** Every phase ships unit/integration tests. No "tests come in Phase 8."
 - **Test through the entry point.** A phase that adds or changes something a person or a client reaches ships at least one test that enters through the framework's own request or command entry point, not through the internal function the entry point calls. That covers a page, a form, a route, an endpoint, a CLI command and a webhook. Examples of such a test:
-  - a request through React Router's or Remix's request handler, or against the built server;
+  - a request through React Router's or Remix's request handler built from the app's server build, or against the built server;
   - Django's or Flask's test client;
   - a Rails request spec;
   - Phoenix's `ConnTest`;
   - `supertest` against an Express or Nest app;
   - the CLI's `main` run with real arguments.
+
+  The request goes through the route tree the server runs, every route in it included. A route table the test assembles by hand does not count. It tends to leave out the routes the framework adds on its own, such as React Router's root route, and those routes decide which action a request lands on. A test against such a table passed while the app answered the same form with a 405.
 
   Unit tests of the helpers stay. The reason is that wiring bugs live in the routing layer: a form that posts to a route with no action, an index route reached without its marker, a method the route does not accept, middleware that turns the request away. A test that calls the helper directly passes straight by every one of them.
   - **Cover every state that changes which route answers.** The empty or first-run screen often renders the same control from a different route than the populated screen, so test both when they differ.
