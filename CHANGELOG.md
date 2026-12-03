@@ -11,6 +11,34 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Maestro notifies you for everything that needs you, on every OS.** One
+  attention model now decides what deserves a notification, and the OS
+  channel and the browser inbox both read it, so they no longer disagree.
+  The OS channel now covers an agent's question, failure questions, refused
+  merges, a failed run, a run waiting on harness capacity, and every
+  authoring step: an interview round, a spec, plan, architecture or prototype
+  waiting for review or feedback, and a session that stalled or failed. Until
+  now it fired only for a pipeline pause and a failed phase. Windows now gets
+  notifications too, as a Windows PowerShell toast. An agent's question goes
+  to the run coordinator first: you are notified when the coordinator leaves
+  it to you with the new `vinta-ai-maestro node defer`, when its turn ends
+  without an answer, when the run has no coordinator, or after ten minutes.
+  The browser inbox stops announcing failed gates, which the fix loop
+  handles, and starts announcing failed phases. Notification text is still a
+  kind plus run, phase or session ids; `VINTA_AI_MAESTRO_NOTIFY_DETAIL=minimal`
+  leaves the ids out.
+
+- **`vinta-ai-maestro notify --test`.** Sends one test notification and says
+  what it looks like on this OS. On macOS the notifications are shown as
+  "Script Editor", and stay silent until Script Editor is allowed to notify
+  in System Settings; `notify --test` and `doctor` now say so.
+
+- **`vinta-ai-maestro ui` comes back on the same port.** The default port is
+  now derived from the project's path, so a browser keeps its notification
+  permission and inbox across restarts. A taken port moves on to the next
+  few, then to an OS-assigned one. `--port 0` keeps the old behaviour, and
+  `VINTA_AI_MAESTRO_UI_PORT` sets one port for every project.
+
 - **Maestro checks that every Mermaid diagram an agent writes will draw.**
   When a hosted session claims an interview round, a spec, a plan or an
   architecture is ready, maestro parses each diagram in it with the same

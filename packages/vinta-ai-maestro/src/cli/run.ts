@@ -41,6 +41,8 @@
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { createOsAttentionSink } from '../attention/sink.ts'
+import type { Notifier } from '../executor/notify.ts'
 import { startDaemon, type Daemon, type DaemonRun } from '../daemon/index.ts'
 import { formatDoctorReport } from '../doctor/index.ts'
 import type { HarnessAdapter } from '../harness/adapter.ts'
@@ -144,6 +146,12 @@ export interface RunDeps {
   readonly executor?: EffectExecutor
   /** Adapters by harness id. Defaults to the real CLI-driving ones. */
   readonly adapters?: Readonly<Record<string, HarnessAdapter>>
+  /**
+   * Where the run's attention is announced (§9.1). Defaults to the OS
+   * channel — except under an injected `executor`, a test composition, where
+   * it defaults to none so a test suite never raises real notifications.
+   */
+  readonly notifier?: Notifier
   /** Defaults to `<workflow id>-<base36 timestamp>`. */
   readonly runId?: string
   /**
@@ -583,6 +591,16 @@ async function hostRun(request: RunRequest & { readonly runId: string | undefine
       // same coordinator, the conversation endpoint above serves.
       monitorFor: coordinators,
       errors,
+      ...(deps.notifier === undefined && deps.executor !== undefined
+        ? {}
+        : {
+            attention: (openCount: () => number) =>
+              createOsAttentionSink({
+                ...(deps.notifier === undefined ? {} : { notifier: deps.notifier }),
+                openCount,
+                logger: log,
+              }),
+          }),
       ...(policy.intervene ? {} : { intervene: false }),
       onHalt: (mode) => {
         log.info('run.halt_requested', { run: runId, mode })

@@ -111,7 +111,7 @@ test('a refused permission puts the same words in the page instead', async () =>
   expect(view?.container.querySelector('[data-notifications]')).not.toBeNull()
 
   const sheet = await openInbox()
-  const entry = sheet.querySelector(`[data-entry="${RUN_ID}|impl|e-ask"]`)
+  const entry = sheet.querySelector(`[data-entry="run|${RUN_ID}|impl|e-ask"]`)
   expect(entry?.textContent).toContain('node impl: waiting for the operator')
   expect(entry?.textContent).toContain('Waiting for you')
   expect(entry?.textContent).not.toContain('invoice')
@@ -125,8 +125,8 @@ test('notifications accumulate in the inbox, and none has to be dismissed to see
 
   stub.emit(
     PAUSE,
-    { nodeId: 'impl', type: 'gate_result', payload: { gate: 'unit', exit_code: 1, status: 'failed' } },
-    { nodeId: null, type: 'run_ended', payload: { status: 'failed' } },
+    { nodeId: 'docs', type: 'node_status', payload: { status: 'failed' } },
+    { nodeId: 'api', type: 'node_status', payload: { status: 'failed' } },
   )
   await waitFor(() =>
     expect(view?.container.querySelector('[data-unread]')?.textContent).toBe('3'),
@@ -134,8 +134,8 @@ test('notifications accumulate in the inbox, and none has to be dismissed to see
 
   const sheet = await openInbox()
   expect([...sheet.querySelectorAll('[data-entry]')].map((row) => row.querySelector('a')?.textContent)).toEqual([
-    `run ${RUN_ID}: run finished`,
-    'node impl: gate failed',
+    'node api: phase failed',
+    'node docs: phase failed',
     'node impl: waiting for the operator',
   ])
 
@@ -192,22 +192,18 @@ test('opening the run hands its stream over rather than opening a second', async
   expect(FakeNotification.shown).toHaveLength(1)
 })
 
-test('a failed gate and a finished run both reach the channel', async () => {
+test('a failed phase and a finished run both reach the channel', async () => {
   installNotifications('granted')
   const stub = await watching()
 
   stub.emit(
-    {
-      nodeId: 'impl',
-      type: 'gate_result',
-      payload: { gate: 'unit', exit_code: 1, status: 'failed' },
-    },
-    { nodeId: null, type: 'run_ended', payload: { status: 'failed' } },
+    { nodeId: 'impl', type: 'node_status', payload: { status: 'failed' } },
+    { nodeId: null, type: 'run_ended', payload: { status: 'done' } },
   )
 
   await waitFor(() => expect(FakeNotification.shown).toHaveLength(2))
   expect(FakeNotification.shown.map((entry) => entry.body)).toEqual([
-    'node impl: gate failed',
+    'node impl: phase failed',
     `run ${RUN_ID}: run finished`,
   ])
 })

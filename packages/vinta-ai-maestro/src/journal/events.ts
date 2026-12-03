@@ -73,6 +73,8 @@ export type OperatorOp =
   | 'step'
   /** A failed phase run again. Journalled only when the coordinator retries, or a reason was given. */
   | 'retry'
+  /** The coordinator left the phase's question to a person (`question_deferred`). */
+  | 'defer'
 
 /**
  * Which edge of a gate-pool acquisition a `gate_pool` event marks.
@@ -916,6 +918,19 @@ interface NodePayloads {
    * "nobody was here, so it tried again". A post-mortem that cannot tell them
    * apart reports an operator decision that was never made.
    */
+  /**
+   * The run coordinator read an agent's question and left it to a person
+   * (`node defer`). This is when a person is told about it (§9.1): an agent's
+   * question goes to the coordinator first, and notifying the moment it is
+   * asked would be noise whenever the coordinator answers it seconds later.
+   * The question stays open; only `human_answered` closes it.
+   */
+  question_deferred: {
+    readonly effect_id: string
+    readonly by: Actor
+    /** Why, in the coordinator's words. Prose: payload, never a log field. */
+    readonly reason?: string
+  }
   human_answered: {
     readonly effect_id: string
     readonly answer: HumanAnswer

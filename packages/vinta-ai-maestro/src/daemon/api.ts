@@ -1762,6 +1762,17 @@ export function createApi(options: ApiOptions): Hono {
     }),
   )
 
+  /**
+   * The coordinator leaves the phase's question to a person (§9.1): the
+   * question stays open, and `question_deferred` is what notifies someone.
+   */
+  app.post('/api/runs/:runId/nodes/:nodeId/defer', (c) =>
+    operate(c, NoArgsRequestSchema, (run, nodeId, _body, actor, reason) => {
+      if (run.control.deferQuestion === undefined) throw new UnsupportedOperation('defer')
+      return run.control.deferQuestion(nodeId, actor, reason)
+    }),
+  )
+
   app.post('/api/runs/:runId/nodes/:nodeId/answer', (c) =>
     operate(c, AnswerRequestSchema, (run, nodeId, body, actor, reason) =>
       run.control.answer(

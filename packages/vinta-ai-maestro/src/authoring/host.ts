@@ -102,6 +102,8 @@ import {
   sessionDir,
   writeRecord,
 } from './record.ts'
+import { authoringAttention, reasonOf } from '../attention/attention.ts'
+import type { AttentionSink } from '../attention/sink.ts'
 import { outOfScope, ownDirsWithin, snapshot as gitSnapshot, type Snapshot } from './scope.ts'
 import {
   appendChat,
@@ -157,6 +159,14 @@ export interface AuthoringHostOptions {
   readonly buildPrototype?: PrototypeBuilder
   /** The daemon's origin, for the Maestro tab. Set later with `setDaemonUrl` when the port is not known yet. */
   readonly daemonUrl?: string
+  /**
+   * Told when a session moves into a status that waits on a person: an
+   * interview round, something to review, a stall or a failure (§9.1). The
+   * `ui` passes the OS channel. Only transitions are announced, so a re-save
+   * of the same status, and a `ui` restart that finds a session already
+   * waiting, announce nothing.
+   */
+  readonly attention?: AttentionSink
 }
 
 export interface CreateInput {
@@ -1138,7 +1148,12 @@ export class AuthoringHost {
 
   #save(record: AuthoringRecord): AuthoringRecord {
     const saved = { ...record, updated_at: this.#now.toISOString() }
+    const before = this.#options.attention === undefined ? null : readRecord(this.#options.storeRoot, record.id)
     writeRecord(this.#options.storeRoot, saved)
+    if (this.#options.attention !== undefined && before?.status !== saved.status) {
+      const item = authoringAttention(saved)
+      if (item !== null) this.#options.attention.deliver(item, reasonOf(item))
+    }
     return saved
   }
 }

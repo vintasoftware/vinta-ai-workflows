@@ -76,26 +76,36 @@ test('a reload that replays the whole log re-fires nothing', async () => {
   expect(FakeNotification.shown).toHaveLength(1)
 })
 
-test('a failed gate and a finished run each announce themselves', async () => {
+test('a failed phase and a finished run each announce themselves, and a failed gate does not', async () => {
   notifier.ingest(RUN, [
     event('gate_result', 'impl', { gate: 'unit', exit_code: 0, status: 'passed' }),
+    // A failed gate is the fix loop's to deal with, not a person's: the same
+    // attention projection as the OS channel leaves it out.
     event('gate_result', 'impl', { gate: 'e2e', exit_code: 1, status: 'failed' }),
-    event('gate_result', 'impl', { gate: 'e2e', exit_code: 124, status: 'timed_out' }),
+    event('node_status', 'impl', { status: 'failed' }),
     event('run_ended', null, { status: 'failed' }),
   ])
   await flush()
 
-  // A gate that passed is not news. A gate id is not in the body either: the
-  // body is a node and a reason, and the gate's log stays where it is (§11).
+  // A gate id is not in the body either: the body is an id and a reason (§11).
   expect(FakeNotification.shown.map((shown) => shown.body)).toEqual([
-    'node impl: gate failed',
-    'node impl: gate failed',
-    'run run-1: run finished',
+    'node impl: phase failed',
+    'run run-1: run failed',
   ])
 
-  // …and a failed gate is not a pause, so it does not become a reminder.
+  // …and a failure is not a pause, so it does not become a reminder.
   notifier.setReminderMs(60_000)
-  expect(FakeNotification.shown).toHaveLength(3)
+  expect(FakeNotification.shown).toHaveLength(2)
+})
+
+test('an agent question waits for the coordinator, and notifies once it is left to a person', async () => {
+  notifier.ingest(RUN, [event('human_question', 'impl', { effect_id: 'e-agent', question: 'Which table?', kind: 'agent' })])
+  await flush()
+  expect(FakeNotification.shown).toHaveLength(0)
+
+  notifier.ingest(RUN, [event('question_deferred', 'impl', { effect_id: 'e-agent', by: 'coordinator' })])
+  await flush()
+  expect(FakeNotification.shown.map((shown) => shown.body)).toEqual(['node impl: question waiting'])
 })
 
 test('clicking a notification opens the node that is waiting', async () => {
@@ -142,7 +152,7 @@ test('a refused permission degrades to the in-page inbox, and throws nothing', a
 test('everything raised is kept, newest first, whichever channel carried it', async () => {
   notifier.ingest(RUN, [
     question('a', 'e-1'),
-    event('gate_result', 'b', { gate: 'unit', exit_code: 1, status: 'failed' }),
+    event('node_status', 'b', { status: 'failed' }),
     event('run_ended', null, { status: 'done' }),
   ])
   await flush()
@@ -150,7 +160,7 @@ test('everything raised is kept, newest first, whichever channel carried it', as
   const { inbox, unread } = notifier.state
   expect(inbox.map((entry) => entry.reason)).toEqual([
     'run finished',
-    'gate failed',
+    'phase failed',
     'waiting for the operator',
   ])
   expect(unread).toBe(3)
@@ -162,7 +172,7 @@ test('everything raised is kept, newest first, whichever channel carried it', as
 
 test('the inbox survives a reload, and so does what was read', async () => {
   notifier.ingest(RUN, [question('a', 'e-1'), question('b', 'e-2')])
-  notifier.markRead(`${RUN}|a|e-1`)
+  notifier.markRead(`run|${RUN}|a|e-1`)
 
   notifier.reset()
 
@@ -195,7 +205,7 @@ test('a pause raised before a reload still settles after it', async () => {
 
 test('a dismissed or cleared entry does not come back on a replay', async () => {
   notifier.ingest(RUN, [question('a', 'e-1'), question('b', 'e-2')])
-  notifier.dismiss(`${RUN}|a|e-1`)
+  notifier.dismiss(`run|${RUN}|a|e-1`)
   expect(notifier.state.inbox.map((entry) => entry.nodeId)).toEqual(['b'])
 
   notifier.clear()
@@ -267,10 +277,14 @@ test('a pause that settles some other way stops reminding too', async () => {
   await flush()
 
   // Aborted, not answered: there is no `human_answered`, and nobody is waiting
-  // on a question about a node that has settled.
+  // on a question about a node that has settled. The failure itself is
+  // announced once; the question stops repeating.
   notifier.ingest(RUN, [event('node_status', 'impl', { status: 'failed' })])
   vi.advanceTimersByTime(10 * 60_000)
   await flush()
 
-  expect(FakeNotification.shown).toHaveLength(1)
+  expect(FakeNotification.shown.map((shown) => shown.body)).toEqual([
+    'node impl: waiting for the operator',
+    'node impl: phase failed',
+  ])
 })

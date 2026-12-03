@@ -68,6 +68,8 @@ import { projectSpec } from '../cli/project.ts'
 import { defaultAdapters, provision, refusal, type HostWiring } from './host.ts'
 import type { StackStop } from '../lanes/pool.ts'
 import { startCoordinatorLoop, type CoordinatorLoop } from '../coordinator/loop.ts'
+import { watchRunAttention, type RunAttentionWatch } from '../attention/run-watcher.ts'
+import type { AttentionSink } from '../attention/sink.ts'
 import type { ErrorFeed } from '../coordinator/errors.ts'
 import { execHolder, execPort, type ExecPortOptions, resolveExecTarget } from '../coordinator/exec.ts'
 import { startOrphanSweep } from '../lanes/orphans.ts'
@@ -146,6 +148,15 @@ export interface StartRunOptions {
    * operator can still ask it things.
    */
   readonly intervene?: boolean
+  /**
+   * Builds where what this run needs a person for is announced (§9.1),
+   * given how many things are open. The job passes the OS channel; a caller
+   * that supplies none announces nothing, which is what every test host
+   * wants. See `attention/run-watcher.ts`.
+   */
+  readonly attention?: (openCount: () => number) => AttentionSink
+  /** How long an agent's question waits on the coordinator before a person is told anyway. */
+  readonly agentQuestionWaitMs?: number
   /** Overrides what wakes the coordinator. Tests, and an operator who wants a tighter leash. */
   readonly watchdog?: Omit<TriggerOptions, 'now'> & { readonly tickMs?: number; readonly cooldownMs?: number }
   /** How many times this run may wake its coordinator. */
@@ -682,6 +693,21 @@ export async function startRun(options: StartRunOptions): Promise<StartRunResult
         })
   if (loop !== null) options.errors?.listen((trigger) => loop.notify(trigger))
 
+  // §9.1's OS channel, fired from the journal rather than from an effect, so
+  // an agent's question and every scheduler park reach it, once each.
+  let attention: RunAttentionWatch | null = null
+  const sink = options.attention?.(() => attention?.open().length ?? 1)
+  attention =
+    sink === undefined
+      ? null
+      : watchRunAttention({
+          journal,
+          runId,
+          sink,
+          coordinator: loop !== null,
+          ...(options.agentQuestionWaitMs === undefined ? {} : { agentQuestionWaitMs: options.agentQuestionWaitMs }),
+        })
+
   // The plan branch's watcher. Off without an `AmendRunner` for the reason the
   // supervisor is, and off for a run that recorded no sources to re-resolve.
   const reloader: ConfigReloader | null =
@@ -751,6 +777,7 @@ export async function startRun(options: StartRunOptions): Promise<StartRunResult
       // Everything closed here is a handle this run opened. The lanes are
       // deliberately absent — see `HostWiring.close`.
       loop?.stop()
+      attention?.stop()
       reloader?.stop()
       sweeper?.stop()
       admission.close()

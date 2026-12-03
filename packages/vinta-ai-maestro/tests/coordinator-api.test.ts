@@ -131,6 +131,9 @@ function actorControl(): RunControl & { readonly calls: ActorCall[] } {
     freshSession: (nodeId, actor) => {
       calls.push({ op: 'freshSession', nodeId, actor })
     },
+    deferQuestion: (nodeId, actor) => {
+      calls.push({ op: 'deferQuestion', nodeId, actor })
+    },
   }
 }
 
@@ -242,6 +245,7 @@ describe('who is asking', () => {
     { path: 'pause', body: {}, op: 'pause' },
     { path: 'abort', body: {}, op: 'abortNode' },
     { path: 'fresh', body: {}, op: 'freshSession' },
+    { path: 'defer', body: {}, op: 'deferQuestion' },
     { path: 'answer', body: { answer: 'retry' }, op: 'answer' },
   ] as const
 

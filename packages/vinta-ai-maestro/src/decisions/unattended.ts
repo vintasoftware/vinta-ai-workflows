@@ -312,6 +312,7 @@ const ACTION_LABEL: Record<CoordinatorActionKind, string> = {
   reassign: 'reassigned',
   retry: 'retried',
   step: 'moved the pipeline of',
+  defer: 'left the question to a person on',
 }
 
 function clip(text: string, limit: number): string {

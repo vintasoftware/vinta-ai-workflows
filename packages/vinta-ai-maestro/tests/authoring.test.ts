@@ -424,6 +424,33 @@ describe('AuthoringHost', () => {
     expect(h.message(id, 'more')).toEqual({ ok: false, code: 'session_closed' })
   })
 
+  it('announces each interview round once, and nothing for the turns between', async () => {
+    const { repo, store } = project()
+    const { adapter } = scripted([
+      { act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 1), text: 'status: AWAITING_ANSWERS\nround: 01' },
+      { act: (task) => writeRound(repo, task.env?.[AUTHORING_SESSION_ENV] ?? '', 2), text: 'status: AWAITING_ANSWERS\nround: 02' },
+    ])
+    const delivered: [string, string][] = []
+    const h = new AuthoringHost({
+      repoDir: repo,
+      storeRoot: store,
+      permission: 'auto',
+      adapterFor: () => adapter,
+      snapshot: async () => null,
+      attention: { deliver: (item, reason) => void delivered.push([item.key, reason]) },
+    })
+    const { id } = create(h)
+    await h.idle()
+    expect(delivered).toEqual([[`authoring|${id}|awaiting_answers|1`, 'interview waiting']])
+
+    expect(h.answered(id, 1, `.vinta-ai-workflows/interviews/${id}/answers/round-01.json`).ok).toBe(true)
+    await h.idle()
+    expect(delivered).toEqual([
+      [`authoring|${id}|awaiting_answers|1`, 'interview waiting'],
+      [`authoring|${id}|awaiting_answers|2`, 'interview waiting'],
+    ])
+  })
+
   it('sends a round or artifact whose Mermaid does not parse back to its session', async () => {
     const { repo, store } = project()
     const broken = '```mermaid\nstateDiagram-v2\n  Open --> Done: tick "Done: <title>"\n```'

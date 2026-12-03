@@ -18,6 +18,7 @@
 import { guardHookMain } from '../guard/hook.ts'
 import { OK, USAGE, processIo, type Io } from './io.ts'
 import { DOCTOR_USAGE, doctorCommand } from './doctor.ts'
+import { NOTIFY_USAGE, notifyCommand } from './notify.ts'
 import { CODEGEN_USAGE, GATE_USAGE, codegenCommand, gateCommand } from './gate.ts'
 import { INTERVIEW_USAGE, interviewCommand } from './interview.ts'
 import { JUDGE_USAGE, judgeCommand } from './judge.ts'
@@ -72,6 +73,8 @@ usage: vinta-ai-maestro <command> [options]
                              answers them on the interview page.
   doctor <workflow.json>     Preflight every check a run depends on, and exit
                              non-zero if a run cannot start.
+  notify --test              Send a test OS notification, and say what it
+                             looks like and what it needs on this OS.
   simulate <workflow.json>   Project the schedule without running it: wall
                              clock, critical path and pool contention.
   run <workflow.json>        Start the workflow as a background job and
@@ -137,6 +140,7 @@ Run \`vinta-ai-maestro <command> --help\` for a command's own options.`
  */
 const USAGES: Readonly<Record<string, string>> = {
   doctor: DOCTOR_USAGE,
+  notify: NOTIFY_USAGE,
   validate: VALIDATE_USAGE,
   review: REVIEW_USAGE,
   architecture: ARCHITECTURE_USAGE,
@@ -193,6 +197,8 @@ export async function main(argv: readonly string[], io: Io = processIo()): Promi
   switch (command) {
     case 'doctor':
       return await doctorCommand(rest, io)
+    case 'notify':
+      return await notifyCommand(rest, io)
     case 'validate':
       return await validateCommand(rest, io)
     case 'review':

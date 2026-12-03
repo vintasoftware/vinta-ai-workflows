@@ -58,6 +58,9 @@ import { launchJob, liveJob, type LaunchResult } from '../job/job.ts'
 import { errorFields, installCrashHandlers, nullLogger, redactValue, type Logger } from '../log/index.ts'
 import { reportLogFailures, toLogSetup, type LogValues } from './logging.ts'
 import { claimUi, removeUiRecord, uiRecordPath, type UiRecord } from './ui-record.ts'
+import { portInUse, uiPortCandidates, UI_PORT_ENV } from './ui-port.ts'
+import { createOsAttentionSink } from '../attention/sink.ts'
+import type { Notifier } from '../executor/notify.ts'
 import { installedVersion, RUNNING_VERSION } from '../version.ts'
 import { ClaudeCodeAdapter } from '../harness/claude-code.ts'
 import type { AgentPermission } from '../harness/permissions.ts'
@@ -97,7 +100,12 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
                  warns, because the token in that URL is the only thing standing
                  between the run — transcripts, diffs, gate logs — and anyone
                  who can reach the port.
-  --port <n>     Defaults to 0 — an OS-assigned port, printed with the URL.
+  --port <n>     Defaults to a port derived from the project's path, so the
+                 same project comes back on the same origin and a browser
+                 keeps its notification permission and inbox across restarts.
+                 A taken port moves on to the next few, then to an OS-assigned
+                 one. --port 0 is always OS-assigned. ${UI_PORT_ENV}
+                 sets one port for every project.
   --on-failure   What a failed phase does. "retry" is the default: it tries the
                  phase again, cold, and then parks it on a question — retry,
                  retry with another member of the crew, or stop. The failures
@@ -294,6 +302,8 @@ export interface ServeDeps {
   readonly versionCheckMs?: number
   /** Stands in for `installedVersion`, so a test can upgrade the package. */
   readonly installedVersion?: () => string | null
+  /** Where authoring sessions' attention goes. Defaults to the OS channel; `null` announces nothing. */
+  readonly notifier?: Notifier | null
 }
 
 /**
@@ -390,39 +400,60 @@ export async function serveCommand(
     logger: log,
     // §22.4: each prototype server's token is a secret like the daemon's own.
     prototypeServers: new PrototypeServers({ onSecret: redactValue, logger: log }),
+    // §9.1: an interview round, a review, a stall or a failure reaches the OS.
+    ...(deps.notifier === null
+      ? {}
+      : { attention: createOsAttentionSink({ ...(deps.notifier === undefined ? {} : { notifier: deps.notifier }), logger: log }) }),
   })
   authoring.recover()
-  let daemon: Daemon
-  try {
-    daemon = await startDaemon({
-      journal,
-      logger: log,
-      // The daemon's own `--host` warning (§11). Routed to stderr; it names the
-      // host and, by contract, never the token.
-      warn: (message) => io.err(message),
-      monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
-      authoring,
-      // A live run's traffic goes to its job. Read per request, so a run
-      // started — or ended — after this process came up is routed correctly
-      // without anyone telling it.
-      upstream: (runId) => {
-        const job = liveJob(bind.repoPath, runId)
-        return job === null ? null : { url: job.url, token: job.token }
-      },
-      ...(bind.host === undefined ? {} : { host: bind.host }),
-      ...(bind.port === undefined ? {} : { port: bind.port }),
-    })
-  } catch (error) {
-    log.error('serve.bind_failed', {
-      host: bind.host ?? '127.0.0.1',
-      port: bind.port ?? 0,
-      ...errorFields(error),
-    })
+  // §10: the same project comes back on the same origin, so a browser's
+  // permission, inbox and installed app survive a restart (`ui-port.ts`).
+  const ports = bind.port === undefined ? uiPortCandidates(bind.repoPath) : [bind.port]
+  let daemon: Daemon | null = null
+  let lastPort = ports[0] ?? 0
+  for (const port of ports) {
+    lastPort = port
+    try {
+      daemon = await startDaemon({
+        journal,
+        logger: log,
+        // The daemon's own `--host` warning (§11). Routed to stderr; it names the
+        // host and, by contract, never the token.
+        warn: (message) => io.err(message),
+        monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
+        authoring,
+        // A live run's traffic goes to its job. Read per request, so a run
+        // started — or ended — after this process came up is routed correctly
+        // without anyone telling it.
+        upstream: (runId) => {
+          const job = liveJob(bind.repoPath, runId)
+          return job === null ? null : { url: job.url, token: job.token }
+        },
+        ...(bind.host === undefined ? {} : { host: bind.host }),
+        port,
+      })
+      break
+    } catch (error) {
+      // A taken stable port moves on to the next candidate; anything else, or
+      // the port the operator named, is the failure it looks like.
+      if (portInUse(error) && port !== ports[ports.length - 1]) {
+        log.info('serve.port_taken', { port })
+        continue
+      }
+      log.error('serve.bind_failed', {
+        host: bind.host ?? '127.0.0.1',
+        port,
+        ...errorFields(error),
+      })
+      break
+    }
+  }
+  if (daemon === null) {
     reportLogFailures(logging.sink, io)
     journal.close()
     removeUiRecord(bind.repoPath, process.pid)
     // Identifiers only: the host and port the operator asked for, no internals.
-    io.err(`vinta-ai-maestro: could not bind ${bind.host ?? '127.0.0.1'}:${bind.port ?? 0}`)
+    io.err(`vinta-ai-maestro: could not bind ${bind.host ?? '127.0.0.1'}:${lastPort}`)
     return FAILED
   }
 

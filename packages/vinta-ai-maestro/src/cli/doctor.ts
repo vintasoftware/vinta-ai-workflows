@@ -109,6 +109,7 @@ export async function doctorCommand(
     permission,
     ...(systemOne === undefined ? {} : { systemOne }),
     ...(parsed.values.codegen === true ? { codegen: true } : {}),
+    notifications: true,
     ...overrides,
   })
 

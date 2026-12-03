@@ -126,6 +126,14 @@ export interface DoctorOptions {
    * runs the project's generators, which a preflight should not.
    */
   readonly codegen?: boolean
+  /**
+   * Describe §9.1's OS notification channel. The `doctor` command asks for
+   * it; a run's preflight does not, so a macOS warning is not printed on
+   * every run.
+   */
+  readonly notifications?: boolean
+  /** The OS whose notification channel is described. Injected for tests. */
+  readonly platform?: NodeJS.Platform
 }
 
 const PROBE_TIMEOUT_MS = 10_000
@@ -256,6 +264,32 @@ const atLeast = (
     if (a !== b) return a > b
   }
   return true
+}
+
+/**
+ * §9.1's OS channel: what it goes through, and what it needs from the person.
+ * Never a failure — a run without notifications still runs — but on macOS a
+ * warning, because the channel is silent until Script Editor may notify, and
+ * nothing else would ever say so.
+ */
+export async function checkNotifications(platform: NodeJS.Platform = process.platform): Promise<CheckResult> {
+  const id = 'notifications'
+  if (platform === 'darwin') {
+    return flag(
+      id,
+      'OS notifications: through osascript, which macOS shows as Script Editor',
+      'warn',
+      'run `vinta-ai-maestro notify --test`; if nothing appears, allow Script Editor in System Settings → Notifications (Focus rules apply to it too)',
+    )
+  }
+  if (platform === 'win32') return pass(id, 'OS notifications: Windows PowerShell toasts')
+  if (platform === 'linux') {
+    const probe = await probeCommand('notify-send', ['--version'])
+    return probe.ok
+      ? pass(id, 'OS notifications: notify-send')
+      : flag(id, 'OS notifications: notify-send not found', 'warn', 'install libnotify (notify-send) to be notified when a run needs you')
+  }
+  return flag(id, `OS notifications: none on ${platform}`, 'warn', 'keep a maestro page open to see what is waiting')
 }
 
 async function checkGit(bin: string): Promise<CheckResult> {
@@ -1353,6 +1387,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
   const leftovers = await checkLeftovers(repoPath, options.leftovers)
   const config = await checkoutConfig(repoPath)
   const ciCoverage = await checkCiCoverage(repoPath, workflow)
+  const notifications = options.notifications === true ? [await checkNotifications(options.platform)] : []
 
   const checks = [
     ...harnesses,
@@ -1374,6 +1409,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
     ...lanes,
     ...leftovers,
     ...(options.codegen === true ? await checkCodegen(workflow, repoPath) : []),
+    ...notifications,
   ]
   const ok = !checks.some((check) => check.status === 'fail')
   return { checks, ok, exitCode: ok ? 0 : 1 }
