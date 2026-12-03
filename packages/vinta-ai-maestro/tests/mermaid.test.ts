@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -51,6 +52,17 @@ function round(context: string, explainer?: { path: string }): unknown {
 }
 
 describe('the Mermaid check', () => {
+  // The UI bundles the Mermaid that built it, and the check parses with the one
+  // the consuming project installs. A range let them differ: e2e take 12 drew
+  // BROKEN with 11.12.2 after an 11.17.2 check had passed it.
+  it('parses with the same Mermaid the page draws with: one exact version', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    const pinned: string = manifest.dependencies.mermaid
+    expect(pinned).toMatch(/^\d+\.\d+\.\d+$/)
+    const installed = createRequire(import.meta.url)('mermaid/package.json').version
+    expect(installed).toBe(pinned)
+  })
+
   it('passes a diagram that parses and names the token one that does not stopped at', async () => {
     expect(await diagramError(FINE)).toBeNull()
     expect(await diagramError('sequenceDiagram\n  A->>B: hi')).toBeNull()

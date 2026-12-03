@@ -103,7 +103,7 @@ importers:
         specifier: ^4.13.7
         version: 4.13.7
       mermaid:
-        specifier: ^11.12.2
+        specifier: 11.12.2
         version: 11.12.2
       node-pty:
         specifier: ^1.1.0

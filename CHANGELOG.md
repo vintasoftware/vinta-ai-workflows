@@ -19,7 +19,9 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   diagram's location and the token Mermaid stopped at. Outside a hosted
   session, `vinta-ai-maestro interview wait` refuses a round with a broken
   diagram, and `architecture validate` reports one. `mermaid` is now a
-  runtime dependency of `vinta-ai-maestro`.
+  runtime dependency of `vinta-ai-maestro`, pinned to the exact version the
+  page is built with: with a version range, a project could install a newer
+  Mermaid that passes a diagram the page then fails to draw.
 
 - **`plan-architecture`, an optional step between the spec and the plan.**
   A new opt-in foundation skill (`foundation_skills.plan-architecture`;

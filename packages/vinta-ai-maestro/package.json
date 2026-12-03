@@ -46,7 +46,7 @@
     "ajv-formats": "^3.0.1",
     "better-sqlite3": "^13.0.3",
     "hono": "^4.13.7",
-    "mermaid": "^11.12.2",
+    "mermaid": "11.12.2",
     "node-pty": "^1.1.0",
     "ws": "^8.21.3",
     "yaml": "^2.9.0",
