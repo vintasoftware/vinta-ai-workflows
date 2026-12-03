@@ -1274,6 +1274,8 @@ The page is maestro's UI, opened on this plan. The person reads the graph, each 
 
    Read its output for the line starting `http://`. That URL opens on this plan's page. **It carries the page's access token**, so give it to the human in your reply and nowhere else: not in the plan, a commit, a PR or a log.
 
+   If maestro's `ui` is already running for this project, the command prints no URL and exits instead: a project has one `ui`, and it already serves the page. Tell the human to open the route the command prints (`#/plans/…`) in the maestro page they already have open. Never stop their `ui` to get a URL of your own.
+
 2. **Open the conversation.** Post one short message as the opening of the review. Say what the plan does, how many phases and waves it has, and the two or three decisions you are least sure of. Those are where the review should look first.
 
    ```bash

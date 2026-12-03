@@ -50,7 +50,9 @@ import {
   type LaunchResult,
 } from '../src/job/job.ts'
 import { runCommand } from '../src/cli/run.ts'
-import { liveUis, warnStaleUis, writeUiRecord } from '../src/cli/ui-record.ts'
+import { claimUi, liveUis, uiRecordPath, warnStaleUis, writeUiRecord } from '../src/cli/ui-record.ts'
+import { reviewCommand } from '../src/cli/review.ts'
+import { readRecord, writeRecord } from '../src/authoring/record.ts'
 import { RUNNING_VERSION } from '../src/version.ts'
 import { jobArgs, policyPathFor, readStoredPolicy, toRunPolicy } from '../src/cli/policy.ts'
 import { serveCommand, reachableUrl } from '../src/cli/serve.ts'
@@ -1204,6 +1206,34 @@ describe('vinta-ai-maestro gate', () => {
 // 4 & 5: serve — the bind, the warning, and the token
 // ---------------------------------------------------------------------------
 
+/** An authoring session's record, as the `ui` that hosts it writes one. */
+const authoringRecord = () => ({
+  version: 1 as const,
+  id: 'spec-20261129-abcdef',
+  skill: 'create-spec' as const,
+  harness: 'claude-code' as const,
+  model: 'opus',
+  effort: null,
+  permission: 'auto' as const,
+  status: 'awaiting_answers' as const,
+  vendor_session: 'vendor-1',
+  interview_dir: '.vinta-ai-workflows/interviews/spec-20261129-abcdef',
+  prompt: 'p',
+  inputs: {},
+  artifacts: [],
+  origin: null,
+  review: null,
+  prototype: null,
+  approved_at: null,
+  delivered: 0,
+  round: 1,
+  reason: null,
+  claim_failures: 0,
+  out_of_scope: [],
+  created_at: '2026-11-29T00:00:00.000Z',
+  updated_at: '2026-11-29T00:00:00.000Z',
+})
+
 /** Runs `serve`, captures the daemon, and lets it shut down immediately. */
 const serve = async (
   argv: readonly string[],
@@ -1298,6 +1328,73 @@ describe('vinta-ai-maestro serve', () => {
     warnStaleUis(dir, quiet.io, RUNNING_VERSION, () => false)
     expect(quiet.err).toEqual([])
     expect(liveUis(dir)).toEqual([])
+  })
+
+  it('refuses a second ui on a project, and leaves the first one’s sessions running', async () => {
+    const dir = makeTemp()
+    // Another live process, standing in for the first `ui`: the test's own pid
+    // is this `ui`'s, and a dead pid would not count as serving anything.
+    const first = process.ppid
+    writeUiRecord(dir, { pid: first, version: RUNNING_VERSION, startedAt: 0 })
+    const store = join(dir, '.vinta-ai-maestro')
+    writeRecord(store, { ...authoringRecord(), status: 'working' })
+
+    const io = recorder()
+    let started = false
+    const code = await serveCommand(['--repo', dir], io.io, {
+      wait: async () => {
+        started = true
+      },
+    })
+
+    expect(code).toBe(FAILED)
+    expect(started).toBe(false)
+    expect(io.err.join('\n')).toContain(`a ui is already serving this project (pid ${first}`)
+    expect(io.err.join('\n')).toContain(uiRecordPath(dir, first))
+    // The first `ui`'s turn is still its own: nothing marked it interrupted.
+    expect(readRecord(store, authoringRecord().id)?.status).toBe('working')
+    // The refused `ui` left no record, so the first one is still the only one.
+    expect(liveUis(dir).map((ui) => ui.pid)).toEqual([first])
+  })
+
+  it('starts when the only other ui record is from a process that is gone', async () => {
+    const dir = makeTemp()
+    writeUiRecord(dir, { pid: 999_999_999, version: '0.0.1-old', startedAt: 0 })
+    const { code } = await serve(['--repo', dir])
+    expect(code).toBe(OK)
+    // The dead record was dropped on the way, and this one's own went with it.
+    expect(liveUis(dir)).toEqual([])
+  })
+
+  it('has two uis claiming at once both refuse, rather than both serve', () => {
+    const dir = makeTemp()
+    writeUiRecord(dir, { pid: 1001, version: RUNNING_VERSION, startedAt: 2 })
+    const claim = claimUi(dir, { pid: 1002, version: RUNNING_VERSION, startedAt: 1 }, () => true)
+    expect(claim).toEqual({ ok: false, holder: expect.objectContaining({ pid: 1001 }) })
+    expect(liveUis(dir, () => true).map((ui) => ui.pid)).toEqual([1001])
+  })
+
+  it('has review open point at the page a running ui already serves', async () => {
+    const dir = makeTemp()
+    writeUiRecord(dir, { pid: process.ppid, version: RUNNING_VERSION, startedAt: 0 })
+    const workflow = join(dir, 'ai-plans', 'feat', 'feat.workflow.json')
+    mkdirSync(dirname(workflow), { recursive: true })
+    writeFileSync(workflow, '{}\n')
+
+    const io = recorder()
+    let started = false
+    const code = await reviewCommand(['open', workflow, '--repo', dir], io.io, {
+      serve: {
+        wait: async () => {
+          started = true
+        },
+      },
+    })
+
+    expect(code).toBe(OK)
+    expect(started).toBe(false)
+    expect(io.out.join('\n')).toContain(`(pid ${process.ppid}) serves this review`)
+    expect(io.out.join('\n')).toContain('#/plans/')
   })
 
   it('rejects a nonsense --port as a usage error', async () => {

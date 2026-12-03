@@ -50,6 +50,7 @@ import {
 } from '../review/index.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { serveCommand, type ServeDeps } from './serve.ts'
+import { liveUis } from './ui-record.ts'
 
 export const REVIEW_USAGE = `usage: vinta-ai-maestro review open  <document> [--repo <dir>] [--host <host>] [--port <n>]
        vinta-ai-maestro review wait  <document> [--repo <dir>] [--timeout <seconds>] [--take-over]
@@ -154,13 +155,24 @@ async function openCommand(argv: readonly string[], io: Io, deps: ReviewDeps): P
   const target = targetOf(path, parsed.values.repo, io)
   if (target === null) return USAGE
 
+  // A project has one `ui` (`claimUi`), and the page is one of its routes. So
+  // when one is up, the review is already served: the person opens the route
+  // there, under the URL they already hold, and nothing new is started.
+  const fragment = target.subject.fragment(target.id)
+  const serving = liveUis(target.repoDir)[0]
+  if (serving !== undefined) {
+    io.out(
+      `vinta-ai-maestro: the ui already running for this project (pid ${serving.pid}) serves this review. ` +
+        `Tell the person to open ${fragment} in that maestro page: the URL it printed, with this route in place ` +
+        'of its #/… part. No new URL is printed, because that ui holds the token.',
+    )
+    return OK
+  }
+
   const forwarded = ['--repo', target.repoDir]
   if (parsed.values.host !== undefined) forwarded.push('--host', parsed.values.host)
   if (parsed.values.port !== undefined) forwarded.push('--port', parsed.values.port)
-  return await serveCommand(forwarded, io, {
-    ...deps.serve,
-    fragment: target.subject.fragment(target.id),
-  })
+  return await serveCommand(forwarded, io, { ...deps.serve, fragment })
 }
 
 async function waitCommand(argv: readonly string[], io: Io, deps: ReviewDeps): Promise<number> {
