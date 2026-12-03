@@ -45,6 +45,8 @@ for (const [strategy, integrate] of [
         const text = read(p.out, skill);
         assert.match(text, new RegExp(`^---\\nname: ${skill}\\n`));
         assert.doesNotMatch(text, /\{\{|<!-- include|<!-- block-|<RESOLVED>/);
+        // The contract stamp maestro's `doctor --project` reads, right after the frontmatter.
+        assert.match(text, /\n---\n<!-- vinta-ai-workflows plan-execution-unit: \d+ -->\n/);
       }
       assert.equal(existsSync(join(p.out, 'integrate-phase')), integrate.includes('integrate-phase'));
     } finally {

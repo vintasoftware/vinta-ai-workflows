@@ -42,6 +42,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { createOsAttentionSink } from '../attention/sink.ts'
+import { notifierPresent } from '../attention/notifier-record.ts'
 import type { Notifier } from '../executor/notify.ts'
 import { startDaemon, type Daemon, type DaemonRun } from '../daemon/index.ts'
 import { formatDoctorReport } from '../doctor/index.ts'
@@ -599,6 +600,9 @@ async function hostRun(request: RunRequest & { readonly runId: string | undefine
               createOsAttentionSink({
                 ...(deps.notifier === undefined ? {} : { notifier: deps.notifier }),
                 openCount,
+                // Maestro Desktop raises this project's notifications while it
+                // has it open; asked per delivery, so closing it hands back.
+                quiet: () => notifierPresent(bind.repoPath),
                 logger: log,
               }),
           }),

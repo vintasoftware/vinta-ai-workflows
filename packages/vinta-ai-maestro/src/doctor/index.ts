@@ -212,7 +212,7 @@ const adapterFor = (id: HarnessId, bin: string | undefined): HarnessAdapter => {
   }
 }
 
-async function checkHarness(id: HarnessId, bin: string | undefined): Promise<CheckResult> {
+export async function checkHarness(id: HarnessId, bin: string | undefined): Promise<CheckResult> {
   const check = `harness:${id}`
   let result
   try {
@@ -292,7 +292,7 @@ export async function checkNotifications(platform: NodeJS.Platform = process.pla
   return flag(id, `OS notifications: none on ${platform}`, 'warn', 'keep a maestro page open to see what is waiting')
 }
 
-async function checkGit(bin: string): Promise<CheckResult> {
+export async function checkGit(bin: string): Promise<CheckResult> {
   const probe = await probeCommand(bin, ['--version'])
   if (!probe.ok) return flag('git:present', 'git: not found', 'fail', INSTALL_GIT)
 

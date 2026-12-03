@@ -37,6 +37,7 @@
  * wrote and `vinta-ai-maestro run` is pointed at. Neither is passed separately, so
  * they cannot come to disagree about which checkout is open.
  */
+import { closeSync, writeSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -84,6 +85,7 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
                            [--harness-profile <name>]
                            [--log-level <debug|info|warn|error>] [--log-stderr]
                            [--log-detail <kind|message>]
+                           [--notify <os|off>] [--handshake-fd <n>]
        vinta-ai-maestro serve …   (the same command)
 
   Serves the browser UI for every run in this project and prints the URL to
@@ -107,6 +109,16 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
                  A taken port moves on to the next few, then to an OS-assigned
                  one. --port 0 is always OS-assigned. ${UI_PORT_ENV}
                  sets one port for every project.
+  --notify <os|off>
+                 Where authoring sessions' notifications go. Defaults to os,
+                 the system's own notifications. off sends none: Maestro
+                 Desktop passes it, because it raises them itself from
+                 /api/attention.
+  --handshake-fd <n>
+                 For Maestro Desktop. Instead of printing the URL with its
+                 token, write one JSON line to file descriptor n — the URL, the
+                 operator token and the read-only attention token — and close
+                 it. Nothing secret is printed.
   --on-failure   What a failed phase does. "retry" is the default: it tries the
                  phase again, cold, and then parks it on a question — retry,
                  retry with another member of the crew, or stop. The failures
@@ -240,6 +252,46 @@ export function toBind(values: BindValues, io: Io): Bind | null {
 }
 
 /**
+ * What `ui --handshake-fd` hands its parent (Maestro Desktop): one JSON line.
+ * `v` is the handshake's own version, so the app can refuse a `ui` it does not
+ * understand rather than misread it.
+ */
+export interface UiHandshake {
+  readonly v: 1
+  readonly url: string
+  readonly token: string
+  readonly attentionToken: string | null
+  readonly pid: number
+  readonly version: string
+}
+
+export function handshakeOf(daemon: Daemon): UiHandshake {
+  return {
+    v: 1,
+    url: daemon.url,
+    token: daemon.token,
+    attentionToken: daemon.attentionToken,
+    pid: process.pid,
+    version: RUNNING_VERSION,
+  }
+}
+
+/**
+ * Writes the handshake to `fd` and closes it. The descriptor is a pipe the
+ * parent opened for this one line; closing it is how the parent knows the line
+ * is whole. False when the descriptor is not there.
+ */
+export function writeHandshake(fd: number, handshake: UiHandshake): boolean {
+  try {
+    writeSync(fd, `${JSON.stringify(handshake)}\n`)
+    closeSync(fd)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * The only place a token is ever written. One line, on stdout, labelled as the
  * secret it is.
  */
@@ -305,6 +357,8 @@ export interface ServeDeps {
   readonly installedVersion?: () => string | null
   /** How often `/api/attention` re-reads the journal. Tests shorten it. */
   readonly attentionPollMs?: number
+  /** Stands in for writing the `--handshake-fd` line, so a test can read it. */
+  readonly handshake?: (fd: number, handshake: UiHandshake) => boolean
   /** Where authoring sessions' attention goes. Defaults to the OS channel; `null` announces nothing. */
   readonly notifier?: Notifier | null
 }
@@ -354,6 +408,8 @@ export async function serveCommand(
         'log-level': { type: 'string' },
         'log-stderr': { type: 'boolean' },
         'log-detail': { type: 'string' },
+        notify: { type: 'string' },
+        'handshake-fd': { type: 'string' },
       },
       allowPositionals: true,
     })
@@ -363,6 +419,17 @@ export async function serveCommand(
   }
   if (parsed.positionals.length > 0) {
     io.err(SERVE_USAGE)
+    return USAGE
+  }
+  const notify = parsed.values.notify ?? 'os'
+  if (notify !== 'os' && notify !== 'off') {
+    io.err('vinta-ai-maestro: --notify must be os or off')
+    return USAGE
+  }
+  const handshakeFd = parsed.values['handshake-fd'] === undefined ? null : Number(parsed.values['handshake-fd'])
+  // 0–2 are this process's own stdio; the token must never land on one of them.
+  if (handshakeFd !== null && (!Number.isInteger(handshakeFd) || handshakeFd < 3)) {
+    io.err('vinta-ai-maestro: --handshake-fd must be an integer of 3 or more')
     return USAGE
   }
 
@@ -406,7 +473,8 @@ export async function serveCommand(
     // §22.4: each prototype server's token is a secret like the daemon's own.
     prototypeServers: new PrototypeServers({ onSecret: redactValue, logger: log }),
     // §9.1: an interview round, a review, a stall or a failure reaches the OS.
-    ...(deps.notifier === null
+    // `--notify off`: Maestro Desktop raises them from `/api/attention` instead.
+    ...(deps.notifier === null || notify === 'off'
       ? {}
       : { attention: createOsAttentionSink({ ...(deps.notifier === undefined ? {} : { notifier: deps.notifier }), logger: log }) }),
   })
@@ -505,7 +573,13 @@ export async function serveCommand(
     onFatal: () => {},
   })
 
-  announce(daemon, io, deps.fragment)
+  if (handshakeFd === null) {
+    announce(daemon, io, deps.fragment)
+  } else {
+    const sent = (deps.handshake ?? writeHandshake)(handshakeFd, handshakeOf(daemon))
+    if (!sent) log.error('serve.handshake_failed', { fd: handshakeFd })
+    io.out(`vinta-ai-maestro: daemon listening on ${daemon.url} (handed to the parent process)`)
+  }
   io.out(`Daemon log: ${logging.path}`)
 
   // A `ui` outlives upgrades — one observed was serving the release from days
