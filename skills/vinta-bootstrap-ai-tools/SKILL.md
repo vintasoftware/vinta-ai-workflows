@@ -280,7 +280,7 @@ This file is the **only** source of truth for project-wide settings. Every downs
 Write the file now (before any sub-skill runs). Populate from the interview groups **Scope**, **Stack detection**, **Project conventions**, **Optional foundation skills**, **Integrations**, and **Existing AI artifacts**:
 
 ```yaml
-# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/vinta-ai-workflows-config.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows@<pkg version>/schemas/vinta-ai-workflows-config.v1.schema.json
 
 schema_version: 1
 vinta_ai_workflows_version: <pkg version detected at install time>
@@ -471,7 +471,9 @@ skills:
     s3_prefix: one-off-runs/
 ```
 
-Validate the file against the schema before writing — if any required field is unresolved, route back to the relevant interview question. Don't write a partial config.
+**The `$schema` URL names the installed version**, the same one as `vinta_ai_workflows_version`. Without a version, unpkg serves the latest stable release, and that schema can disagree with the skills you are running: an alpha's skills write fields the stable schema rejects as additional properties, such as `project.design_md`.
+
+Validate the file against the schema before writing — if any required field is unresolved, route back to the relevant interview question. Don't write a partial config. **Validate against the installed package's own copy**, `<package root>/schemas/vinta-ai-workflows-config.v1.schema.json`. Find the package root now, while the bootstrap skills are still installed: it is two levels above the real path of this skill's directory (`node -e "console.log(require('fs').realpathSync('.claude/skills/vinta-bootstrap-ai-tools'))"`, or the `.agents/skills/` path for another vendor). Note that absolute schema path for the [Verification](#verification). The install step replaces `.claude/skills/` and the other vendor skill directories with links to `ai-tools/skills/`, so the relative path stops resolving then, but the package directory itself stays. When the skills were installed with `--copy`, no schema sits beside them; validate against the `$schema` URL instead.
 
 **Then gitignore an in-repo worktree root.** When `skills.prepare-worktree.worktree_root` is set and is inside the repo (it does not start with `../` or `/`), check it with `git check-ignore -q <root>/`. When that fails, append the root as an anchored directory pattern (`/.claude/worktrees/`) to `.gitignore`, under a `# git worktrees (skills.prepare-worktree.worktree_root)` comment. Do it now, not later: the [Generate the worktree command](#optional-step--generate-the-worktree-command) smoke test makes a worktree there before the install step runs. The setup script that [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) installs repeats this check on every run, so a root changed later is covered too. The same script adds `.vinta-ai-workflows/` and `.vinta-ai-maestro/` (vinta-ai-maestro's store of run journals, agent transcripts and gate logs, which hold repository contents verbatim) in every project. Nothing else ignores maestro's store: the daemon does not, and the first `vinta-ai-maestro ui` would otherwise leave it untracked in the main checkout.
 
@@ -632,12 +634,13 @@ Stack-specific skills + agents land in the target only when the user provides te
 
 After all sub-skills finish:
 
-1. `ls -la AGENTS.md ai-tools/` — confirm root `AGENTS.md` is a regular file and `ai-tools/` has skills/, agents/, scripts/.
-2. `node ai-tools/scripts/setup-ai-tools.mjs` — runs cleanly, no errors.
-3. Each selected vendor's directory has the expected files: `.claude/agents/*.md`, `.cursor/agents/*.md`, `.github/agents/*.agent.md`, `.codex/agents/*.toml`.
-4. Spot-check one skill, one agent: open SKILL.md / `<agent>.yaml` and confirm content describes THIS project (not a copy-pasted template with `<placeholder>` strings).
-5. If the project uses Claude Code: in a new session, ask Claude to invoke one of the project-specific skills. Confirm it loads + the body looks right.
-6. If the worktree command was generated: `bash -n` passes on `<script dir>/*.sh`, `<script dir>/prepare.sh vinta-smoke --dry-run` prints a plausible plan, and `.vinta-ai-workflows.yaml` points `commands.worktree_prepare` / `commands.worktree_teardown` at the generated files.
-7. If [vinta-migrate-plans-specs](../vinta-migrate-plans-specs/SKILL.md) ran: `ls ai-plans/` lists the migrated docs in canonical `YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md` form. `git status` shows the renames staged (or already committed). No plan/spec markdown left orphaned in `docs/`, `specs/`, or repo root unless the user explicitly skipped them.
+1. `.vinta-ai-workflows.yaml` validates against the schema path you noted at [Step 0.5](#step-05--write-vinta-ai-workflowsyaml-single-source-of-truth), after its last edit. Re-run the check whenever you edit the file after the install step.
+2. `ls -la AGENTS.md ai-tools/` — confirm root `AGENTS.md` is a regular file and `ai-tools/` has skills/, agents/, scripts/.
+3. `node ai-tools/scripts/setup-ai-tools.mjs` — runs cleanly, no errors.
+4. Each selected vendor's directory has the expected files: `.claude/agents/*.md`, `.cursor/agents/*.md`, `.github/agents/*.agent.md`, `.codex/agents/*.toml`.
+5. Spot-check one skill, one agent: open SKILL.md / `<agent>.yaml` and confirm content describes THIS project (not a copy-pasted template with `<placeholder>` strings).
+6. If the project uses Claude Code: in a new session, ask Claude to invoke one of the project-specific skills. Confirm it loads + the body looks right.
+7. If the worktree command was generated: `bash -n` passes on `<script dir>/*.sh`, `<script dir>/prepare.sh vinta-smoke --dry-run` prints a plausible plan, and `.vinta-ai-workflows.yaml` points `commands.worktree_prepare` / `commands.worktree_teardown` at the generated files.
+8. If [vinta-migrate-plans-specs](../vinta-migrate-plans-specs/SKILL.md) ran: `ls ai-plans/` lists the migrated docs in canonical `YYYY-MM-DD-{FEATURE_NAME}_{PLAN|SPEC}.md` form. `git status` shows the renames staged (or already committed). No plan/spec markdown left orphaned in `docs/`, `specs/`, or repo root unless the user explicitly skipped them.
 
 End the run with a one-paragraph summary: what was created, what was skipped (per `--only`), what manual edits the user should review.

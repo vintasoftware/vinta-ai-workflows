@@ -141,6 +141,7 @@ After all approved changes apply:
 1. Update `.vinta-ai-workflows.yaml`:
    - `vinta_ai_workflows_version: <NEW_VERSION>`.
    - `last_synced_at: <ISO timestamp>`.
+   - The `# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows@<version>/…` line at the top: set `<version>` to `<NEW_VERSION>`. Do the same in every `ai-tools/agents/*.yaml`. A directive with no version is pinned now too.
 2. Print the final summary:
    - Applied (per-change list).
    - Skipped — and where the user can re-evaluate later (config file path).
