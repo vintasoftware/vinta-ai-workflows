@@ -20,8 +20,8 @@
  *   node scripts/stage-runtime.mjs [--dry-run] [--node <path>] [--skip-build]
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -40,6 +40,15 @@ const { values } = parseArgs({
 })
 const dryRun = values['dry-run']
 const node = resolve(values.node ?? process.execPath)
+
+/** Every path under `dir`, without following links. */
+function* walk(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    yield path
+    if (entry.isDirectory()) yield* walk(path)
+  }
+}
 
 function fail(message) {
   console.error(`stage-runtime: ${message}`)
@@ -60,7 +69,7 @@ const plan = [
   `node ${nodeVersion} from ${node}`,
   `  -> ${nodeTarget}`,
   values['skip-build'] ? 'maestro: using its existing dist/' : 'maestro: pnpm --filter vinta-ai-maestro build',
-  `maestro ${maestroVersion} with production dependencies (pnpm deploy --prod --legacy)`,
+  `maestro ${maestroVersion} with production dependencies (pnpm deploy --prod, hoisted, no symlinks)`,
   `  -> ${maestroTarget}`,
 ]
 console.log(`stage-runtime${dryRun ? ' (dry run, nothing written)' : ''}:\n  ${plan.join('\n  ')}`)
@@ -79,7 +88,19 @@ const run = (args) => execFileSync(pnpm, args, { cwd: workspace, stdio: 'inherit
 if (!values['skip-build']) run(['--filter', 'vinta-ai-maestro', 'build'])
 if (!existsSync(join(maestro, 'dist', 'cli', 'bin.js'))) fail('maestro has no dist/cli/bin.js: build it first')
 // --legacy: the workspace does not inject workspace packages, and maestro depends on none at runtime.
-run(['--filter', 'vinta-ai-maestro', 'deploy', '--prod', '--legacy', maestroTarget])
+// node-linker=hoisted: real directories, because Tauri copies resources without their symlinks,
+// and pnpm's default layout is made of them.
+run(['--filter', 'vinta-ai-maestro', 'deploy', '--prod', '--legacy', '--config.node-linker=hoisted', maestroTarget])
+
+// What is left as a link is a `.bin` shim, which nothing at runtime uses. Any other link would
+// arrive in the bundle as nothing, so it stops the staging.
+const links = []
+for (const path of walk(maestroTarget)) {
+  if (!lstatSync(path).isSymbolicLink()) continue
+  if (dirname(path).endsWith(`${sep}.bin`)) rmSync(path)
+  else links.push(path)
+}
+if (links.length > 0) fail(`symlinks the bundle would drop:\n  ${links.join('\n  ')}`)
 
 // The app's own project check, run by the staged pair: proves the runtime starts, and says its version.
 // It exits non-zero when the folder is not a set-up project; the report is on stdout either way.
