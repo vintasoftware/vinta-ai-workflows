@@ -1,0 +1,29 @@
+{
+  "name": "vinta-maestro-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Clickable prototype of Maestro Desktop's project management: the shell that adds, opens, checks, sets up and removes projects around vinta-ai-maestro's page. Built with vinta-prototype-lab.",
+  "type": "module",
+  "scripts": {
+    "dev": "prototype-lab dev",
+    "build": "prototype-lab build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "vinta-design-system": "workspace:*"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.20.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^1.44.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vinta-prototype-lab": "^0.6.1",
+    "vite": "^8.2.2"
+  },
+  "license": "MIT"
+}
