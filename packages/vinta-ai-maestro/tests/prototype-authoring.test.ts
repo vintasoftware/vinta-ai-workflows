@@ -24,7 +24,7 @@ import {
   replyOf,
 } from '../src/authoring/prototype.ts'
 import { PrototypeServers, type ServeOptions, TAB_ENV } from '../src/authoring/prototype-server.ts'
-import { PROTOCOL_HEADER, TAB_IMPORT, TAB_PACKAGE } from '../src/authoring/prototype-wire.ts'
+import { LEGACY_TAB_IMPORT, PROTOCOL_HEADER, TAB_IMPORT, TAB_PACKAGE } from '../src/authoring/prototype-wire.ts'
 import { AUTHORING_SESSION_ENV, readRecord } from '../src/authoring/record.ts'
 import { startDaemon } from '../src/daemon/index.ts'
 import type { AgentEvent, AgentSession, AgentTask, HarnessAdapter, SpawnOutcome } from '../src/harness/adapter.ts'
@@ -49,7 +49,8 @@ const write = (path: string, text: string): void => {
 interface ProjectOptions {
   readonly lab?: string | null
   readonly skillRoot?: string | null
-  readonly tab?: boolean
+  /** `false` for no tabs module; a string for the specifier it imports the tab from. */
+  readonly tab?: boolean | string
   readonly config?: string
   /** `integrations.prototype-lab` in `.vinta-ai-workflows.yaml`; `enabled` unless set. */
   readonly integration?: 'enabled' | 'disabled' | null
@@ -75,7 +76,7 @@ function project(options: ProjectOptions = {}): { readonly repo: string; readonl
   if (options.tab !== false) {
     write(
       join(repo, 'prototype-lab.tabs.tsx'),
-      `import { maestroTabs } from '${TAB_IMPORT}'\nexport default definePanelTabs([...maestroTabs(import.meta.env)])\n`,
+      `import { maestroTabs } from '${typeof options.tab === 'string' ? options.tab : TAB_IMPORT}'\nexport default definePanelTabs([...maestroTabs(import.meta.env)])\n`,
     )
   }
   write(join(repo, 'ai-plans', 'order-tags.md'), '# Order tags')
@@ -231,6 +232,9 @@ describe('prototype setup (§22.6)', () => {
     expect(checkSetup(project({ skillRoot: null }).repo)).toBe('skill_missing')
     expect(checkSetup(project({ skillRoot: 'ai-tools/skills' }).repo)).toBeNull()
     expect(checkSetup(project({ tab: false }).repo)).toBe('prototype_tab_missing')
+    // The pre-0.11 export still counts while it re-exports the tab package.
+    expect(checkSetup(project({ tab: LEGACY_TAB_IMPORT }).repo)).toBeNull()
+    expect(checkSetup(project({ tab: 'some-other-tab' }).repo)).toBe('prototype_tab_missing')
     expect(checkSetup(project({ config: 'export default defineConfig({})\n' }).repo)).toBe('prototype_tab_missing')
   })
 

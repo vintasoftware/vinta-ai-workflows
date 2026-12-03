@@ -1,5 +1,5 @@
 /**
- * `vinta-ai-maestro/prototype-lab`: the Maestro tab for vinta-prototype-lab's
+ * `vinta-ai-maestro-tab`: the Maestro tab for vinta-prototype-lab's
  * viewer (SPEC §22.4).
  *
  * Add it to the project's tabs module, named by `tabs` in
@@ -7,7 +7,7 @@
  * (`config.ts` says why it must be the project's module that reads it):
  *
  *     import { definePanelTabs } from 'vinta-prototype-lab'
- *     import { maestroTabs } from 'vinta-ai-maestro/prototype-lab'
+ *     import { maestroTabs } from 'vinta-ai-maestro-tab'
  *
  *     export default definePanelTabs([...maestroTabs(import.meta.env)])
  */

@@ -2,7 +2,8 @@
 // @ts-nocheck
 /**
  * One version for everything a release ships: the skills installer (root
- * `package.json`), maestro (`packages/vinta-ai-maestro/package.json`), and
+ * `package.json`), maestro (`packages/vinta-ai-maestro/package.json`), its
+ * prototype-lab tab (`packages/vinta-ai-maestro-tab/package.json`), and
  * Maestro Desktop (`packages/vinta-ai-maestro-desktop/package.json`, its
  * `src-tauri/Cargo.toml` and that crate's entry in `Cargo.lock`). The app's
  * `tauri.conf.json` reads its version from its `package.json`, so it has none
@@ -48,6 +49,7 @@ const cargoLock = {
 export const MANIFESTS = [
   json('package.json'),
   json(join('packages', 'vinta-ai-maestro', 'package.json')),
+  json(join('packages', 'vinta-ai-maestro-tab', 'package.json')),
   json(join('packages', CRATE, 'package.json')),
   cargoToml,
   cargoLock,

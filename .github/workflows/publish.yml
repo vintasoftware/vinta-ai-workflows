@@ -147,7 +147,7 @@ jobs:
             require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\n`)
           '
 
-      # **Both tarballs before either publish.** `pnpm pack` runs
+      # **Every tarball before any publish.** `pnpm pack` runs
       # `vinta-ai-maestro`'s `prepack`, which is a real build and a real chance
       # to fail; packing first means a build failure stops the release instead
       # of leaving one of the pair on the registry and the other not.
@@ -161,10 +161,11 @@ jobs:
       # from, not the package being packed — so a `../../` that looks right from
       # inside `packages/` writes outside the checkout, and the publish below
       # then cannot find its own tarball. Root-relative, from the root, always.
-      - name: Pack both packages
+      - name: Pack every package
         run: |
           mkdir -p dist-tarballs
           pnpm pack --pack-destination dist-tarballs
+          pnpm --filter vinta-ai-maestro-tab pack --pack-destination dist-tarballs
           pnpm --filter vinta-ai-maestro pack --pack-destination dist-tarballs
           ls -l dist-tarballs
 
@@ -198,6 +199,16 @@ jobs:
           DIST_TAG: ${{ steps.dist.outputs.tag }}
         run: npm publish "./dist-tarballs/vinta-ai-workflows-${TAG}.tgz" --tag "$DIST_TAG"
 
+      # Before maestro, which depends on it (its deprecated
+      # `vinta-ai-maestro/prototype-lab` export re-exports this package).
+      - name: Publish vinta-ai-maestro-tab
+        if: ${{ inputs.dry_run != true }}
+        env:
+          NPM_CONFIG_LOGLEVEL: verbose
+          TAG: ${{ steps.version.outputs.version }}
+          DIST_TAG: ${{ steps.dist.outputs.tag }}
+        run: npm publish "./dist-tarballs/vinta-ai-maestro-tab-${TAG}.tgz" --tag "$DIST_TAG"
+
       - name: Publish vinta-ai-maestro
         if: ${{ inputs.dry_run != true }}
         env:
@@ -216,5 +227,6 @@ jobs:
             echo "### Published \`${TAG}\` under \`${DIST_TAG}\`"
             echo
             echo '- `vinta-ai-workflows`'
+            echo '- `vinta-ai-maestro-tab`'
             echo '- `vinta-ai-maestro`'
           } >> "$GITHUB_STEP_SUMMARY"

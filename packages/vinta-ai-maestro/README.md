@@ -981,12 +981,12 @@ npm install --save-dev vinta-prototype-lab vinta-ai-maestro
 npx prototype-lab install-skill --target ai-tools/skills
 ```
 
-The Maestro tab ships inside this package, as the `vinta-ai-maestro/prototype-lab` export. That is why the project installs maestro even if it otherwise runs it with `npx`. Installing maestro also brings its native modules (`node-pty`, `better-sqlite3`) into the project's install. Add the tab to the viewer's tabs module:
+The Maestro tab is its own package, [`vinta-ai-maestro-tab`](../vinta-ai-maestro-tab/README.md): React and prototype-lab only, no native modules, so the project installs it and not maestro (`npm install --save-dev vinta-ai-maestro-tab`). Until 0.11 it was this package's `vinta-ai-maestro/prototype-lab` export, which re-exports it for one release cycle and is deprecated. Add the tab to the viewer's tabs module:
 
 ```tsx
 // prototype-lab.tabs.tsx
 import { definePanelTabs } from 'vinta-prototype-lab'
-import { maestroTabs } from 'vinta-ai-maestro/prototype-lab'
+import { maestroTabs } from 'vinta-ai-maestro-tab'
 
 export default definePanelTabs([...maestroTabs(import.meta.env) /*, your own tabs */])
 ```

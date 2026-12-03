@@ -1,7 +1,7 @@
 /**
  * The tab's mirror of maestro's wire must stay maestro's: what this side
  * builds is parsed here with maestro's own schemas, from its source in this
- * workspace.
+ * workspace, so the two packages change together.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -12,8 +12,8 @@ import {
   PrototypeViewSchema,
   TAB_IMPORT as MAESTRO_TAB_IMPORT,
   TAB_PACKAGE,
-} from '../../src/authoring/prototype-wire.ts'
-import { MAX_MESSAGE_CHARS as MAESTRO_MAX_MESSAGE } from '../../src/authoring/wire.ts'
+} from '../../vinta-ai-maestro/src/authoring/prototype-wire.ts'
+import { MAX_MESSAGE_CHARS as MAESTRO_MAX_MESSAGE } from '../../vinta-ai-maestro/src/authoring/wire.ts'
 import {
   MAX_MESSAGE_CHARS,
   PACKAGE_NAME,

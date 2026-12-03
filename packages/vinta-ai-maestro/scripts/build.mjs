@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * The published build: compile `src/` to `dist/`, build the UI into `dist/ui`,
- * compile the Maestro tab into `dist/prototype-lab` (the
- * `vinta-ai-maestro/prototype-lab` export, SPEC §22.4), then correct the
- * shebang.
+ * write the deprecated `vinta-ai-maestro/prototype-lab` export into
+ * `dist/prototype-lab` (a re-export of `vinta-ai-maestro-tab`, SPEC §22.4),
+ * then correct the shebang.
  *
  * The UI half is not optional. `serve` resolves its static root as
  * `dist/ui` and refuses to serve anything outside it, so a tarball built
@@ -24,7 +24,7 @@
  * ever changes shape.
  */
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -49,9 +49,12 @@ const localBin = (...segments) => join(PACKAGE_ROOT, 'node_modules', ...segments
 
 run(process.execPath, [localBin('typescript', 'bin', 'tsc'), '-p', 'tsconfig.build.json'])
 run(process.execPath, [localBin('vite', 'bin', 'vite.js'), 'build', '--config', 'ui/vite.config.ts'])
-// `tsc` emits no CSS, and the tab's index imports its stylesheet.
-run(process.execPath, [localBin('typescript', 'bin', 'tsc'), '-p', 'prototype-lab/tsconfig.build.json'])
-copyFileSync(join(PACKAGE_ROOT, 'prototype-lab', 'src', 'tab.css'), join(PACKAGE_ROOT, 'dist', 'prototype-lab', 'tab.css'))
+// The Maestro tab is its own package now. The old export re-exports it for one release cycle,
+// so a project's tabs module that still imports `vinta-ai-maestro/prototype-lab` keeps working.
+mkdirSync(join(PACKAGE_ROOT, 'dist', 'prototype-lab'), { recursive: true })
+const REEXPORT = "// Deprecated: import from 'vinta-ai-maestro-tab'. Removed after 0.11.\nexport * from 'vinta-ai-maestro-tab'\n"
+writeFileSync(join(PACKAGE_ROOT, 'dist', 'prototype-lab', 'index.js'), REEXPORT)
+writeFileSync(join(PACKAGE_ROOT, 'dist', 'prototype-lab', 'index.d.ts'), REEXPORT)
 
 // `tsc` emits code and nothing else, and the Settings view (§18.6) validates
 // `.vinta-ai-workflows.yaml` against this schema at runtime. A tarball without
@@ -85,7 +88,7 @@ for (const page of ['index.html', 'interview.html']) {
   }
 }
 
-for (const file of ['index.js', 'index.d.ts', 'tab.css']) {
+for (const file of ['index.js', 'index.d.ts']) {
   if (!existsSync(join(PACKAGE_ROOT, 'dist', 'prototype-lab', file))) {
     throw new Error(`dist/prototype-lab/${file} is missing — the vinta-ai-maestro/prototype-lab export would not resolve`)
   }

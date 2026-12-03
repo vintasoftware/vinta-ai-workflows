@@ -1549,21 +1549,21 @@ The server's output goes to `prototype-lab.log` in the session directory, not to
 
 ### 22.4 The Maestro tab
 
-**The tab ships inside maestro, as the `vinta-ai-maestro/prototype-lab` export.** Its `maestroTabs(env)` returns a tab list for prototype-lab's `tabs` option. A project adds `vinta-ai-maestro` to its devDependencies, adds the tab to its tabs module, and passes that module's own `import.meta.env`:
+**The tab is its own package, `vinta-ai-maestro-tab`** (`packages/vinta-ai-maestro-tab`), released in lockstep with maestro. Its `maestroTabs(env)` returns a tab list for prototype-lab's `tabs` option. A project adds `vinta-ai-maestro-tab` to its devDependencies, adds the tab to its tabs module, and passes that module's own `import.meta.env`:
 
 ```tsx
 // prototype-lab.tabs.tsx — and `tabs: './prototype-lab.tabs.tsx'` in prototype-lab.config.ts
 import { definePanelTabs } from 'vinta-prototype-lab'
-import { maestroTabs } from 'vinta-ai-maestro/prototype-lab'
+import { maestroTabs } from 'vinta-ai-maestro-tab'
 
 export default definePanelTabs([...maestroTabs(import.meta.env) /*, the project's own tabs */])
 ```
 
 The project's module reads the environment, not the tab. Vite pre-bundles a dependency once, and the browser caches that bundle as immutable. An `import.meta.env` read inside the tab would keep the first server's token after maestro restarted the server with a new one, and every request would then be refused. The project's own module is transformed afresh by each server, so it always carries the running server's token.
 
-It is a native React tab written against prototype-lab's `PrototypeLabApi`, and imports nothing but React and prototype-lab. Maestro declares `react` ≥ 19 and `vinta-prototype-lab` ≥ 0.6.1 as **optional** peer dependencies, so a project that runs maestro with `npx` and never prototypes installs neither. The sources are under `packages/vinta-ai-maestro/prototype-lab/`, compiled with their own tsconfig into `dist/prototype-lab/`, apart from the daemon and the `ui`, so neither can import the other. Installing maestro as a devDependency does bring its native modules (`node-pty`, `better-sqlite3`) into the project's install: one package and one version to keep in step, rather than a second package to publish. The tab's styles ship compiled under their own class prefix and read prototype-lab's shadcn tokens, so the tab matches the viewer's chrome without the project's Tailwind having to scan `node_modules`.
+It is a native React tab written against prototype-lab's `PrototypeLabApi`, and imports nothing but React and prototype-lab. The package declares `react` ≥ 19 and `vinta-prototype-lab` ≥ 0.6.1 as peer dependencies and has no other, so a project that prototypes installs no native module and not maestro: with Maestro Desktop, the app's maestro is the only one. Until 0.11 the tab was maestro's `vinta-ai-maestro/prototype-lab` export; that export now re-exports `vinta-ai-maestro-tab` for one release cycle, is deprecated, and is still accepted by the setup check below. `src/protocol.ts` in the tab mirrors `src/authoring/prototype-wire.ts`, and the tab's `tests/protocol.test.ts` parses its output with maestro's schemas from the workspace source. The tab's styles ship compiled under their own class prefix and read prototype-lab's shadcn tokens, so the tab matches the viewer's chrome without the project's Tailwind having to scan `node_modules`.
 
-The daemon a tab talks to may still be another release than the project's devDependency, when the person runs maestro with `npx`. So the tab declares the protocol version it speaks, and the daemon refuses a mismatch with `protocol_mismatch`, naming `vinta-ai-maestro` as the package to update.
+The daemon a tab talks to may still be another release than the project's devDependency, when the person runs maestro with `npx`. So the tab declares the protocol version it speaks, and the daemon refuses a mismatch with `protocol_mismatch`, naming `vinta-ai-maestro-tab` as the package to update.
 
 **Outside a maestro session the tab does nothing.** Without the three environment values, the server was started by hand. The tab then says so and explains how to start a session from maestro, and does not go looking for a daemon.
 
@@ -1614,7 +1614,7 @@ It also prints the tabs module above, for the team to add. The index the page re
 
 - `prototype_lab_missing`: `vinta-prototype-lab` does not resolve from the project root, or it is older than 0.6.1.
 - `skill_missing`: the `build-prototype` skill is in none of the three places (§22.2).
-- `prototype_tab_missing`: the config names no tabs module, or that module does not import `vinta-ai-maestro/prototype-lab`.
+- `prototype_tab_missing`: the config names no tabs module, or that module imports neither `vinta-ai-maestro-tab` nor the deprecated `vinta-ai-maestro/prototype-lab`.
 
 ### 22.7 Into the plan
 

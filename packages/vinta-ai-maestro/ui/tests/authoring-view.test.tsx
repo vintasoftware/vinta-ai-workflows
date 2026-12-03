@@ -428,7 +428,7 @@ test('a done spec offers Build prototype only in a project set up for it, and sa
   })
   const second = render(<AuthoringView authoring={halfway} sessionId="spec-20261129-abcdef" />)
   await waitFor(() => expect(second.container.querySelector('[data-authoring="prototype-setup"]')).not.toBeNull())
-  expect(second.container.querySelector('[data-authoring="prototype-setup"]')?.textContent).toContain('vinta-ai-maestro/prototype-lab')
+  expect(second.container.querySelector('[data-authoring="prototype-setup"]')?.textContent).toContain('vinta-ai-maestro-tab')
   expect(second.container.querySelector('[data-action="build-prototype"]')).toBeNull()
   cleanup()
 

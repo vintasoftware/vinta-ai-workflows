@@ -1,11 +1,11 @@
 ---
 name: release
-description: Cut a release of `vinta-ai-workflows` — pick patch / minor / major / alpha bump, close the in-progress CHANGELOG section (stable only — alpha keeps it open), bump `package.json.version`, commit, tag, push. Asserts pre-flight conditions (clean working tree, on the right release branch for the kind of release — `alpha` for pre-releases, `main` for stable — fetched, CHANGELOG section non-empty, schema enums match every shipped foundation skill, version bump matches the kind of change). Pushing the tag is what publishes: `.github/workflows/publish.yml` ships both packages by npm trusted publishing (OIDC), dist-tag derived from the version (`latest` for a stable, `alpha` for a pre-release). Also cuts the GitHub release, marked pre-release for an alpha. Use when the user says "release", "cut a release", "tag 0.1.4", "alpha release", "0.2.0-alpha1", "publish".
+description: Cut a release of `vinta-ai-workflows` — pick patch / minor / major / alpha bump, close the in-progress CHANGELOG section (stable only — alpha keeps it open), bump `package.json.version`, commit, tag, push. Asserts pre-flight conditions (clean working tree, on the right release branch for the kind of release — `alpha` for pre-releases, `main` for stable — fetched, CHANGELOG section non-empty, schema enums match every shipped foundation skill, version bump matches the kind of change). Pushing the tag is what publishes: `.github/workflows/publish.yml` ships all three packages by npm trusted publishing (OIDC), dist-tag derived from the version (`latest` for a stable, `alpha` for a pre-release). Also cuts the GitHub release, marked pre-release for an alpha. Use when the user says "release", "cut a release", "tag 0.1.4", "alpha release", "0.2.0-alpha1", "publish".
 ---
 
 # Release
 
-This repo ships **two** npm packages from one version number: `vinta-ai-workflows` (the root — the bootstrap CLI and the skills) and `vinta-ai-maestro` (`packages/vinta-ai-maestro` — the orchestrator daemon). They are bumped, tagged and published together; a consumer reading two different numbers for one release has no way to tell which is which. **Maestro Desktop** (`packages/vinta-ai-maestro-desktop`, an app, not an npm package) carries the same version in its `package.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, and is built from the same tag. [`scripts/lockstep.mjs`](../../scripts/lockstep.mjs) owns that list of manifests: it sets the version in all of them and checks they agree.
+This repo ships **three** npm packages from one version number: `vinta-ai-workflows` (the root — the bootstrap CLI and the skills), `vinta-ai-maestro` (`packages/vinta-ai-maestro` — the orchestrator daemon) and `vinta-ai-maestro-tab` (`packages/vinta-ai-maestro-tab` — the Maestro tab for prototype-lab, which maestro depends on). They are bumped, tagged and published together; a consumer reading two different numbers for one release has no way to tell which is which. **Maestro Desktop** (`packages/vinta-ai-maestro-desktop`, an app, not an npm package) carries the same version in its `package.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, and is built from the same tag. [`scripts/lockstep.mjs`](../../scripts/lockstep.mjs) owns that list of manifests: it sets the version in all of them and checks they agree.
 
 Stable releases are: bump version + close CHANGELOG section + tag + push + cut the GitHub release. Alpha pre-releases are the same, minus closing the CHANGELOG section — the placeholder stays open so bullets accumulate across the alpha series until the stable graduates — and the GitHub release is marked a pre-release.
 
@@ -114,7 +114,7 @@ Surface the new version to user via `AskUserQuestion`: `Confirm v<X.Y.Z[-alphaN]
 
 In a single change set:
 
-1. Set the version in every manifest: `node scripts/lockstep.mjs set <new> --dry-run` to see which files change, then `node scripts/lockstep.mjs set <new>`. That is [package.json](../../package.json), [packages/vinta-ai-maestro/package.json](../../packages/vinta-ai-maestro/package.json), and Maestro Desktop's `package.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. For alpha, `<new>` includes the `-alphaN` suffix. Running it twice changes nothing the second time.
+1. Set the version in every manifest: `node scripts/lockstep.mjs set <new> --dry-run` to see which files change, then `node scripts/lockstep.mjs set <new>`. That is [package.json](../../package.json), [packages/vinta-ai-maestro/package.json](../../packages/vinta-ai-maestro/package.json), [packages/vinta-ai-maestro-tab/package.json](../../packages/vinta-ai-maestro-tab/package.json), and Maestro Desktop's `package.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. For alpha, `<new>` includes the `-alphaN` suffix. Running it twice changes nothing the second time.
 
    All of them, every time. A manifest left behind is what makes a released tarball, or an app, unreproducible from the tag that claims it, and both publish workflows refuse a tag that one manifest disagrees with.
 2. Edit [CHANGELOG.md](../../CHANGELOG.md):
@@ -127,7 +127,7 @@ In a single change set:
 Use a HEREDOC commit message. No co-author trailer on release commits unless the user opts in (releases are typically authored by humans even when an agent prepared the bump).
 
 ```bash
-git add package.json packages/vinta-ai-maestro/package.json packages/vinta-ai-maestro-desktop/package.json packages/vinta-ai-maestro-desktop/src-tauri/Cargo.toml packages/vinta-ai-maestro-desktop/src-tauri/Cargo.lock CHANGELOG.md
+git add package.json packages/vinta-ai-maestro/package.json packages/vinta-ai-maestro-tab/package.json packages/vinta-ai-maestro-desktop/package.json packages/vinta-ai-maestro-desktop/src-tauri/Cargo.toml packages/vinta-ai-maestro-desktop/src-tauri/Cargo.lock CHANGELOG.md
 git commit -m "$(cat <<'EOF'
 chore(release): v<new>
 
@@ -148,7 +148,7 @@ git push origin "<new>"
 
 `<release-branch>` is the branch from Step 0.2 — `alpha` for an alpha, `main` for a stable or a graduate. Pushing a release to the other one is how a pre-release ends up on the stable line.
 
-**The tag push is what publishes.** `.github/workflows/publish.yml` triggers on any tag starting with a digit, and publishes `vinta-ai-workflows` and `vinta-ai-maestro` together by npm trusted publishing (OIDC) — no token, no local `npm publish`, nothing for the user to run. It reads the dist-tag out of the version: `0.7.0` goes to `latest`, `0.7.0-alpha5` to `alpha`.
+**The tag push is what publishes.** `.github/workflows/publish.yml` triggers on any tag starting with a digit, and publishes `vinta-ai-workflows`, `vinta-ai-maestro-tab` and `vinta-ai-maestro` together by npm trusted publishing (OIDC) — no token, no local `npm publish`, nothing for the user to run. It reads the dist-tag out of the version: `0.7.0` goes to `latest`, `0.7.0-alpha5` to `alpha`.
 
 Two consequences worth holding onto:
 
@@ -208,7 +208,7 @@ If `latest` currently resolves to a pre-release — which it does on a package w
 6. `git rev-list --left-right --count origin/<release-branch>...HEAD` → `0\t0` (pushed).
 7. `git branch --contains <new> | tr -d ' *'` → includes `<release-branch>`. Cheap, and it catches the one failure the count above cannot: a tag created while standing somewhere other than where it was pushed.
 8. `gh release view "<new>" --json isPrerelease,tagName` → exists, and `isPrerelease` is `true` for an alpha and `false` for a stable.
-9. `gh run list --workflow=publish --limit=1` → a run for this tag. **Watch it to completion** rather than assuming: the publish is the only step of a release that cannot be redone, so a failure needs to be read now, while the person who cut it is still here. A green run means both packages are on the registry under the right dist-tag; `npm view vinta-ai-workflows@<new> version` confirms it independently.
+9. `gh run list --workflow=publish --limit=1` → a run for this tag. **Watch it to completion** rather than assuming: the publish is the only step of a release that cannot be redone, so a failure needs to be read now, while the person who cut it is still here. A green run means all three packages are on the registry under the right dist-tag; `npm view vinta-ai-workflows@<new> version` confirms it independently.
 10. `gh run list --workflow=maestro-desktop-release --limit=1` → a run for this tag; when green, `gh release view "maestro-desktop-<new>" --json isDraft` → `true`. The draft is the user's to publish.
 
 ## Pitfalls

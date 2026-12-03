@@ -62,6 +62,12 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in a terminal, and checks each project before opening it. Closing a project or
   quitting leaves runs going; a closed project's runs notify by themselves.
 
+- **`vinta-ai-maestro-tab`, the Maestro tab as its own package.** A project that
+  prototypes now installs `vinta-prototype-lab` and `vinta-ai-maestro-tab`, a small
+  React package with no native modules, instead of `vinta-ai-maestro`:
+  `import { maestroTabs } from 'vinta-ai-maestro-tab'`. It is released with
+  maestro, at the same version. The bootstrap and setup skills now ask for it.
+
 - **Maestro Desktop installers from every release.** The release tag that
   publishes the npm packages also builds Maestro Desktop for macOS (Apple
   silicon and Intel), Windows and Linux, at the same version, into a draft
@@ -308,6 +314,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and opens the run's monitor. A refused start says why on the page. Until
   now a plan written in the UI still needed `vinta-ai-maestro run` in a
   terminal.
+
+### Deprecated
+
+- **`vinta-ai-maestro/prototype-lab`.** The export re-exports `vinta-ai-maestro-tab`
+  for one release cycle and is then removed. Change the import in your
+  `prototype-lab.tabs.tsx` to `vinta-ai-maestro-tab`, add that package, and drop
+  `vinta-ai-maestro` from the project's devDependencies if the tab was its only
+  use. Maestro's prototype session accepts either import until then.
 
 ### Fixed
 

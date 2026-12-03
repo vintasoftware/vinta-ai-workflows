@@ -1,12 +1,12 @@
 /**
  * What the tab and maestro's daemon say to each other (SPEC §22.4–22.5).
  *
- * A mirror of `src/authoring/prototype-wire.ts`, as plain types: the tab runs
+ * A mirror of maestro's `src/authoring/prototype-wire.ts`, as plain types: the tab runs
  * in the project's Vite with nothing but React and prototype-lab, so it does
  * not import the daemon's zod schemas. `tests/protocol.test.ts` parses what
  * this side builds with those schemas, so the two cannot drift apart
  * unnoticed. The daemon a tab talks to may still be another maestro release
- * than the project's devDependency, which is what the protocol check is for.
+ * than the project's `vinta-ai-maestro-tab`, which is what the protocol check is for.
  */
 
 /** Bumped with every change maestro must refuse an older tab for. */
@@ -15,10 +15,10 @@ export const PROTOTYPE_PROTOCOL = 1
 export const PROTOCOL_HEADER = 'x-maestro-prototype-protocol'
 
 /** The package to update on a protocol mismatch. */
-export const PACKAGE_NAME = 'vinta-ai-maestro'
+export const PACKAGE_NAME = 'vinta-ai-maestro-tab'
 
 /** What a project's tabs module imports this tab from. */
-export const TAB_IMPORT = 'vinta-ai-maestro/prototype-lab'
+export const TAB_IMPORT = 'vinta-ai-maestro-tab'
 
 export type Viewport = 'mobile' | 'tablet' | 'desktop'
 

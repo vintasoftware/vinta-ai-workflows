@@ -147,17 +147,17 @@ On `SKILL_DIR_EXISTS` (exit 1), a hand-made `ai-tools/skills/pr-review-canvas/` 
 
 **`prototype-lab` = enabled:**
 
-Prototype Lab is a project devDependency, not a global CLI. So is `vinta-ai-maestro` here: the Maestro tab ships inside it, as the `vinta-ai-maestro/prototype-lab` export, so the project installs maestro even if it otherwise runs it with `npx`. Both belong in the `package.json` of the package that holds the React components the prototypes are built from: the repo root, or that workspace package in a monorepo. Run the commands below from that package's directory. When it is not the repo root, point `--target` at the repo root's `ai-tools/skills/` with a relative path (for example `--target ../../ai-tools/skills`).
+Prototype Lab is a project devDependency, not a global CLI. So is `vinta-ai-maestro-tab`, the Maestro tab: a small React package with no native modules, so the project does not install maestro itself. Both belong in the `package.json` of the package that holds the React components the prototypes are built from: the repo root, or that workspace package in a monorepo. Run the commands below from that package's directory. When it is not the repo root, point `--target` at the repo root's `ai-tools/skills/` with a relative path (for example `--target ../../ai-tools/skills`).
 
 1. Check for the package by reading `node_modules/vinta-prototype-lab/package.json` in that directory. If the file is missing, or its `version` is older than `0.6.1`, print the install command in the project's package manager and skip the rest of this integration. **Do not install it yourself.** Adding dependencies to the project is the team's decision:
 
    ```bash
-   npm install --save-dev vinta-prototype-lab vinta-ai-maestro
-   # pnpm add -D vinta-prototype-lab vinta-ai-maestro
-   # yarn add -D vinta-prototype-lab vinta-ai-maestro
+   npm install --save-dev vinta-prototype-lab vinta-ai-maestro-tab
+   # pnpm add -D vinta-prototype-lab vinta-ai-maestro-tab
+   # yarn add -D vinta-prototype-lab vinta-ai-maestro-tab
    ```
 
-   Tell the user to install both packages, then re-run this step (or run `npx prototype-lab install-skill --target ai-tools/skills` themselves). When only `node_modules/vinta-ai-maestro/package.json` is missing, carry on with step 2 and print the install command for `vinta-ai-maestro` alone with step 4: the skills do not need it, the tab does. Mention that `vinta-ai-maestro` brings its native modules (`node-pty`, `better-sqlite3`) into the project's install.
+   Tell the user to install both packages, then re-run this step (or run `npx prototype-lab install-skill --target ai-tools/skills` themselves). When only `node_modules/vinta-ai-maestro-tab/package.json` is missing, carry on with step 2 and print the install command for `vinta-ai-maestro-tab` alone with step 4: the skills do not need it, the tab does. A project that still has `vinta-ai-maestro` as a devDependency only for the tab can drop it once `vinta-ai-maestro-tab` is in: say so, and leave the removal to the team.
 2. Install the skills into the canonical directory:
 
    ```bash
@@ -173,7 +173,7 @@ Prototype Lab is a project devDependency, not a global CLI. So is `vinta-ai-maes
    ```tsx
    // prototype-lab.tabs.tsx
    import { definePanelTabs } from 'vinta-prototype-lab'
-   import { maestroTabs } from 'vinta-ai-maestro/prototype-lab'
+   import { maestroTabs } from 'vinta-ai-maestro-tab'
 
    export default definePanelTabs([...maestroTabs(import.meta.env)])
    ```
