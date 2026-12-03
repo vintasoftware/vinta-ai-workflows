@@ -5,7 +5,9 @@ All notable changes to `vinta-ai-workflows` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.11.0] — YYYY-MM-DD
+
+<!-- pre-release: 0.11.0-alpha001 on 2026-12-03 -->
 
 ### Added
 
