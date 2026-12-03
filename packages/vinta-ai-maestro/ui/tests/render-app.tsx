@@ -9,7 +9,7 @@ export function renderApp(stub: StubDaemon, hash: string): RenderResult {
   window.location.hash = hash
   return render(
     <App
-      client={createClient(stub.origin, stub.token)}
+      client={{ ...createClient(stub.origin, stub.token), attention: stub.attention }}
       workflows={createWorkflowClient(stub.origin, stub.token)}
     />,
   )

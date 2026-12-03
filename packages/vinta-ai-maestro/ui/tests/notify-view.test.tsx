@@ -1,13 +1,13 @@
 /**
- * §9.1's browser channel, from the socket to the notification centre.
+ * §9.1's browser channel, from the attention feed to the notification centre.
  *
- * The fold itself is unit-tested in `notifications.test.ts`. What this file
- * proves is the wiring the operator depends on: that a pause journalled by the
- * daemon and pushed down the run's stream reaches the notification API of the
- * page watching it, that the page had not asked for permission before there
- * was something to say, that a refusal turns into something visible on
- * screen instead of silence, and that a run is heard from whichever view is
- * open — not only from its own.
+ * The notifier itself is unit-tested in `notifications.test.ts`. What this
+ * file proves is the wiring the operator depends on: that a pause journalled
+ * by the daemon and reported by `/api/attention` reaches the notification API
+ * of the page, that the page had not asked for permission before there was
+ * something to say, that a refusal turns into something visible on screen
+ * instead of silence, and that a run is heard from whichever view is open —
+ * not only from its own.
  */
 import { cleanup, fireEvent, waitFor, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
@@ -161,14 +161,14 @@ test('a run is heard from the runs list, not only from its own view', async () =
   })
   daemon = stub
   view = renderApp(stub, '#/')
-  await waitFor(() => expect(stub.connections).toHaveLength(1))
+  await waitFor(() => expect(stub.attentionSubscribers()).toBe(1))
 
   stub.emit(PAUSE, PARKED)
   await waitFor(() => expect(FakeNotification.shown).toHaveLength(1))
   expect(FakeNotification.shown[0]?.body).toBe('node impl: waiting for the operator')
 })
 
-test('opening the run hands its stream over rather than opening a second', async () => {
+test('the page holds one attention stream whatever view is open, and no run socket of its own', async () => {
   installNotifications('granted')
   const stub = await startStubDaemon({
     runs: [runSummary()],
@@ -177,14 +177,15 @@ test('opening the run hands its stream over rather than opening a second', async
   })
   daemon = stub
   view = renderApp(stub, '#/')
-  await waitFor(() => expect(stub.connections).toHaveLength(1))
+  await waitFor(() => expect(stub.attentionSubscribers()).toBe(1))
+  // The runs list streams no run: attention is the feed's to report.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(stub.connections).toHaveLength(0)
 
   window.location.hash = `#/runs/${RUN_ID}`
   window.dispatchEvent(new HashChangeEvent('hashchange'))
-  await waitFor(() => expect(stub.connections).toHaveLength(2))
-  // Let a stray reopen show itself, if there is one.
-  await new Promise((resolve) => setTimeout(resolve, 50))
-  expect(stub.connections).toHaveLength(2)
+  await waitFor(() => expect(stub.connections).toHaveLength(1))
+  expect(stub.attentionSubscribers()).toBe(1)
 
   stub.emit(PAUSE, PARKED)
   await waitFor(() => expect(FakeNotification.shown).toHaveLength(1))

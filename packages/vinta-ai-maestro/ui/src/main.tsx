@@ -9,6 +9,8 @@ import { applyTheme, readThemePreference } from 'vinta-design-system/lib/theme'
 import './app.css'
 import { App } from './App.tsx'
 import { createClient } from './client.ts'
+import { notifier } from './notifications.ts'
+import { registerServiceWorker } from './pwa.ts'
 import { THEME_STORAGE_KEY } from './theme.tsx'
 
 const root = document.getElementById('root')
@@ -16,6 +18,12 @@ if (root === null) throw new Error('vinta-ai-maestro: #root is missing from the 
 
 // Before the first render, so a remembered dark theme never flashes light.
 applyTheme(readThemePreference(THEME_STORAGE_KEY))
+
+// §10: installable, and an installed app's notification click lands here.
+registerServiceWorker((route, key) => {
+  location.hash = route
+  if (key !== null) notifier.markRead(key)
+})
 
 const token = new URLSearchParams(location.search).get('token') ?? ''
 createRoot(root).render(<App client={createClient(location.origin, token)} />)

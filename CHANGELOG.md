@@ -39,6 +39,19 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   few, then to an OS-assigned one. `--port 0` keeps the old behaviour, and
   `VINTA_AI_MAESTRO_UI_PORT` sets one port for every project.
 
+- **Maestro's page can be installed as an app, and its inbox hears every
+  run and authoring session.** `vinta-ai-maestro ui` now serves
+  `GET /api/attention` (everything waiting on you, across the project) and
+  `GET /api/attention/events`, a server-sent event stream of what opened and
+  closed. The page's inbox reads that stream instead of opening a socket per
+  running run, so it now also hears authoring sessions, and it lists what was
+  already waiting when you opened the page. In Chrome or Edge you can install
+  the page as an app (Safari: Add to Dock): notifications then carry the
+  app's own name on macOS (Chrome 152+), clicking one opens the run or
+  session, and the app icon shows the unread count. `ui` also mints a
+  read-only attention token for those two routes, refused everywhere else;
+  it is not printed, and Maestro Desktop will be its first holder.
+
 - **Maestro checks that every Mermaid diagram an agent writes will draw.**
   When a hosted session claims an interview round, a spec, a plan or an
   architecture is ready, maestro parses each diagram in it with the same
