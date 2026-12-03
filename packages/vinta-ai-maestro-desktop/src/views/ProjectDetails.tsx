@@ -51,7 +51,8 @@ export function ProjectDetails({
   useEffect(runCheck, [runCheck])
 
   const report = check.at === 'done' ? check.report : null
-  const blocked = report !== null && !report.ok
+  // A project that only needs setup opens, so its page can run the hosted bootstrap (maestro SPEC §21.6).
+  const blocked = report !== null && !report.ok && !report.needsSetup
 
   return (
     <Page
@@ -132,7 +133,9 @@ export function ProjectDetails({
                 <Alert>
                   <AlertTitle>This project is not set up yet</AlertTitle>
                   <AlertDescription>
-                    It needs its config and skills before maestro can serve it. Set it up from a terminal in its folder, then check again.
+                    It needs its config and skills before maestro can run plans. Open it and choose Set up this project on its
+                  New feature page: an agent interviews you there and writes them. It needs the bootstrap skills first, so run{' '}
+                  <code className="font-mono">npx vinta-ai-workflows install</code> in its folder if the page asks.
                   </AlertDescription>
                 </Alert>
               )}

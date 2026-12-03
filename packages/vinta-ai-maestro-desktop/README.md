@@ -141,8 +141,8 @@ the person asks, from Settings, because the app restarts.
 
 - A notification click does not open its project: the notification plugin has
   no click callback on desktop. Waiting on you does.
-- Setting a project up from the app (the prototype's setup flow) beyond what
-  the bootstrap session in maestro provides.
+- The prototype's own setup screens. A project that needs setup opens anyway,
+  and its page runs the hosted bootstrap (maestro SPEC §21.6).
 - A remote project whose `ui` restarts stays listed as open until it is closed
   and connected again with the new address.
 - Writing the update manifest (`latest.json`) to the update host: it waits for the host.

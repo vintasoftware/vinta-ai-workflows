@@ -62,6 +62,15 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in a terminal, and checks each project before opening it. Closing a project or
   quitting leaves runs going; a closed project's runs notify by themselves.
 
+- **Set up a project from maestro's page.** A project with no foundation skills is
+  offered **Set up this project** on the New feature page, in maestro's `ui` and in
+  Maestro Desktop. An agent runs `vinta-bootstrap-ai-tools` as a hosted session: it
+  interviews you on the page, round by round, and writes `AGENTS.md`, the config,
+  `ai-tools/` and the vendor links. Before it starts, the page lists every path it may
+  write; anything else a turn changes is listed on the session's page. It needs the
+  bootstrap skills installed first (`npx vinta-ai-workflows install`), which the page
+  prints and never runs. The bootstrap skill gained a *Hosted by maestro* section.
+
 - **Maestro Desktop: WSL and remote projects.** On Windows, a folder added through
   `\\wsl.localhost\<distro>\…` runs maestro inside that distro, on a Linux runtime the
   installer carries, so its git, toolchain and agent CLIs are the distro's. A project

@@ -90,6 +90,7 @@ const REASONS: Readonly<Record<string, string>> = {
 
 const REFUSALS: Readonly<Record<string, string>> = {
   skill_missing: 'This project is missing the skill under ai-tools/skills/.',
+  bootstrap_missing: 'The bootstrap skills are not installed: run npx vinta-ai-workflows install in the project first.',
   spec_missing: 'The spec is no longer in the plans directory.',
   plan_missing: 'The plan is no longer in the plans directory.',
   architecture_missing: 'The architecture is no longer in the plans directory.',
@@ -166,6 +167,7 @@ const titleOf = (session: AuthoringRecord): string => {
     if (session.inputs.spec !== undefined) return `Plan for ${fileName(session.inputs.spec)}`
     const reviewing = reviewOf(session)
     if (reviewing !== null) return `Review of ${reviewing.id}`
+    if (session.skill === 'vinta-bootstrap-ai-tools') return 'Project setup'
     return session.skill === 'create-spec'
       ? 'Spec session'
       : session.skill === 'plan-architecture'
@@ -226,6 +228,25 @@ export function AuthoringList({ authoring }: { readonly authoring: AuthoringClie
     }
   }
 
+  const setUp = async (): Promise<void> => {
+    setStarting(true)
+    setRefused(null)
+    try {
+      remember(choice)
+      const session = await authoring.create({
+        skill: 'vinta-bootstrap-ai-tools',
+        harness: choice.harness,
+        model: choice.model.trim(),
+        effort: choice.effort,
+        prompt: '',
+      })
+      location.hash = `#/authoring/${encodeURIComponent(session.id)}`
+    } catch (error) {
+      setRefused(refusalText(error))
+      setStarting(false)
+    }
+  }
+
   const missing = index !== null && !index.skills['create-spec']
   const ready = prompt.trim() !== '' && choiceReady(choice) && !starting && !missing
 
@@ -248,14 +269,41 @@ export function AuthoringList({ authoring }: { readonly authoring: AuthoringClie
         </Alert>
       )}
 
-      {missing && (
+      {missing && index.setup.skill === null && (
         <Alert data-authoring="skill-missing">
           <AlertTitle>This project has no create-spec skill</AlertTitle>
           <AlertDescription>
-            Maestro runs the project’s own skill rather than improvising one. Install it first:{' '}
-            <code className="font-mono">{index.bootstrap}</code>.
+            Maestro runs the project’s own skill rather than improvising one. Put the bootstrap skills in place with{' '}
+            <code className="font-mono">{index.setup.install}</code> in the project’s folder, then set it up from this page,
+            or run <code className="font-mono">{index.bootstrap}</code> in a terminal.
           </AlertDescription>
         </Alert>
+      )}
+
+      {missing && index.setup.skill !== null && (
+        <Panel title="Set up this project" data-authoring="setup">
+          <div className="flex flex-col gap-3">
+            <p className="text-sm">
+              This project has no create-spec skill yet. An agent runs{' '}
+              <code className="font-mono">vinta-bootstrap-ai-tools</code> here: it interviews you on this page and writes
+              the project’s AI tooling. It writes only these paths and its interview directory; anything else a turn
+              changes is listed on the session’s page.
+            </p>
+            <ul className="flex flex-wrap gap-1.5" data-authoring="setup-scope">
+              {index.setup.scope.map((path) => (
+                <li key={path}>
+                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{path}</code>
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm text-muted-foreground">It runs on the agent chosen below.</p>
+            <div>
+              <Button type="button" data-action="start-setup" disabled={!choiceReady(choice) || starting} onClick={() => void setUp()}>
+                {starting ? 'Starting…' : 'Set up this project'}
+              </Button>
+            </div>
+          </div>
+        </Panel>
       )}
 
       <Panel title="Feature" data-authoring-form>

@@ -139,6 +139,7 @@ function double(
       plansDir: 'ai-plans',
       skills: { 'create-spec': true, 'plan-architecture': false, 'plan-feature': true, 'build-prototype': false },
       bootstrap: 'npx vinta-ai-workflows install',
+      setup: { skill: null, install: 'npx vinta-ai-workflows install', scope: ['AGENTS.md', 'ai-tools', 'ai-plans'] },
       permission: 'auto',
       prototyping: { enabled: false, missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
       ...options.index,
@@ -224,6 +225,26 @@ test('a project without the skill is told how to install it, and cannot start', 
   fireEvent.change(page.container.querySelector('[data-field="prompt"]') as Element, { target: { value: 'x' } })
   fireEvent.change(page.container.querySelector('[data-field="model"]') as Element, { target: { value: 'm' } })
   expect((page.container.querySelector('[data-action="start-session"]') as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('a project with the bootstrap skills is offered a hosted setup, which shows its write scope first (§21.6)', async () => {
+  const none = { 'create-spec': false, 'plan-architecture': false, 'plan-feature': false, 'build-prototype': false }
+  const setup = {
+    skill: '.claude/skills/vinta-bootstrap-ai-tools/SKILL.md',
+    install: 'npx vinta-ai-workflows install',
+    scope: ['AGENTS.md', '.vinta-ai-workflows.yaml', 'ai-tools'],
+  }
+  const client = double({ index: { skills: none, setup } })
+  const page = render(<AuthoringList authoring={client} />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring="setup"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-authoring="skill-missing"]')).toBeNull()
+  const scope = [...page.container.querySelectorAll('[data-authoring="setup-scope"] li')].map((item) => item.textContent)
+  expect(scope).toEqual(setup.scope)
+
+  fireEvent.change(page.container.querySelector('[data-field="model"]') as Element, { target: { value: 'opus' } })
+  fireEvent.click(page.container.querySelector('[data-action="start-setup"]') as Element)
+  await waitFor(() => expect(client.created).toHaveLength(1))
+  expect(client.created[0]).toMatchObject({ skill: 'vinta-bootstrap-ai-tools', model: 'opus', prompt: '' })
 })
 
 test('lists sessions with their status', async () => {

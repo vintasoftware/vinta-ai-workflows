@@ -9,6 +9,7 @@
  * is what the brief carries.
  */
 import type { Handover } from '../review/handover.ts'
+import { BOOTSTRAP_SKILL } from './bootstrap.ts'
 import type { AuthoringRecord } from './record.ts'
 
 export interface BriefContext {
@@ -18,6 +19,8 @@ export interface BriefContext {
   readonly prototypesDir?: string
   /** A prototype session's: where its skill was found, repo-relative. */
   readonly skillFile?: string
+  /** A bootstrap session's write corridor (§21.6), repo-relative. Others write under the plans directory. */
+  readonly writeScope?: readonly string[]
   /**
    * Where maestro wrote `interview-round.v1` and `interview-answers.v1` for
    * this session, repo-relative when it is inside the repo. Absent, the
@@ -66,10 +69,16 @@ const STATUS_BLOCKS = [
 ]
 
 function hostedContract(record: AuthoringRecord, context: BriefContext): string[] {
+  const bootstrapping = record.skill === BOOTSTRAP_SKILL
+  // Before a bootstrap there is no `ai-tools/`: interview-ui is still the copy the bootstrap skills carry.
+  const interviewUi =
+    bootstrapping && context.skillFile !== undefined
+      ? context.skillFile.replace(/vinta-bootstrap-ai-tools\/SKILL\.md$/, 'vinta-derive-skills/resources/foundation-skills/interview-ui/SKILL.md')
+      : 'ai-tools/skills/interview-ui/SKILL.md'
   return [
     '**You are hosted by vinta-ai-maestro.** Nobody reads this terminal: a person reads',
     'maestro’s page, which shows your interview rounds and your final message. Read the',
-    '"Hosted by maestro" section of `ai-tools/skills/interview-ui/SKILL.md` and follow it.',
+    `"Hosted by maestro" section of \`${interviewUi}\` and follow it.`,
     'In short:',
     '',
     `- The interview directory is \`${record.interview_dir}\`. It exists. Write rounds to`,
@@ -84,8 +93,16 @@ function hostedContract(record: AuthoringRecord, context: BriefContext): string[
           `  \`${context.schemasDir}/${INTERVIEW_SCHEMA_FILES.answers}\`. They are the schemas maestro checks`,
           '  your rounds with. Read them there; do not search the disk or the web for another copy.',
         ]),
-    `- Write only under \`${context.plansDir}/\` and the interview directory. Maestro lists any`,
-    '  other file a turn changes on the page.',
+    ...(bootstrapping && context.writeScope !== undefined
+      ? [
+          '- Write only these paths, the interview directory, and what lies under them:',
+          ...context.writeScope.map((path) => `  \`${path}\``),
+          '  Maestro lists any other file a turn changes on the page.',
+        ]
+      : [
+          `- Write only under \`${context.plansDir}/\` and the interview directory. Maestro lists any`,
+          '  other file a turn changes on the page.',
+        ]),
     '- Run every command in the foreground. The turn ends at your final message, and maestro',
     '  stops anything still running then.',
     `- ${STATUS_BLOCKS.join('\n  ')}`,
@@ -150,8 +167,16 @@ export function firstBrief(record: AuthoringRecord, context: BriefContext, cold 
   if (record.review !== null) return reviewerBrief(record, record.review, context, cold)
   if (record.skill === 'build-prototype') return prototypeBrief(record, context, cold)
   return [
-    `Run the \`${record.skill}\` skill. Read \`${skillPath(record.skill)}\` now and follow it from`,
+    `Run the \`${record.skill}\` skill. Read \`${context.skillFile ?? skillPath(record.skill)}\` now and follow it from`,
     'the start: it decides what to ask and what to write.',
+    ...(record.skill === BOOTSTRAP_SKILL
+      ? [
+          'Follow its "Hosted by maestro" section: it says how the bootstrap and its sub-skills ask',
+          'through interview rounds here. Your `DONE` lists the files you wrote: at least',
+          '`.vinta-ai-workflows.yaml` and `AGENTS.md`. It holds once the config parses and',
+          '`ai-tools/skills/` exists.',
+        ]
+      : []),
     '',
     ...hostedContract(record, context),
     ...inputsOf(record, context),

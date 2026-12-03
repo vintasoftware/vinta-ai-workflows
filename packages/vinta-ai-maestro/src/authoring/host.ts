@@ -120,6 +120,7 @@ import {
   runBuild,
   undeliveredMessages,
 } from './prototype.ts'
+import { BOOTSTRAP_SKILL, bootstrapScope, bootstrapSkillFile, checkBootstrapDone } from './bootstrap.ts'
 import { PrototypeServers } from './prototype-server.ts'
 import type { ChatEntry, PrototypeMessageRequest, PrototypeView } from './prototype-wire.ts'
 import { PrototypeMessageRequestSchema } from './prototype-wire.ts'
@@ -197,6 +198,7 @@ export interface HostReviewInput {
 
 export type HostRefusal =
   | 'skill_missing'
+  | 'bootstrap_missing'
   | 'spec_missing'
   | 'unknown_session'
   | 'session_closed'
@@ -388,6 +390,9 @@ export class AuthoringHost {
       if (!this.prototypingEnabled()) return { ok: false, code: 'prototyping_disabled' }
       const missing = checkSetup(repoDir)
       if (missing !== null) return { ok: false, code: missing }
+    } else if (input.skill === BOOTSTRAP_SKILL) {
+      // §21.6: the bootstrap is what a project without the skills runs, so it is never `skill_missing`.
+      if (bootstrapSkillFile(repoDir) === null) return { ok: false, code: 'bootstrap_missing' }
     } else if (!existsSync(join(repoDir, ...skillFile(input.skill).split('/')))) {
       return { ok: false, code: 'skill_missing' }
     }
@@ -740,8 +745,12 @@ export class AuthoringHost {
 
     const plansDir = this.plansDir()
     const prototyping = record.skill === 'build-prototype'
-    // §22.2: a prototype session writes in the prototypes directory, never the plans one.
-    const scopes = [prototyping ? this.prototypesDir() : plansDir, record.interview_dir]
+    // §22.2: a prototype session writes in the prototypes directory, never the plans one;
+    // §21.6: a bootstrap writes the project's AI tooling.
+    const scopes =
+      record.skill === BOOTSTRAP_SKILL
+        ? [...bootstrapScope(plansDir), record.interview_dir]
+        : [prototyping ? this.prototypesDir() : plansDir, record.interview_dir]
     const before = await this.#snapshot()
     const ran = await this.#spawnTurn(record, turn, scopes, this.#briefContext(record))
     record = this.get(id) ?? record
@@ -832,6 +841,17 @@ export class AuthoringHost {
           await this.#prototypeDone(record, block.artifacts, ran.lastText)
           return
         }
+        if (record.skill === BOOTSTRAP_SKILL) {
+          const failures = checkBootstrapDone(repoDir, plansDir, block.artifacts, readConfig(repoDir))
+          if (failures.length > 0) {
+            this.#failClaim(record, failures.join('; '), claimBrief(failures))
+            return
+          }
+          this.#reply(id, ran.lastText)
+          this.#save({ ...record, status: 'done', artifacts: [...block.artifacts], claim_failures: 0 })
+          this.#log.info('authoring.done', { session: id, artifacts: block.artifacts.length })
+          return
+        }
         if (block.artifacts.length === 0) {
           this.#failClaim(record, 'artifacts: none listed', claimBrief(['artifacts: none listed']))
           return
@@ -892,6 +912,15 @@ export class AuthoringHost {
 
   /** What the briefs need to know about the project. */
   #briefContext(record: AuthoringRecord): BriefContext {
+    if (record.skill === BOOTSTRAP_SKILL) {
+      const skill = bootstrapSkillFile(this.#options.repoDir)
+      return {
+        plansDir: this.plansDir(),
+        schemasDir: this.#writeSchemas(record.id),
+        writeScope: bootstrapScope(this.plansDir()),
+        ...(skill === null ? {} : { skillFile: skill }),
+      }
+    }
     if (record.skill !== 'build-prototype') {
       return { plansDir: this.plansDir(), schemasDir: this.#writeSchemas(record.id) }
     }

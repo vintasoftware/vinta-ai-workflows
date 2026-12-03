@@ -1182,3 +1182,80 @@ describe('hosted architecture (§23.3–23.4)', () => {
     expect(readRecord(store, made.value.id)).toMatchObject({ status: 'awaiting_review', review: WORKFLOW, inputs: { architecture: ARCH } })
   })
 })
+
+describe('hosted bootstrap (§21.6)', () => {
+  /** A project with nothing but the bootstrap skills, where `npx vinta-ai-workflows install` puts them. */
+  function unprepared(): { readonly repo: string; readonly store: string } {
+    const repo = makeTemp()
+    const skill = join(repo, '.claude', 'skills', 'vinta-bootstrap-ai-tools')
+    mkdirSync(skill, { recursive: true })
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: vinta-bootstrap-ai-tools\n---\n')
+    return { repo, store: join(repo, '.vinta-ai-maestro') }
+  }
+  const boot = (h: AuthoringHost) =>
+    h.create({ skill: 'vinta-bootstrap-ai-tools', harness: 'claude-code', model: 'opus', effort: null, prompt: '' })
+
+  it('runs where create-spec is missing, and refuses only when the bootstrap skills are not installed', () => {
+    const bare = makeTemp()
+    const { adapter } = scripted([])
+    expect(boot(host(bare, join(bare, '.vinta-ai-maestro'), adapter))).toEqual({ ok: false, code: 'bootstrap_missing' })
+
+    const { repo, store } = unprepared()
+    const made = boot(host(repo, store, adapter))
+    expect(made.ok && made.value.id).toMatch(/^boot-\d{8}-[0-9a-f]{6}$/)
+  })
+
+  it('briefs the agent on its corridor and hands the adapter exactly that write scope', async () => {
+    const { repo, store } = unprepared()
+    const { adapter, tasks } = scripted([{ text: 'status: BLOCKED\nreason: test' }])
+    const scopes: string[][] = []
+    const h = new AuthoringHost({
+      repoDir: repo,
+      storeRoot: store,
+      permission: 'auto',
+      snapshot: async () => null,
+      adapterFor: (spec) => {
+        scopes.push([...spec.writeScope])
+        return adapter
+      },
+    })
+    const made = boot(h)
+    if (!made.ok) throw new Error(made.code)
+    await h.idle()
+
+    const prompt = (tasks[0] as AgentTask).prompt
+    expect(prompt).toContain('.claude/skills/vinta-bootstrap-ai-tools/SKILL.md')
+    expect(prompt).toContain('.claude/skills/vinta-derive-skills/resources/foundation-skills/interview-ui/SKILL.md')
+    expect(prompt).toContain('`AGENTS.md`')
+    expect(prompt).toContain('`.vinta-ai-workflows.yaml`')
+    expect(prompt).not.toContain('Write only under `ai-plans/`')
+    const scope = (scopes[0] ?? []).map((path) => path.slice(repo.length + 1).split('\\').join('/'))
+    expect(scope).toEqual(expect.arrayContaining(['AGENTS.md', 'ai-tools', '.claude', '.github/skills', 'package.json', 'ai-plans']))
+    expect(scope).toContain(made.value.interview_dir)
+    expect(scope).not.toContain('src')
+  })
+
+  it('holds DONE only once the config parses and ai-tools/skills exists, with every artifact in the corridor', async () => {
+    const { repo, store } = unprepared()
+    const { adapter, tasks } = scripted([
+      { act: () => writeFileSync(join(repo, 'AGENTS.md'), '# Shop'), text: 'status: DONE\nartifacts:\n  - AGENTS.md\n  - src/app.ts' },
+      {
+        act: () => {
+          writeFileSync(join(repo, '.vinta-ai-workflows.yaml'), 'project:\n  ai_plans_dir: ai-plans\n')
+          mkdirSync(join(repo, 'ai-tools', 'skills', 'create-spec'), { recursive: true })
+        },
+        text: 'status: DONE\nartifacts:\n  - AGENTS.md\n  - .vinta-ai-workflows.yaml',
+      },
+    ])
+    const h = host(repo, store, adapter)
+    const made = boot(h)
+    if (!made.ok) throw new Error(made.code)
+    await h.idle()
+
+    const retry = (tasks[1] as AgentTask).prompt
+    expect(retry).toContain("src/app.ts: outside the bootstrap's write scope")
+    expect(retry).toContain('.vinta-ai-workflows.yaml: missing')
+    expect(retry).toContain('ai-tools/skills/: missing')
+    expect(readRecord(store, made.value.id)).toMatchObject({ status: 'done', artifacts: ['AGENTS.md', '.vinta-ai-workflows.yaml'] })
+  })
+})

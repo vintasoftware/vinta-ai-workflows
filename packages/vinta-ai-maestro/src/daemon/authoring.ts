@@ -16,6 +16,7 @@
  * the person wrote or the agent wrote for them; what a refusal or a log line
  * carries is a code.
  */
+import { bootstrapScope, bootstrapSkillFile } from '../authoring/bootstrap.ts'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { Context, Hono, MiddlewareHandler } from 'hono'
@@ -91,11 +92,15 @@ export function prototypeCors(host: AuthoringHost): MiddlewareHandler {
 /** What a project without the skills runs, printed instead of a session that would improvise them. */
 export const BOOTSTRAP_COMMAND = 'npx vinta-ai-workflows install, then run the vinta-bootstrap-ai-tools skill'
 
+/** What puts the bootstrap skills where a hosted bootstrap (§21.6) finds them. Never run for the person. */
+export const BOOTSTRAP_INSTALL = 'npx vinta-ai-workflows install'
+
 /** Largest artifact served to the page. A spec or a plan, not a dump. */
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 
 const REFUSAL_STATUS: Record<HostRefusal, 404 | 409> = {
   skill_missing: 409,
+  bootstrap_missing: 409,
   spec_missing: 404,
   unknown_session: 404,
   session_closed: 409,
@@ -136,6 +141,11 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
         'build-prototype': host.hasPrototypeSkill(),
       },
       bootstrap: BOOTSTRAP_COMMAND,
+      setup: {
+        skill: bootstrapSkillFile(repoDir),
+        install: BOOTSTRAP_INSTALL,
+        scope: [...bootstrapScope(host.plansDir())],
+      },
       permission: host.permission,
       prototyping: {
         enabled: host.prototypingEnabled(),

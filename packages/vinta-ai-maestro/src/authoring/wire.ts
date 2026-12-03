@@ -11,7 +11,7 @@ import { EFFORT_LEVELS, HARNESS_IDS } from '../types.ts'
 /** The variable the skills read as "maestro hosts you" (`interview-ui`'s Hosted section). */
 export const AUTHORING_SESSION_ENV = 'VINTA_AI_MAESTRO_AUTHORING_SESSION'
 
-export const AUTHORING_SKILLS = ['create-spec', 'plan-architecture', 'plan-feature', 'build-prototype'] as const
+export const AUTHORING_SKILLS = ['create-spec', 'plan-architecture', 'plan-feature', 'build-prototype', 'vinta-bootstrap-ai-tools'] as const
 export type AuthoringSkill = (typeof AUTHORING_SKILLS)[number]
 
 export const AUTHORING_STATUSES = [
@@ -38,7 +38,7 @@ export const FINAL_STATUSES: ReadonlySet<AuthoringStatus> = new Set(['done', 'fa
  * `<skill short name>-<yyyymmdd>-<6 hex>`. One path segment by construction,
  * so it is safe as a directory name on every platform and in a URL.
  */
-export const SESSION_ID = /^(spec|arch|plan|proto)-\d{8}-[0-9a-f]{6}$/
+export const SESSION_ID = /^(spec|arch|plan|proto|boot)-\d{8}-[0-9a-f]{6}$/
 
 export const AuthoringRecordSchema = z.strictObject({
   version: z.literal(1),
@@ -143,6 +143,9 @@ export const CreateSessionRequestSchema = z
     if (request.skill === 'build-prototype' && request.spec === undefined) {
       context.addIssue({ code: 'custom', path: ['spec'], message: 'A prototype session needs the spec it shows' })
     }
+    if (request.skill === 'vinta-bootstrap-ai-tools' && request.spec !== undefined) {
+      context.addIssue({ code: 'custom', path: ['spec'], message: 'A bootstrap session works from no spec' })
+    }
     if (request.prototype !== undefined && request.skill !== 'plan-feature' && request.skill !== 'plan-architecture') {
       context.addIssue({ code: 'custom', path: ['prototype'], message: 'Only a plan or architecture session takes a prototype' })
     }
@@ -189,6 +192,17 @@ export const AuthoringIndexSchema = z.strictObject({
   }),
   /** The command a project without them runs. */
   bootstrap: z.string(),
+  /**
+   * §21.6: the hosted bootstrap. `skill` is where the bootstrap skill was found
+   * (null when `npx vinta-ai-workflows install` has not put it in any vendor's
+   * skills directory); `scope` is the session's write corridor, repo-relative,
+   * which the page shows before it starts.
+   */
+  setup: z.strictObject({
+    skill: z.string().nullable(),
+    install: z.string(),
+    scope: z.array(z.string()),
+  }),
   /** The `ui`'s `--permission`, which every session runs under. */
   permission: z.enum(AGENT_PERMISSIONS),
   /**
