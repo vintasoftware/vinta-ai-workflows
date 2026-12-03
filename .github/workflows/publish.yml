@@ -1,6 +1,8 @@
 name: publish
 
 # `vinta-ai-workflows` and `vinta-ai-maestro`, published together from one tag.
+# Maestro Desktop carries the same version and builds from the same tag, in
+# `maestro-desktop-release.yml`.
 #
 # One workflow because they carry one version number: they are bumped, tagged
 # and published as a pair, and a consumer reading two different numbers for one
@@ -122,23 +124,12 @@ jobs:
       # version the manifests do not carry would publish something other than
       # what it says — the one failure that cannot be corrected afterwards,
       # because a version number on the registry is permanent.
-      - name: The tag and both manifests must agree
+      - name: The tag and every manifest must agree
         env:
           TAG: ${{ steps.version.outputs.version }}
-        run: |
-          node -e '
-            const { readFileSync } = require("node:fs")
-            const tag = process.env.TAG
-            const manifests = ["package.json", "packages/vinta-ai-maestro/package.json"]
-            const wrong = manifests.filter(
-              (path) => JSON.parse(readFileSync(path, "utf8")).version !== tag,
-            )
-            if (wrong.length > 0) {
-              console.error(`tag ${tag} does not match: ${wrong.join(", ")}`)
-              process.exit(1)
-            }
-            console.log(`tag ${tag} matches both manifests`)
-          '
+        # Both npm packages and Maestro Desktop's manifests (scripts/lockstep.mjs):
+        # the app ships from this same tag, in maestro-desktop-release.yml.
+        run: node scripts/lockstep.mjs check --tag "$TAG"
 
       # `latest` for a release, the prerelease identifier for a pre-release:
       # `0.7.0-alpha5` publishes under `alpha`. An alpha published as `latest`
