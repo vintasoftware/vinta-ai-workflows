@@ -1,0 +1,262 @@
+{
+  "notes": [
+    {
+      "id": "sidebar-is-children",
+      "target": "project-list",
+      "kind": "spec",
+      "title": "A row's dot is the state of that project's `ui` child",
+      "body": "Green: the child is up and its handshake finished. Pulsing: spawned, no handshake yet. Grey: no child (closed). Red: the child exited. Amber: nothing to start (needs setup). The order is the one the person put the rows in; activity never re-sorts it.",
+      "author": "maestro"
+    },
+    {
+      "id": "sidebar-new-component",
+      "target": "sidebar",
+      "kind": "todo",
+      "title": "The design system has no sidebar",
+      "body": "Its `AppShell` is a top bar and one column, on purpose. This one is built from its tokens and is what the design system would gain. The project's page keeps its own top bar, without the wordmark.",
+      "author": "maestro"
+    },
+    {
+      "id": "brand-in-sidebar",
+      "target": "sidebar-brand",
+      "kind": "spec",
+      "title": "The wordmark lives here, once",
+      "body": "The sidebar carries the Vinta wordmark for the whole window, on every screen. The page's top bar leaves its own out when the app is its host, so the two never sit side by side. In a browser the page keeps it. That needs the page to know its host: the app says so when it hands over the token.",
+      "author": "maestro"
+    },
+    {
+      "id": "badge-open-projects-only",
+      "target": "sidebar-home",
+      "kind": "spec",
+      "title": "The count is open projects only",
+      "body": "It adds up each open project's `/api/attention` feed. A closed project has no `ui` to ask, so it adds nothing here.",
+      "author": "maestro"
+    },
+    {
+      "id": "title-bar-carries-project",
+      "target": "title-bar",
+      "kind": "spec",
+      "title": "The window's own bar says where you are",
+      "body": "The project's name, path and its three actions sit in the OS title bar, so the page below loses no row to the shell. On macOS that is an overlay title bar beside the window buttons; on Windows and Linux the app draws the bar and the window buttons.",
+      "author": "maestro"
+    },
+    {
+      "id": "page-unchanged",
+      "target": "maestro-page",
+      "kind": "spec",
+      "title": "This is the page maestro serves today, minus its wordmark",
+      "body": "Loaded from that project's `ui` on its loopback address. The token reaches the page through an app command, never through a URL. The mock draws only the top bar and one view.",
+      "author": "maestro"
+    },
+    {
+      "id": "two-inboxes",
+      "target": "page-inbox",
+      "kind": "question",
+      "title": "Does the page keep its own bell inside the app?",
+      "body": "The bell is one project's inbox, behind the operator token, and can show what was asked. Waiting on you is every project, kinds and ids only. The prototype keeps both and turns the page's browser notifications off inside the app, since the app is the notifier.",
+      "author": "maestro"
+    },
+    {
+      "id": "home-kinds-and-ids",
+      "screen": "home",
+      "target": "waiting-list",
+      "kind": "spec",
+      "title": "A fixed sentence per kind, plus ids",
+      "body": "Home reads each project's attention feed with a read-only token. It never shows what an agent or a person wrote. Opening a row goes to the project at the item's route, where the page shows the content.",
+      "author": "maestro"
+    },
+    {
+      "id": "closed-runs-from-disk",
+      "screen": "home",
+      "target": "projects-table",
+      "kind": "spec",
+      "title": "A closed project's live runs are read from disk",
+      "body": "The shell reads the job records under the project's `.vinta-ai-maestro/` and checks each pid, without starting a `ui`. That is how the list can say \"1 run, unwatched\".",
+      "author": "maestro"
+    },
+    {
+      "id": "closed-not-watched",
+      "target": "unwatched-runs",
+      "kind": "question",
+      "title": "Should a closed project be watched?",
+      "body": "Shown: no. Its runs notify through the OS by themselves. For that, the record that tells a run \"the app is the notifier\" must list the projects the app has open; a single per-user record would silence this run for as long as the app is up. The alternative: keep a `ui` for every project with a live run, and let Close only hide it.",
+      "author": "maestro"
+    },
+    {
+      "id": "check-is-doctor",
+      "target": "project-check",
+      "kind": "spec",
+      "title": "The check is `doctor --json`, plus what only the shell can see",
+      "body": "Maestro answers the first lines. The shell adds \"no other maestro is serving it\" (the `ui` record) and, for WSL, the runtime and reachability lines. It runs on add, on every open and on Check again, and it writes nothing.",
+      "author": "maestro"
+    },
+    {
+      "id": "one-ui-per-project",
+      "target": "take-over-ui",
+      "kind": "spec",
+      "title": "Stop the other one first, then start",
+      "body": "A second `ui` refuses to start while another is live for the folder. This button ends the holder's process normally, waits for its record to go, then starts the app's own. The new `ui` marks the holder's mid-turn sessions interrupted, and they can be resumed. Runs are separate jobs and are not touched.",
+      "author": "maestro"
+    },
+    {
+      "id": "add-without-setup",
+      "target": "set-up-project",
+      "kind": "flow",
+      "title": "Setup is offered, not required",
+      "body": "\"Add it without setting up\" keeps the project in the list as Needs setup. Nothing starts for it until setup has run.",
+      "author": "maestro"
+    },
+    {
+      "id": "update-skills-undecided",
+      "target": "update-skills",
+      "kind": "question",
+      "title": "Does the app update a project's skills?",
+      "body": "Only setup was decided as a hosted session. The prototype sends this button down the same path: copy in the setup skills, run the update skill as a session with the same write scope, commit nothing. The alternative is to show the terminal steps.",
+      "author": "maestro"
+    },
+    {
+      "id": "environment-per-folder",
+      "target": "environment-source",
+      "kind": "spec",
+      "title": "Tools are found the way a terminal in that folder finds them",
+      "body": "The login shell's environment is read once when the app starts, with a timeout. Each project's `ui` starts with that environment and the project's folder as its working directory, so the folder's direnv or mise hooks apply to its agents.",
+      "author": "maestro"
+    },
+    {
+      "id": "os-folder-dialog",
+      "target": "folder-picker",
+      "kind": "todo",
+      "title": "The OS's own dialog",
+      "body": "Drawn here only to carry the flow. Dropping a folder on the window goes to the same check.",
+      "author": "maestro"
+    },
+    {
+      "id": "wsl-runtime-copied",
+      "target": "wsl-runtime",
+      "kind": "spec",
+      "title": "The Linux build travels inside the Windows app",
+      "body": "On first use it is copied into the distro under a folder named for the version. Nothing is downloaded. An older version's folder is removed once no run is using it.",
+      "author": "maestro"
+    },
+    {
+      "id": "wsl-never-bind-wider",
+      "target": "wsl-unreachable",
+      "kind": "spec",
+      "title": "Say what to change; never listen wider",
+      "body": "After the handshake the app tries the port from Windows. When that fails it names the distro's networking mode and the fix. Maestro in the distro stays on 127.0.0.1.",
+      "author": "maestro"
+    },
+    {
+      "id": "wsl-idle",
+      "target": "wsl-idle",
+      "kind": "question",
+      "title": "Keep the distro awake while a run is live?",
+      "body": "WSL stops a distro that has nothing in the foreground, and a run stops with it. Shown: the app holds the distro open while a run is live. The alternative is only to warn.",
+      "author": "maestro"
+    },
+    {
+      "id": "remote-token",
+      "target": "remote-address",
+      "kind": "question",
+      "title": "Where does a remote project's token live?",
+      "body": "The app's list holds no token. Shown: the pasted address is kept in memory, so it is pasted again after a restart. The alternative is the OS keychain.",
+      "author": "maestro"
+    },
+    {
+      "id": "handshake-over-a-pipe",
+      "target": "start-steps",
+      "kind": "spec",
+      "title": "The child answers over a pipe",
+      "body": "The app starts `ui` with a handshake file descriptor. The address and token come back on it. They are never printed and never in the process's arguments.",
+      "author": "maestro"
+    },
+    {
+      "id": "restart-by-itself",
+      "target": "stopped-alert",
+      "kind": "question",
+      "title": "Restart it once without asking?",
+      "body": "Shown: the app says it stopped and waits for Restart. While it is down, the project's runs notify by themselves.",
+      "author": "maestro"
+    },
+    {
+      "id": "close-asks-when-live",
+      "target": "close-dialog",
+      "kind": "spec",
+      "title": "This dialog appears only when something is live",
+      "body": "With no live run and no session mid-turn, Close project closes at once. Closing stops the project's `ui`. Runs are detached and go on. A session mid-turn is interrupted and can be resumed.",
+      "author": "maestro"
+    },
+    {
+      "id": "remove-is-the-list",
+      "target": "remove-dialog",
+      "kind": "spec",
+      "title": "Remove edits the app's list and nothing else",
+      "body": "The list holds a path, a name, when it was last opened and the notification choices. Undo is offered for a few seconds afterwards.",
+      "author": "maestro"
+    },
+    {
+      "id": "install-copies",
+      "target": "install-plan",
+      "kind": "spec",
+      "title": "Copied, not linked",
+      "body": "This list is what `install --dry-run` prints. The installer links to its own files by default; a link into the app would break when the app updates, so the app installs with `--copy`.",
+      "author": "maestro"
+    },
+    {
+      "id": "setup-write-scope",
+      "target": "write-scope",
+      "kind": "spec",
+      "title": "Setup's write scope is wider, so it is shown first",
+      "body": "Other hosted sessions may only write under the plans folder. Setup has to write these paths, and only these. The session is denied everything else in the repository.",
+      "author": "maestro"
+    },
+    {
+      "id": "setup-skills-need-hosted-branch",
+      "target": "setup-interview",
+      "kind": "todo",
+      "title": "The setup skills need a hosted mode",
+      "body": "They ask through the terminal's question tool today. Hosted, each question becomes an interview round, the contract the spec interview already follows.",
+      "author": "maestro"
+    },
+    {
+      "id": "notification-names-project",
+      "target": "notification-detail",
+      "kind": "question",
+      "title": "Is the project's name fine in the default?",
+      "body": "A folder name can say who the client is, and run or phase ids can say what the data is. \"Kind and a count only\" drops all of them. It can be set for the app here, or for one project in its details.",
+      "author": "maestro"
+    },
+    {
+      "id": "update-with-live-work",
+      "target": "update-ready",
+      "kind": "question",
+      "title": "What an update does to live work",
+      "body": "Shown: restarting interrupts mid-turn sessions, and runs keep going on the version they started with. That keeps an old runtime on disk until its last run ends. The alternative is to install only when no run is live.",
+      "author": "maestro"
+    },
+    {
+      "id": "tray-is-the-app",
+      "target": "tray-menu",
+      "kind": "spec",
+      "title": "The same feed, without the window",
+      "body": "An item opens the window at that project and route. On GNOME the tray needs the AppIndicator extension, so on Linux nothing may depend on it: closing the window quits when there is no tray.",
+      "author": "maestro"
+    },
+    {
+      "id": "after-quit",
+      "target": "quit-dialog",
+      "kind": "flow",
+      "title": "After Quit, runs speak for themselves",
+      "body": "Quit leads to the notifications screen here because that is what a person sees next: with the app gone, each run raises its own OS notification, as it does from a terminal.",
+      "author": "maestro"
+    },
+    {
+      "id": "notification-click",
+      "target": "notifications",
+      "kind": "spec",
+      "title": "A click carries a project and a route",
+      "body": "No token and no text beyond the fixed sentence and ids. The app opens the window at that project and route.",
+      "author": "maestro"
+    }
+  ]
+}

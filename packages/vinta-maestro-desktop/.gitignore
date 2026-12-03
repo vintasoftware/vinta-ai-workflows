@@ -1,0 +1,4 @@
+# Installed by `npx prototype-lab install-skill --target ai-tools/skills` (see README).
+ai-tools/
+prototype-lab-dist/
+prototype-lab-player/
