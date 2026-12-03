@@ -207,3 +207,29 @@ test('check --fix-links rewrites links to skills the project does not ship', () 
     rmSync(p.dir, { recursive: true, force: true });
   }
 });
+
+test('render writes each skill\'s Codex policy file; check reports a workflow skill without one', () => {
+  const p = project('stacked-branches');
+  try {
+    assert.equal(run('render', '--commit-strategy', 'stacked-branches', '--values', p.values, '--out', p.out).code, 0);
+    for (const skill of ['implement-plan', 'implement-phase', 'review-phase', 'integrate-phase', 'amend-plan']) {
+      assert.match(read(p.out, skill), /^disable-model-invocation: true$/m);
+      assert.equal(readFileSync(join(p.out, skill, 'agents', 'openai.yaml'), 'utf8'), 'policy:\n  allow_implicit_invocation: false\n');
+    }
+    let r = run('check', '--out', p.out);
+    assert.doesNotMatch(r.out, /openai\.yaml/);
+
+    rmSync(join(p.out, 'amend-plan', 'agents'), { recursive: true });
+    mkdirSync(join(p.out, 'create-spec'), { recursive: true });
+    writeFileSync(join(p.out, 'create-spec', 'SKILL.md'), '---\nname: create-spec\ndescription: d\ndisable-model-invocation: true\n---\n');
+    mkdirSync(join(p.out, 'build-prototype'), { recursive: true });
+    writeFileSync(join(p.out, 'build-prototype', 'SKILL.md'), '---\nname: build-prototype\ndescription: d\ndisable-model-invocation: true\n---\n');
+    r = run('check', '--out', p.out);
+    assert.match(r.out, /amend-plan\/agents\/openai\.yaml: missing/);
+    assert.match(r.out, /create-spec\/agents\/openai\.yaml: missing/);
+    // An integration's own CLI writes its skills; they are not this project's to fix.
+    assert.doesNotMatch(r.out, /build-prototype\/agents/);
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+});

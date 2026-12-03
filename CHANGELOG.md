@@ -405,6 +405,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`render-plan-execution.mjs` writes the Codex policy file.** `render`
+  now writes `agents/openai.yaml` (`allow_implicit_invocation: false`)
+  beside each plan-execution skill, and `check` reports any workflow skill
+  under `ai-tools/skills/` without one. Bootstrap agents had to write the
+  five files by hand.
+- **A `--copy` install validates its config too.** The bootstrap no longer
+  says a copied install has no schema beside it: the CLI copies the schema
+  into the skill's `schemas/`. Since the install step deletes that copy, the
+  bootstrap keeps it in `.vinta-ai-workflows/` for the final check.
+- **`{{PROJECT_SKILLS_LIST}}` names prototype-lab's skills**,
+  `build-prototype` and `build-guided-tour`, next to `pr-review-canvas`.
+- **The bootstrap says when to write `maestro.gates.<type>.cmd`**: only for a
+  maestro-only command. A gate that runs its `commands.*` line writes
+  nothing.
 - **Schema directives name the installed version.** The bootstrap writes
   `.vinta-ai-workflows.yaml` and `ai-tools/agents/*.yaml` with
   `$schema=https://unpkg.com/vinta-ai-workflows@<version>/…`, set to

@@ -9,7 +9,8 @@
 //
 //   list   --commit-strategy <s>                         placeholders the values file must set
 //   render --commit-strategy <s> --values <f> --out <d>  [--pr-creation <p>] [--dry-run] [--overwrite]
-//   check  --out <d>                                     [--fix-links] leftovers, names, unit, links
+//   check  --out <d>                                     [--fix-links] leftovers, names, unit, links,
+//                                                        Codex policy files
 //
 // <s> is policies.commit_strategy: stacked-branches | modular-commits | ask.
 // <p> is policies.pr_creation: agents-create | branches-only. Under branches-only no agent runs
@@ -40,6 +41,10 @@ const PR_CREATION = ['agents-create', 'branches-only'];
 // Skills an integration's own CLI installs (vinta-install-ai-tools-setup step 7b). Their links sit
 // behind a runtime `integrations.*` gate, so they stay even before the tool is installed.
 const INTEGRATION_SKILLS = ['pr-review-canvas', 'build-prototype', 'build-guided-tour'];
+// Codex reads a skill's invocation policy from agents/openai.yaml, not from its frontmatter.
+// Every workflow skill (`disable-model-invocation: true`) needs this file beside it.
+const CODEX_POLICY = 'policy:\n  allow_implicit_invocation: false\n';
+const CODEX_POLICY_FILE = join('agents', 'openai.yaml');
 const CANVAS_PARAGRAPH = /^\s*\{If integrations\.pr-review-canvas = enabled\b/;
 const SKILL_LINK = /\[([^\]]+)\]\(\.\.\/([a-z0-9-]+)\/SKILL\.md(?:#[^)\s]*)?\)/g;
 const PLACEHOLDER = /\{\{([A-Z0-9_]+)\}\}/g;
@@ -293,6 +298,12 @@ function check(out, fixLinks) {
     if (name !== dir) problems.push(`${file}: frontmatter name is ${name ?? 'missing'}, expected ${dir}`);
     for (const p of leftovers(text)) problems.push(`${file}: ${p}`);
     problems.push(...deadLinks(file, text));
+    if (!INTEGRATION_SKILLS.includes(dir) && /^disable-model-invocation:\s*true\s*$/m.test(text)) {
+      const policy = join(out, dir, CODEX_POLICY_FILE);
+      if (!existsSync(policy) || !/^\s*allow_implicit_invocation:\s*false\s*$/m.test(readFileSync(policy, 'utf8'))) {
+        problems.push(`${policy}: missing or allows implicit invocation (workflow skill)`);
+      }
+    }
   }
   const integrate = skills.includes('integrate-phase')
     ? []
@@ -386,13 +397,15 @@ function main(argv) {
     }
     for (const { skill, text } of outputs) {
       const file = join(opts.out, skill, 'SKILL.md');
+      const policy = join(opts.out, skill, CODEX_POLICY_FILE);
       if (opts['dry-run']) {
-        say(`would write ${file} (${text.split('\n').length} lines)`);
+        say(`would write ${file} (${text.split('\n').length} lines) and ${policy}`);
         continue;
       }
-      mkdirSync(dirname(file), { recursive: true });
+      mkdirSync(dirname(policy), { recursive: true });
       writeFileSync(file, text);
-      say(`wrote ${file}`);
+      writeFileSync(policy, CODEX_POLICY);
+      say(`wrote ${file} and ${policy}`);
     }
     return 0;
   }
