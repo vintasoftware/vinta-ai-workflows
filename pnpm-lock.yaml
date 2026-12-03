@@ -203,10 +203,10 @@ importers:
   packages/vinta-ai-maestro-desktop:
     dependencies:
       '@tauri-apps/api':
-        specifier: ^2.10.0
+        specifier: ^2.13.0
         version: 2.13.0
       '@tauri-apps/plugin-dialog':
-        specifier: ^2.6.0
+        specifier: ^2.9.0
         version: 2.9.0
       lucide-react:
         specifier: ^1.44.0
