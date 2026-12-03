@@ -50,7 +50,28 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   app's own name on macOS (Chrome 152+), clicking one opens the run or
   session, and the app icon shows the unread count. `ui` also mints a
   read-only attention token for those two routes, refused everywhere else;
-  it is not printed, and Maestro Desktop will be its first holder.
+  it is not printed, and only `ui --handshake-fd` hands it out.
+
+- **Maestro Desktop, a first build.** A new app (`packages/vinta-ai-maestro-desktop`,
+  Tauri, not yet signed or published) that keeps your projects in one list, starts one
+  `vinta-ai-maestro ui` per open project on the Node it bundles, and opens each project's
+  page in a window of its own. "Waiting on you" lists everything that has stopped for a
+  person across open projects, the tray shows the count, and native notifications say
+  the project, the kind and ids (or only the kind and a count, from Settings). It reads
+  your login shell's environment, so agents' CLIs and version managers work as they do
+  in a terminal, and checks each project before opening it. Closing a project or
+  quitting leaves runs going; a closed project's runs notify by themselves.
+
+- **What maestro gives Maestro Desktop.** `ui --handshake-fd <n>` hands the page's URL
+  and both tokens to the process that started `ui`, as one JSON line, and prints the URL
+  without its token; `n` may be 1 when stdout is a pipe. `ui --notify off` turns off
+  `ui`'s own OS notifications. `doctor --project [--json]` checks a folder without a
+  workflow: git, the project config and its schema version, the foundation skills, the
+  plan-execution unit stamp and a harness CLI. `vinta-derive-skills` now stamps every
+  rendered plan-execution skill with `<!-- vinta-ai-workflows plan-execution-unit: 1 -->`;
+  a project rendered before this warns until its skills are re-rendered. A run job stays
+  quiet while Maestro Desktop has its project open (`~/.vinta-ai-maestro/notifier.json`,
+  pid and paths only).
 
 - **Maestro checks that every Mermaid diagram an agent writes will draw.**
   When a hosted session claims an interview round, a spec, a plan or an
