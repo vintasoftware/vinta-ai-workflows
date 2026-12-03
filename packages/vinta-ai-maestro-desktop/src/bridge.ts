@@ -8,11 +8,15 @@
  */
 export type ProjectState = 'closed' | 'starting' | 'ready' | 'failed' | 'served_elsewhere'
 export type NotificationDetail = 'full' | 'minimal'
+/** Where a project's `ui` runs: started here, started inside WSL, or started elsewhere and reached by a tunnel. */
+export type ProjectKind = 'local' | 'wsl' | 'remote'
 
 export interface ProjectView {
   id: string
   name: string
+  /** The folder, or a remote project's loopback address (never its token). */
   path: string
+  kind: ProjectKind
   lastOpened: number | null
   state: ProjectState
   /** Why it failed or who holds it. maestro's stderr lines, which never carry a token. */
@@ -70,6 +74,10 @@ export interface Bridge {
   /** Asks the OS for a folder. Null when the person cancels. */
   pickFolder(): Promise<string | null>
   addProject(path: string): Promise<string>
+  /** Adds a remote project from the address its `ui` printed, and connects. Returns its id. */
+  addRemoteProject(address: string, name: string): Promise<string>
+  /** Connects a listed remote project again, from the address its `ui` printed this time. */
+  connectRemote(id: string, address: string): Promise<void>
   removeProject(id: string): Promise<void>
   openProject(id: string): Promise<void>
   closeProject(id: string): Promise<void>
@@ -107,6 +115,8 @@ export async function tauriBridge(): Promise<Bridge> {
       return typeof picked === 'string' ? picked : null
     },
     addProject: (path) => invoke('add_project', { path }),
+    addRemoteProject: (address, name) => invoke('add_remote_project', { address, name }),
+    connectRemote: (id, address) => invoke('connect_remote', { id, address }),
     removeProject: (id) => invoke('remove_project', { id }),
     openProject: (id) => invoke('open_project', { id }),
     closeProject: (id) => invoke('close_project', { id }),
@@ -135,8 +145,8 @@ export function fakeBridge(): Bridge {
   }
   let detail: NotificationDetail = 'full'
   const projects: ProjectView[] = [
-    { id: 'p0000000000000001', name: 'storefront', path: '/Users/dev/code/storefront', lastOpened: 1_764_000_000_000, state: 'ready', message: null, version: '0.11.0', waiting: 1 },
-    { id: 'p0000000000000002', name: 'billing-api', path: '/Users/dev/code/billing-api', lastOpened: null, state: 'closed', message: null, version: null, waiting: 0 },
+    { id: 'p0000000000000001', name: 'storefront', path: '/Users/dev/code/storefront', kind: 'local', lastOpened: 1_764_000_000_000, state: 'ready', message: null, version: '0.11.0', waiting: 1 },
+    { id: 'p0000000000000002', name: 'billing-api', path: '/Users/dev/code/billing-api', kind: 'local', lastOpened: null, state: 'closed', message: null, version: null, waiting: 0 },
   ]
   const items: Record<string, AttentionItem[]> = {
     p0000000000000001: [
@@ -176,9 +186,24 @@ export function fakeBridge(): Bridge {
     addProject: async (path) => {
       if (projects.some((project) => project.path === path)) throw new Error('this project is already in the list')
       const id = `p${(projects.length + 1).toString(16).padStart(16, '0')}`
-      projects.push({ id, name: path.split('/').pop() ?? path, path, lastOpened: null, state: 'closed', message: null, version: null, waiting: 0 })
+      projects.push({ id, name: path.split('/').pop() ?? path, path, kind: 'local', lastOpened: null, state: 'closed', message: null, version: null, waiting: 0 })
       notify()
       return id
+    },
+    addRemoteProject: async (address, name) => {
+      const url = fakeRemote(address)
+      if (projects.some((project) => project.path === url)) throw new Error('already in the list')
+      const id = `p${(projects.length + 1).toString(16).padStart(16, '0')}`
+      const port = url.split(':').pop() ?? ''
+      projects.push({ id, name: name.trim() || `Remote on ${port}`, path: url, kind: 'remote', lastOpened: Date.now(), state: 'ready', message: null, version: null, waiting: 0 })
+      notify()
+      return id
+    },
+    connectRemote: async (id, address) => {
+      const project = find(id)
+      project.path = fakeRemote(address)
+      project.state = 'ready'
+      notify()
     },
     removeProject: async (id) => {
       projects.splice(projects.indexOf(find(id)), 1)
@@ -187,6 +212,7 @@ export function fakeBridge(): Bridge {
     },
     openProject: async (id) => {
       const project = find(id)
+      if (project.kind === 'remote') throw new Error("paste the address maestro's ui printed")
       project.state = 'ready'
       project.version = '0.11.0'
       project.lastOpened = Date.now()
@@ -201,7 +227,7 @@ export function fakeBridge(): Bridge {
     },
     showProject: async () => {},
     checkProject: async (id) => {
-      find(id)
+      if (find(id).kind === 'remote') throw new Error('a remote project is checked on its own machine')
       return {
         v: 1,
         maestroVersion: '0.11.0',
@@ -233,4 +259,12 @@ export function fakeBridge(): Bridge {
       return () => listeners.delete(onChange)
     },
   }
+}
+
+/** The stand-in's version of the Rust side's check: a loopback address with a token. */
+function fakeRemote(address: string): string {
+  const url = new URL(address)
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error('only a loopback address (127.0.0.1 or localhost)')
+  if (url.searchParams.get('token') === null) throw new Error('the address carries no token')
+  return `${url.protocol}//${url.host}`
 }

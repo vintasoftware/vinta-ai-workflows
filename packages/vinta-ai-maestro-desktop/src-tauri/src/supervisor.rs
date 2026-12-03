@@ -60,16 +60,26 @@ pub struct RunningUi {
     pub stderr: Arc<Mutex<VecDeque<String>>>,
 }
 
+/// The flags every `ui` the app starts gets, after `--repo <path>`.
+pub const UI_FLAGS: [&str; 4] = ["--notify", "off", "--handshake-fd", "1"];
+
 pub fn start(runtime: &Runtime, env: &ResolvedEnv, project: &Path) -> Result<RunningUi, StartError> {
-    let mut child = Command::new(&runtime.node)
+    let mut command = Command::new(&runtime.node);
+    command
         .args(&runtime.node_args)
         .arg(&runtime.cli)
         .args(["ui", "--repo"])
         .arg(project)
-        .args(["--notify", "off", "--handshake-fd", "1"])
+        .args(UI_FLAGS)
         .current_dir(project)
         .env_clear()
-        .envs(&env.vars)
+        .envs(&env.vars);
+    launch(command)
+}
+
+/// Spawns a prepared `ui` command and waits for its handshake on stdout.
+pub fn launch(mut command: Command) -> Result<RunningUi, StartError> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -224,6 +234,11 @@ mod tests {
         assert!(matches!(refused, Err(ureq::Error::Status(403, _))), "the attention token reached an operator route");
         let allowed = ureq::get(&format!("{url}/api/runs")).set("Authorization", &format!("Bearer {}", ui.handshake.token)).call();
         assert!(allowed.is_ok(), "the operator token was refused");
+
+        // What a remote project does with the address a `ui` printed.
+        let (kept, token) = crate::remote::parse(&format!("{url}/?token={}", ui.handshake.token)).unwrap();
+        assert!(crate::remote::probe(&kept, &token).is_ok());
+        assert!(crate::remote::probe(&kept, "not-the-token").unwrap_err().contains("refused"));
 
         stop_child(&mut ui.child);
         let _ = std::fs::remove_dir_all(&project);

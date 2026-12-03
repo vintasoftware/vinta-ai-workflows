@@ -18,7 +18,9 @@ contract with maestro is in [maestro's SPEC](../vinta-ai-maestro/SPEC.md) §10,
 | `src-tauri/src/attention.rs` | Reads a project's `/api/attention/events` with its read-only attention token; notification text is maestro's fixed vocabulary plus ids. |
 | `src-tauri/src/env.rs` | The login shell's environment, read once, so agents' CLIs and version managers are on `PATH`. |
 | `src-tauri/src/runtime.rs` | Which Node and maestro to run: the bundled `runtime/`, an override, or (debug builds) this workspace's source. |
-| `src-tauri/src/registry.rs` | The project list: paths, names, last opened, the notification-detail choice. Nothing else. |
+| `src-tauri/src/registry.rs` | The project list: paths, names, last opened, where each project's `ui` runs (local, WSL, remote), the notification-detail choice. Nothing else. |
+| `src-tauri/src/wsl.rs` | WSL projects: reads the distro from a `\\wsl.localhost` path, copies the Linux runtime into the distro, starts and stops `ui` inside it through `wsl.exe`, every value as an argument. |
+| `src-tauri/src/remote.rs` | Remote projects: accepts only a loopback address with a token, and checks that a `ui` answers there. |
 | `src-tauri/src/notifier_record.rs` | `~/.vinta-ai-maestro/notifier.json`: the app's pid and its open projects, so their run jobs stay quiet. |
 | `src-tauri/src/lib.rs` | State, commands, tray, project windows. |
 | `scripts/stage-runtime.mjs` | Stages Node 22 and maestro's build into `runtime/` for bundling. |
@@ -31,6 +33,26 @@ gets the operator token from an initialization script that runs only on that
 `ui`'s origin; a link out of the page opens in the browser, never in that
 window. The app's own window, the only one granted the app's commands, never
 holds a token. Nothing prints a token or writes one to disk.
+
+A remote project's token is pasted, not handed over: the person copies the line
+the remote `ui` printed. It is held in memory like the others and is never
+written to the project list, so after the app restarts the address is pasted
+again. Only a loopback address is accepted, so the app never talks to a `ui`
+whose bind was widened past 127.0.0.1.
+
+## Projects in WSL and on other machines
+
+- **WSL.** Add the folder through `\\wsl.localhost\<distro>\…`. The app runs
+  maestro inside the distro on a Linux runtime the Windows installer carries
+  (`runtime-linux/`, staged by the release workflow's `linux-runtime` job and
+  bundled by `scripts/release-config.mjs`), copied into
+  `~/.local/share/vinta-ai-maestro/<version>/` on first use. If Windows cannot
+  reach the `ui`'s port, the app says which WSL networking setting to look at.
+  The WSL code is unit-tested on every OS; driving a real distro needs a Windows
+  machine.
+- **Remote.** Start `vinta-ai-maestro ui` on the other machine, forward its port
+  (`ssh -N -L 47123:127.0.0.1:47123 devbox`), then **Add remote project** and
+  paste the line it printed. The app starts nothing there; closing disconnects.
 
 ## Developing
 
@@ -119,6 +141,8 @@ the person asks, from Settings, because the app restarts.
 
 - A notification click does not open its project: the notification plugin has
   no click callback on desktop. Waiting on you does.
-- WSL projects, remote projects over a tunnel, and setting a project up from the
-  app (the prototype's setup flow).
+- Setting a project up from the app (the prototype's setup flow) beyond what
+  the bootstrap session in maestro provides.
+- A remote project whose `ui` restarts stays listed as open until it is closed
+  and connected again with the new address.
 - Writing the update manifest (`latest.json`) to the update host: it waits for the host.

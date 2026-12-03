@@ -8,7 +8,7 @@
  * project's operator token, so it is kept apart from this one, which holds no
  * token and is the only window with access to the app's commands.
  */
-import { FolderPlus, House, LoaderCircle, Plus, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
+import { FolderPlus, House, LoaderCircle, Network, Plus, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { cn } from 'vinta-design-system/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
@@ -20,9 +20,10 @@ import type { AppInfo, Bridge, ProjectView, ProjectWaiting } from './bridge.ts'
 import { projectLine, STATE } from './text.ts'
 import { Home } from './views/Home.tsx'
 import { ProjectDetails } from './views/ProjectDetails.tsx'
+import { AddRemote } from './views/RemoteForm.tsx'
 import { Settings } from './views/Settings.tsx'
 
-export type View = { at: 'home' } | { at: 'settings' } | { at: 'project'; id: string }
+export type View = { at: 'home' } | { at: 'settings' } | { at: 'add-remote' } | { at: 'project'; id: string }
 
 export interface Snapshot {
   info: AppInfo | null
@@ -31,16 +32,18 @@ export interface Snapshot {
 }
 
 /** Reads everything the window shows, again on every change the Rust side announces. */
-export function useSnapshot(bridge: Bridge): Snapshot & { refresh: () => void } {
+export function useSnapshot(bridge: Bridge): Snapshot & { refresh: () => Promise<void> } {
   const [snapshot, setSnapshot] = useState<Snapshot>({ info: null, projects: [], waiting: [] })
-  const refresh = useCallback(() => {
-    void Promise.all([bridge.appInfo(), bridge.listProjects(), bridge.waiting()]).then(([info, projects, waiting]) =>
-      setSnapshot({ info, projects, waiting }),
-    )
-  }, [bridge])
+  const refresh = useCallback(
+    () =>
+      Promise.all([bridge.appInfo(), bridge.listProjects(), bridge.waiting()]).then(([info, projects, waiting]) =>
+        setSnapshot({ info, projects, waiting }),
+      ),
+    [bridge],
+  )
   useEffect(() => {
-    refresh()
-    return bridge.subscribe(refresh)
+    void refresh()
+    return bridge.subscribe(() => void refresh())
   }, [bridge, refresh])
   return { ...snapshot, refresh }
 }
@@ -58,7 +61,7 @@ export function App({ bridge }: { bridge: Bridge }) {
       } catch (thrown) {
         setError(typeof thrown === 'string' ? thrown : thrown instanceof Error ? thrown.message : 'That did not work')
       }
-      refresh()
+      await refresh().catch(() => {})
     },
     [refresh],
   )
@@ -68,6 +71,8 @@ export function App({ bridge }: { bridge: Bridge }) {
       const path = await bridge.pickFolder()
       if (path === null) return
       const id = await bridge.addProject(path)
+      // The list must hold it before its details show, or they find nothing and go home.
+      await refresh()
       setView({ at: 'project', id })
     })
 
@@ -124,6 +129,10 @@ export function App({ bridge }: { bridge: Bridge }) {
             <FolderPlus />
             Add project
           </Button>
+          <Button variant="ghost" size="sm" className="justify-start" data-action="add-remote" onClick={() => setView({ at: 'add-remote' })}>
+            <Network />
+            Add remote project
+          </Button>
           <SidebarButton current={view.at === 'settings'} onClick={() => setView({ at: 'settings' })}>
             <SettingsIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="flex-1 text-left">Settings</span>
@@ -154,8 +163,25 @@ export function App({ bridge }: { bridge: Bridge }) {
             waiting={waiting}
             onAdd={addProject}
             onGo={(id, route) => attempt(() => bridge.showProject(id, route))}
-            onOpen={(id) => attempt(() => bridge.openProject(id))}
+            onOpen={(id) =>
+              // A remote project connects from a pasted address, on its details.
+              projects.find((project) => project.id === id)?.kind === 'remote'
+                ? setView({ at: 'project', id })
+                : attempt(() => bridge.openProject(id))
+            }
             onSelect={(id) => setView({ at: 'project', id })}
+          />
+        )}
+        {view.at === 'add-remote' && (
+          <AddRemote
+            onCancel={() => setView({ at: 'home' })}
+            onAdd={(address, name) =>
+              attempt(async () => {
+                const id = await bridge.addRemoteProject(address, name)
+                await refresh()
+                setView({ at: 'project', id })
+              })
+            }
           />
         )}
         {view.at === 'project' && current !== undefined && (
@@ -164,6 +190,7 @@ export function App({ bridge }: { bridge: Bridge }) {
             project={current}
             bridge={bridge}
             onOpen={() => attempt(() => bridge.openProject(current.id))}
+            onConnect={(address) => attempt(() => bridge.connectRemote(current.id, address))}
             onShow={() => attempt(() => bridge.showProject(current.id))}
             onClose={() => attempt(() => bridge.closeProject(current.id))}
             onRemove={() =>

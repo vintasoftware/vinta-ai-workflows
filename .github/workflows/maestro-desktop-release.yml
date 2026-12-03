@@ -17,6 +17,11 @@ name: maestro-desktop-release
 # | `WINDOWS_SIGN_COMMAND` (variable) + whatever it needs (e.g. `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`) | Windows signing through Artifact Signing, for the installer, the app, `node.exe` and the `.node` files |
 # | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `TAURI_UPDATER_PUBKEY` (variable), `MAESTRO_DESKTOP_UPDATE_ENDPOINT` (variable) | Self-update: signed update archives (`.sig` beside each), and the `updater` feature in the app |
 #
+# The Windows installer also carries the linux-x64 runtime (`runtime-linux/`),
+# staged by the `linux-runtime` job, so WSL projects run maestro inside their
+# distro (desktop plan §3.7). It is copied into the distro from the signed app on
+# first use; nothing is downloaded there.
+#
 # The update endpoint must be reachable without credentials. This repository is
 # private, so its release downloads are not; the endpoint has to be a host the
 # app can read anonymously (`{channel}` becomes `alpha` or `stable`).
@@ -35,8 +40,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Node 22 for linux-x64 and maestro, as a tarball (an artifact keeps no file modes).
+  linux-runtime:
+    name: linux runtime for WSL
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/vinta-ai-maestro-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - name: Stage Node 22 and maestro
+        run: node scripts/stage-runtime.mjs --node "$(node -p process.execPath)"
+      - run: tar -czf "$RUNNER_TEMP/runtime-linux.tar.gz" -C runtime --exclude README.md .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-linux
+          path: ${{ runner.temp }}/runtime-linux.tar.gz
+          if-no-files-found: error
+
   release:
     name: release (${{ matrix.platform }})
+    needs: linux-runtime
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -88,6 +120,17 @@ jobs:
       - name: Stage Node 22 and maestro
         shell: bash
         run: node scripts/stage-runtime.mjs --node "$(node -p process.execPath)"
+
+      - name: Fetch the Linux runtime for WSL projects (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: runtime-linux
+          path: ${{ runner.temp }}
+      - name: Unpack the Linux runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mkdir -p runtime-linux && tar -xzf "$(cygpath -u "$RUNNER_TEMP")/runtime-linux.tar.gz" -C runtime-linux
 
       - name: Import the Developer ID certificate (macOS)
         if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
@@ -163,6 +206,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: installers
+          pattern: maestro-desktop-*
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -62,6 +62,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in a terminal, and checks each project before opening it. Closing a project or
   quitting leaves runs going; a closed project's runs notify by themselves.
 
+- **Maestro Desktop: WSL and remote projects.** On Windows, a folder added through
+  `\\wsl.localhost\<distro>\…` runs maestro inside that distro, on a Linux runtime the
+  installer carries, so its git, toolchain and agent CLIs are the distro's. A project
+  on another machine can be added too: start `vinta-ai-maestro ui` there, forward its
+  port over SSH, and paste the line it printed into **Add remote project**. The app
+  accepts only a loopback address and keeps the token in memory only, so after a
+  restart you paste the address again.
+
 - **`vinta-ai-maestro-tab`, the Maestro tab as its own package.** A project that
   prototypes now installs `vinta-prototype-lab` and `vinta-ai-maestro-tab`, a small
   React package with no native modules, instead of `vinta-ai-maestro`:

@@ -14,6 +14,27 @@ pub struct ProjectEntry {
     pub path: String,
     /// Milliseconds since the epoch.
     pub last_opened: Option<u64>,
+    /// Where its `ui` runs. Lists written before 0.11 have none: local.
+    #[serde(default)]
+    pub kind: ProjectKind,
+}
+
+/// Where a project's `ui` runs (desktop plan §3.7 and 3c).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum ProjectKind {
+    /// Started by the app on this machine.
+    #[default]
+    Local,
+    /// Started by the app inside a WSL distro; `path` keeps the folder's Windows (`\\wsl.localhost`) path.
+    Wsl {
+        distro: String,
+        #[serde(rename = "linuxPath")]
+        linux_path: String,
+    },
+    /// Started by the person on another machine and reached through an SSH port-forward.
+    /// `url` carries no token: the app keeps that in memory only.
+    Remote { url: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -81,10 +102,58 @@ impl Registry {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_else(|| real_text.clone());
-        let entry = ProjectEntry { id: project_id(&real_text), name, path: real_text, last_opened: None };
+        let kind = match crate::wsl::parse_unc(&real_text) {
+            Some((distro, linux_path)) => ProjectKind::Wsl { distro, linux_path },
+            None => ProjectKind::Local,
+        };
+        let entry = ProjectEntry { id: project_id(&real_text), name, path: real_text, last_opened: None, kind };
         self.data.projects.push(entry.clone());
         self.save()?;
         Ok(entry)
+    }
+
+    fn remote_at(&self, url: &str) -> Option<&ProjectEntry> {
+        self.data.projects.iter().find(|project| matches!(&project.kind, ProjectKind::Remote { url: listed } if listed == url))
+    }
+
+    /// Adds a remote project by its loopback address (no token). Refuses an address already listed.
+    pub fn add_remote(&mut self, name: &str, url: &str) -> Result<ProjectEntry, String> {
+        if let Some(existing) = self.remote_at(url) {
+            return Err(format!("already in the list as {}", existing.name));
+        }
+        let name = match name.trim() {
+            "" => format!("Remote on {}", url.rsplit(':').next().unwrap_or(url)),
+            name => name.to_string(),
+        };
+        // A remote's address changes (`set_remote_url`), so its id cannot come from the address alone.
+        let id = (0u32..)
+            .map(|n| project_id(&format!("remote:{url}:{n}")))
+            .find(|id| self.get(id).is_none())
+            .unwrap_or_default();
+        let entry = ProjectEntry {
+            id,
+            name,
+            path: url.to_string(),
+            last_opened: None,
+            kind: ProjectKind::Remote { url: url.to_string() },
+        };
+        self.data.projects.push(entry.clone());
+        self.save()?;
+        Ok(entry)
+    }
+
+    /// Points a remote project at the address its `ui` printed this time (the tunnel's port may differ).
+    pub fn set_remote_url(&mut self, id: &str, url: &str) -> Result<(), String> {
+        if self.remote_at(url).is_some_and(|other| other.id != id) {
+            return Err("another remote project in the list uses that address".into());
+        }
+        let project = self.data.projects.iter_mut().find(|project| project.id == id).ok_or("no such project")?;
+        if !matches!(project.kind, ProjectKind::Remote { .. }) {
+            return Err("that project is not a remote one".into());
+        }
+        project.kind = ProjectKind::Remote { url: url.to_string() };
+        project.path = url.to_string();
+        self.save()
     }
 
     /// Removes the entry. Deletes nothing in the folder.
@@ -152,6 +221,29 @@ mod tests {
         assert!(Registry::load(file).projects().is_empty());
         // Removing an entry deletes nothing in the folder.
         assert!(project.is_dir());
+    }
+
+    #[test]
+    fn reads_a_list_written_before_kinds_as_local() {
+        let dir = temp_dir("registry-legacy");
+        let file = dir.join("projects.json");
+        fs::write(&file, r#"{"projects":[{"id":"p1","name":"shop","path":"/x/shop","lastOpened":null}]}"#).unwrap();
+        assert_eq!(Registry::load(file).projects()[0].kind, ProjectKind::Local);
+    }
+
+    #[test]
+    fn keeps_remote_projects_by_address_and_never_their_token() {
+        let dir = temp_dir("registry-remote");
+        let file = dir.join("projects.json");
+        let mut registry = Registry::load(file.clone());
+        let entry = registry.add_remote("", "http://127.0.0.1:47123").unwrap();
+        assert_eq!(entry.name, "Remote on 47123");
+        assert!(registry.add_remote("again", "http://127.0.0.1:47123").unwrap_err().contains("already"));
+        registry.set_remote_url(&entry.id, "http://127.0.0.1:47200").unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains(r#""type": "remote""#) && text.contains("47200") && !text.contains("token"));
+        let other = registry.add_remote("devbox", "http://127.0.0.1:47123").unwrap();
+        assert!(registry.set_remote_url(&other.id, "http://127.0.0.1:47200").is_err());
     }
 
     #[test]

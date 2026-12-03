@@ -9,6 +9,7 @@
  * |---|---|
  * | `TAURI_UPDATER_PUBKEY` + `MAESTRO_DESKTOP_UPDATE_ENDPOINT` | The updater: `plugins.updater` and `bundle.createUpdaterArtifacts`, and the `updater` cargo feature. `{channel}` in the endpoint becomes `alpha` or `stable`, from the version. |
  * | `WINDOWS_SIGN_COMMAND` | `bundle.windows.signCommand` (`%1` is the file), for Artifact Signing. |
+ * | a staged `runtime-linux/` (Windows builds) | `bundle.resources` gains it, so WSL projects run maestro inside their distro (desktop plan §3.7). The release workflow stages it on Linux and hands it to the Windows leg. |
  *
  * Each is optional: what is missing stays off, and the build is unsigned or
  * does not update itself. It prints the cargo features to build with, and
@@ -18,7 +19,7 @@
  *
  *   node scripts/release-config.mjs [--dry-run]
  */
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -51,11 +52,18 @@ if (env.WINDOWS_SIGN_COMMAND) {
   config.bundle.windows = { signCommand: env.WINDOWS_SIGN_COMMAND }
 }
 
+// A merge patch: this key joins `tauri.conf.json`'s `runtime/` resource rather than replacing it.
+const linuxRuntime = existsSync(join(app, 'runtime-linux', 'maestro', 'dist', 'cli', 'bin.js'))
+if (linuxRuntime) {
+  config.bundle.resources = { '../runtime/': 'runtime/', '../runtime-linux/': 'runtime-linux/' }
+}
+
 const text = `${JSON.stringify(config, null, 2)}\n`
 const summary = [
   `version ${version}, ${channel} channel`,
   `updater: ${features.includes('updater') ? 'on' : 'off (no TAURI_UPDATER_PUBKEY or MAESTRO_DESKTOP_UPDATE_ENDPOINT)'}`,
   `windows signing: ${env.WINDOWS_SIGN_COMMAND ? 'on' : 'off (no WINDOWS_SIGN_COMMAND)'}`,
+  `wsl projects: ${linuxRuntime ? 'on (runtime-linux/ bundled)' : 'off (no staged runtime-linux/)'}`,
 ]
 console.log(`release-config${values['dry-run'] ? ' (dry run, nothing written)' : ''}:\n  ${summary.join('\n  ')}`)
 if (values['dry-run']) {

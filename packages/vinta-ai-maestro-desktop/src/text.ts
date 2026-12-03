@@ -1,5 +1,5 @@
 /** Words the window shows for the Rust side's states. */
-import type { AttentionItem, ProjectState, ProjectView } from './bridge.ts'
+import type { AttentionItem, ProjectKind, ProjectState, ProjectView } from './bridge.ts'
 
 /** The badge tone and words per state, matching the prototype. */
 export const STATE: Record<ProjectState, { label: string; tone: 'ok' | 'active' | 'idle' | 'error' | 'wait' }> = {
@@ -10,6 +10,9 @@ export const STATE: Record<ProjectState, { label: string; tone: 'ok' | 'active' 
   served_elsewhere: { label: 'Open in a terminal', tone: 'wait' },
 }
 
+/** The badge that says where a project's `ui` runs; none for this machine. */
+export const KIND: Record<ProjectKind, string | null> = { local: null, wsl: 'WSL', remote: 'Remote' }
+
 /** The line under a project's name in the sidebar. */
 export function projectLine(project: ProjectView): string {
   switch (project.state) {
@@ -18,7 +21,7 @@ export function projectLine(project: ProjectView): string {
     case 'starting':
       return 'Starting…'
     case 'closed':
-      return 'Closed'
+      return project.kind === 'remote' ? 'Not connected' : 'Closed'
     case 'failed':
       return 'Stopped'
     case 'served_elsewhere':

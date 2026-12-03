@@ -10,3 +10,5 @@ src-tauri/gen/
 !src-tauri/icons/
 !src-tauri/icons/**
 src-tauri/tauri.release.json
+# The Linux runtime a Windows build carries for WSL projects (release-config.mjs).
+runtime-linux/

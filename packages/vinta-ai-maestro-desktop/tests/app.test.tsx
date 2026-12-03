@@ -60,11 +60,59 @@ describe('the app window', () => {
     await mount(bridge)
     fireEvent.click(screen.getAllByRole('button', { name: 'Add project' })[0]!)
     await act(async () => {})
-    expect(screen.getAllByText('checkout-service').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'checkout-service' })).toBeTruthy()
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Add project' })[0]!)
     await act(async () => {})
     expect(screen.getByText('this project is already in the list')).toBeTruthy()
+  })
+})
+
+describe('remote projects', () => {
+  const paste = (address: string) => {
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: address } })
+    fireEvent.click(screen.getByRole('button', { name: /^(Connect|Add and connect)$/ }))
+  }
+
+  it('adds one from a pasted loopback address and never lists its token', async () => {
+    const bridge = fakeBridge()
+    const add = vi.spyOn(bridge, 'addRemoteProject')
+    await mount(bridge)
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote project' }))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'devbox shop' } })
+    paste('http://127.0.0.1:47123/?token=secret')
+    await act(async () => {})
+
+    expect(add).toHaveBeenCalledWith('http://127.0.0.1:47123/?token=secret', 'devbox shop')
+    expect(screen.getByRole('heading', { name: 'devbox shop' })).toBeTruthy()
+    expect(screen.getByText('http://127.0.0.1:47123')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('secret')
+    // Its check runs on its own machine.
+    expect(screen.queryByLabelText('Project check')).toBeNull()
+  })
+
+  it('refuses an address that is not loopback', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote project' }))
+    paste('http://10.0.0.5:47123/?token=t')
+    await act(async () => {})
+    expect(screen.getByText(/only a loopback address/)).toBeTruthy()
+  })
+
+  it('connects a listed one again from a fresh address instead of opening it', async () => {
+    const bridge = fakeBridge()
+    const id = await bridge.addRemoteProject('http://127.0.0.1:47123/?token=t', 'devbox')
+    await bridge.closeProject(id)
+    const connect = vi.spyOn(bridge, 'connectRemote')
+    await mount(bridge)
+    fireEvent.click(screen.getAllByText('devbox')[0]!)
+    await act(async () => {})
+
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull()
+    paste('http://127.0.0.1:47200/?token=u')
+    await act(async () => {})
+    expect(connect).toHaveBeenCalledWith(id, 'http://127.0.0.1:47200/?token=u')
+    expect(screen.getByRole('button', { name: 'Go to project' })).toBeTruthy()
   })
 })
 

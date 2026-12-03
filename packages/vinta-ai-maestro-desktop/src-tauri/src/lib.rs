@@ -7,7 +7,8 @@
 //! window of its own.
 //!
 //! **Where the tokens are.** A `ui`'s operator token and attention token live in
-//! this process's memory only. The operator token reaches the project's window
+//! this process's memory only (a remote project's too: it is pasted again after
+//! a restart, never written). The operator token reaches the project's window
 //! through an initialization script that runs only on that `ui`'s origin; the
 //! app's own window never sees either. Project windows are granted no IPC.
 
@@ -15,10 +16,12 @@ mod attention;
 mod env;
 mod notifier_record;
 mod registry;
+mod remote;
 mod runtime;
 mod supervisor;
 #[cfg(feature = "updater")]
 mod updater;
+mod wsl;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -33,7 +36,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindo
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
-use registry::{NotificationDetail, Registry};
+use registry::{NotificationDetail, ProjectEntry, ProjectKind, Registry};
 use supervisor::{Handshake, RunningUi, StartError};
 
 const TITLE: &str = "Vinta AI Maestro";
@@ -50,7 +53,10 @@ pub enum ProjectState {
 }
 
 struct UiHandle {
-    child: std::process::Child,
+    /// None for a remote project: the app started nothing.
+    child: Option<std::process::Child>,
+    /// The distro of a WSL project, whose `ui` is stopped inside it.
+    distro: Option<String>,
     handshake: Handshake,
     stop: Arc<AtomicBool>,
     stderr: Arc<Mutex<std::collections::VecDeque<String>>>,
@@ -94,6 +100,8 @@ struct ProjectView {
     id: String,
     name: String,
     path: String,
+    /// `local`, `wsl` or `remote`.
+    kind: &'static str,
     last_opened: Option<u64>,
     state: ProjectState,
     message: Option<String>,
@@ -143,14 +151,25 @@ fn views(shared: &Shared) -> Vec<ProjectView> {
                 id: project.id.clone(),
                 name: project.name.clone(),
                 path: project.path.clone(),
+                kind: kind_name(&project.kind),
                 last_opened: project.last_opened,
                 state: state.map_or(ProjectState::Closed, |live| live.state),
                 message: state.and_then(|live| live.message.clone()),
-                version: state.and_then(|live| live.ui.as_ref().map(|ui| ui.handshake.version.clone())),
+                version: state
+                    .and_then(|live| live.ui.as_ref().map(|ui| ui.handshake.version.clone()))
+                    .filter(|version| !version.is_empty()),
                 waiting: state.map_or(0, |live| live.items.len()),
             }
         })
         .collect()
+}
+
+fn kind_name(kind: &ProjectKind) -> &'static str {
+    match kind {
+        ProjectKind::Local => "local",
+        ProjectKind::Wsl { .. } => "wsl",
+        ProjectKind::Remote { .. } => "remote",
+    }
 }
 
 fn changed(app: &AppHandle) {
@@ -198,7 +217,7 @@ fn remove_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: Stri
 
 #[tauri::command]
 fn open_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
-    let path = lock(&state.registry).get(&id).map(|project| PathBuf::from(&project.path)).ok_or("no such project")?;
+    let project = lock(&state.registry).get(&id).cloned().ok_or("no such project")?;
     {
         let mut live = lock(&state.live);
         let entry = live.entry(id.clone()).or_default();
@@ -206,13 +225,67 @@ fn open_project(app: AppHandle, state: tauri::State<'_, Arc<Shared>>, id: String
             drop(live);
             return show(&app, &state, &id, None);
         }
+        if matches!(project.kind, ProjectKind::Remote { .. }) {
+            return Err("paste the address maestro's ui printed: the app keeps a remote project's token only while it runs".into());
+        }
         entry.state = ProjectState::Starting;
         entry.message = None;
     }
     changed(&app);
     let shared = Arc::clone(&state);
-    std::thread::spawn(move || start(app, shared, id, path));
+    std::thread::spawn(move || start(app, shared, project));
     Ok(())
+}
+
+/// Adds a remote project from the address its `ui` printed, and connects to it.
+#[tauri::command]
+async fn add_remote_project(app: AppHandle, address: String, name: String) -> Result<String, String> {
+    let shared = Arc::clone(app.state::<Arc<Shared>>().inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (url, token) = remote::parse(&address)?;
+        remote::probe(&url, &token)?;
+        let entry = lock(&shared.registry).add_remote(&name, &url)?;
+        connected(&app, &shared, &entry.id, url, token);
+        Ok(entry.id)
+    })
+    .await
+    .map_err(|_| "the connection did not finish".to_string())?
+}
+
+/// Connects a listed remote project again, from the address its `ui` printed this time.
+#[tauri::command]
+async fn connect_remote(app: AppHandle, id: String, address: String) -> Result<(), String> {
+    let shared = Arc::clone(app.state::<Arc<Shared>>().inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (url, token) = remote::parse(&address)?;
+        remote::probe(&url, &token)?;
+        lock(&shared.registry).set_remote_url(&id, &url)?;
+        close(&app, &shared, &id);
+        connected(&app, &shared, &id, url, token);
+        Ok(())
+    })
+    .await
+    .map_err(|_| "the connection did not finish".to_string())?
+}
+
+/// Holds a remote `ui`'s address and token in memory and follows its attention stream with that
+/// token: a remote `ui` hands out no attention token, and the app holds the operator's anyway.
+fn connected(app: &AppHandle, shared: &Arc<Shared>, id: &str, url: String, token: String) {
+    let handshake = Handshake { v: 1, url: url.clone(), token: token.clone(), attention_token: None, pid: 0, version: String::new() };
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let mut live = lock(&shared.live);
+        let entry = live.entry(id.to_string()).or_default();
+        entry.state = ProjectState::Ready;
+        entry.message = None;
+        entry.items.clear();
+        entry.ui = Some(UiHandle { child: None, distro: None, handshake, stop: Arc::clone(&stop), stderr: Default::default() });
+    }
+    let _ = lock(&shared.registry).touch(id, now_ms());
+    let (watcher_app, watcher_shared, watcher_id) = (app.clone(), Arc::clone(shared), id.to_string());
+    std::thread::spawn(move || watch_attention(watcher_app, watcher_shared, watcher_id, url, token, stop));
+    changed(app);
+    let _ = show(app, shared, id, None);
 }
 
 #[tauri::command]
@@ -251,26 +324,53 @@ fn set_notification_detail(state: tauri::State<'_, Arc<Shared>>, detail: Notific
 async fn check_project(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
     let shared = Arc::clone(app.state::<Arc<Shared>>().inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let path = lock(&shared.registry).get(&id).map(|project| PathBuf::from(&project.path)).ok_or("no such project")?;
-        let env = wait_for_env(&shared)?;
-        let runtime = runtime::locate(shared.resource_dir.as_deref(), &env)?;
-        let output = std::process::Command::new(&runtime.node)
-            .args(&runtime.node_args)
-            .arg(&runtime.cli)
-            .args(["doctor", "--project", "--json", "--repo"])
-            .arg(&path)
-            .current_dir(&path)
-            .env_clear()
-            .envs(&env.vars)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|error| format!("could not run maestro: {error}"))?;
+        let project = lock(&shared.registry).get(&id).cloned().ok_or("no such project")?;
+        let output = match &project.kind {
+            ProjectKind::Remote { .. } => {
+                return Err("a remote project is checked on its own machine: run `vinta-ai-maestro doctor --project` there".into())
+            }
+            ProjectKind::Wsl { distro, linux_path } => {
+                let runtime_dir = wsl_runtime(&shared, distro)?;
+                wsl::command(distro, linux_path, &runtime_dir, &["doctor", "--project", "--json", "--repo", linux_path])
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .map_err(|error| format!("could not run maestro in {distro}: {error}"))?
+            }
+            ProjectKind::Local => local_doctor(&shared, Path::new(&project.path))?,
+        };
         let text = String::from_utf8_lossy(&output.stdout);
         let line = text.lines().rev().find(|line| line.starts_with('{')).ok_or("maestro printed no report")?;
         serde_json::from_str(line).map_err(|_| "maestro's report did not parse".to_string())
     })
     .await
     .map_err(|_| "the check did not finish".to_string())?
+}
+
+fn local_doctor(shared: &Shared, path: &Path) -> Result<std::process::Output, String> {
+    let env = wait_for_env(shared)?;
+    let runtime = runtime::locate(shared.resource_dir.as_deref(), &env)?;
+    std::process::Command::new(&runtime.node)
+        .args(&runtime.node_args)
+        .arg(&runtime.cli)
+        .args(["doctor", "--project", "--json", "--repo"])
+        .arg(path)
+        .current_dir(path)
+        .env_clear()
+        .envs(&env.vars)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| format!("could not run maestro: {error}"))
+}
+
+/// The Linux runtime inside `distro`, copied there from the bundle on first use of this version.
+fn wsl_runtime(shared: &Shared, distro: &str) -> Result<String, String> {
+    let bundled = shared
+        .resource_dir
+        .as_deref()
+        .map(|dir| dir.join("runtime-linux"))
+        .filter(|dir| dir.join("maestro").is_dir())
+        .ok_or("this build carries no Linux runtime, so it cannot open WSL projects")?;
+    wsl::prepare_runtime(distro, &bundled, env!("CARGO_PKG_VERSION"))
 }
 
 // ---------------------------------------------------------------------------
@@ -287,15 +387,40 @@ fn wait_for_env(shared: &Shared) -> Result<env::ResolvedEnv, String> {
     Err("the login shell's environment is not ready".into())
 }
 
-fn start(app: AppHandle, shared: Arc<Shared>, id: String, path: PathBuf) {
-    let outcome = wait_for_env(&shared).and_then(|env| {
-        let runtime = runtime::locate(shared.resource_dir.as_deref(), &env)?;
-        supervisor::start(&runtime, &env, &path).map_err(|error| match error {
-            StartError::ServedElsewhere(message) => format!("served-elsewhere:{message}"),
-            StartError::Failed(message) => message,
-        })
-    });
-    match outcome {
+fn start_ui(shared: &Shared, project: &ProjectEntry) -> Result<RunningUi, String> {
+    let described = |error| match error {
+        StartError::ServedElsewhere(message) => format!("served-elsewhere:{message}"),
+        StartError::Failed(message) => message,
+    };
+    match &project.kind {
+        ProjectKind::Local => {
+            let env = wait_for_env(shared)?;
+            let runtime = runtime::locate(shared.resource_dir.as_deref(), &env)?;
+            supervisor::start(&runtime, &env, Path::new(&project.path)).map_err(described)
+        }
+        ProjectKind::Wsl { distro, linux_path } => {
+            let runtime_dir = wsl_runtime(shared, distro)?;
+            let mut args = vec!["ui", "--repo", linux_path.as_str()];
+            args.extend(supervisor::UI_FLAGS);
+            let mut running = supervisor::launch(wsl::command(distro, linux_path, &runtime_dir, &args)).map_err(described)?;
+            if !wsl::reachable(&running.handshake.url) {
+                wsl::stop(distro, running.handshake.pid);
+                supervisor::stop(&mut running.child);
+                return Err(wsl::UNREACHABLE.into());
+            }
+            Ok(running)
+        }
+        ProjectKind::Remote { .. } => Err("the app starts nothing for a remote project".into()),
+    }
+}
+
+fn start(app: AppHandle, shared: Arc<Shared>, project: ProjectEntry) {
+    let id = project.id.clone();
+    let distro = match &project.kind {
+        ProjectKind::Wsl { distro, .. } => Some(distro.clone()),
+        _ => None,
+    };
+    match start_ui(&shared, &project) {
         Ok(RunningUi { child, handshake, stderr }) => {
             let stop = Arc::new(AtomicBool::new(false));
             let url = handshake.url.clone();
@@ -306,7 +431,7 @@ fn start(app: AppHandle, shared: Arc<Shared>, id: String, path: PathBuf) {
                 entry.state = ProjectState::Ready;
                 entry.message = None;
                 entry.items.clear();
-                entry.ui = Some(UiHandle { child, handshake, stop: Arc::clone(&stop), stderr });
+                entry.ui = Some(UiHandle { child: Some(child), distro, handshake, stop: Arc::clone(&stop), stderr });
             }
             let _ = lock(&shared.registry).touch(&id, now_ms());
             write_notifier_record(&shared);
@@ -348,9 +473,20 @@ fn close(app: &AppHandle, shared: &Shared, id: &str) {
     }
     write_notifier_record(shared);
     update_tray(app, shared);
-    if let Some(mut handle) = handle {
-        handle.stop.store(true, Ordering::Relaxed);
-        std::thread::spawn(move || supervisor::stop(&mut handle.child));
+    if let Some(handle) = handle {
+        std::thread::spawn(move || stop_ui(handle));
+    }
+}
+
+/// Stops following its stream and stops the `ui` the app started, if it started one.
+fn stop_ui(mut handle: UiHandle) {
+    handle.stop.store(true, Ordering::Relaxed);
+    if let Some(distro) = &handle.distro {
+        // Ending wsl.exe would leave the Linux process running.
+        wsl::stop(distro, handle.handshake.pid);
+    }
+    if let Some(child) = handle.child.as_mut() {
+        supervisor::stop(child);
     }
 }
 
@@ -362,7 +498,11 @@ fn watch_children(app: AppHandle, shared: Arc<Shared>) {
         {
             let mut live = lock(&shared.live);
             for entry in live.values_mut() {
-                let exited = entry.ui.as_mut().is_some_and(|ui| matches!(ui.child.try_wait(), Ok(Some(_))));
+                let exited = entry
+                    .ui
+                    .as_mut()
+                    .and_then(|ui| ui.child.as_mut())
+                    .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_))));
                 if exited {
                     if let Some(ui) = entry.ui.take() {
                         ui.stop.store(true, Ordering::Relaxed);
@@ -389,6 +529,8 @@ fn write_notifier_record(shared: &Shared) {
     let open: Vec<String> = registry
         .projects()
         .iter()
+        // This machine's `ui`s only: a WSL or remote one reads another home's record.
+        .filter(|project| project.kind == ProjectKind::Local)
         .filter(|project| live.get(&project.id).is_some_and(|entry| entry.ui.is_some()))
         .map(|project| project.path.clone())
         .collect();
@@ -509,9 +651,8 @@ fn show(app: &AppHandle, shared: &Shared, id: &str, route: Option<String>) -> Re
 pub(crate) fn shutdown(app: &AppHandle) {
     if let Some(shared) = app.try_state::<Arc<Shared>>() {
         let handles: Vec<UiHandle> = lock(&shared.live).values_mut().filter_map(|entry| entry.ui.take()).collect();
-        for mut handle in handles {
-            handle.stop.store(true, Ordering::Relaxed);
-            supervisor::stop(&mut handle.child);
+        for handle in handles {
+            stop_ui(handle);
         }
     }
     notifier_record::remove();
@@ -614,6 +755,8 @@ pub fn run() {
             add_project,
             remove_project,
             open_project,
+            add_remote_project,
+            connect_remote,
             close_project,
             show_project,
             waiting,
