@@ -183,7 +183,14 @@ Prototype Lab is a project devDependency, not a global CLI. So is `vinta-ai-maes
    prototypeLab({ tabs: './prototype-lab.tabs.tsx' })
    ```
 
-   The second line is the `tabs` option on the `prototypeLab()` plugin call the project's `prototype-lab.config.ts` already has. When the project has no such file yet, point the user at the tool's README for the full config. Say why the tabs module passes its own `import.meta.env`: Vite caches the package's code across restarts, so the package cannot read the project's environment itself.
+   The second line is the `tabs` option on the `prototypeLab()` plugin call the project's `prototype-lab.config.ts` already has. Print both in the project's code style: read a nearby `.ts` file for its quotes and semicolons, so the user can paste them as they are.
+
+   When the project has no `prototype-lab.config.ts` yet, the `tabs` line alone is not enough: screens import the app's components, and those need what the app's build gives them. Print the whole file instead, still unwritten, with what you read from the project:
+   - `css`: the app's root stylesheet (`./app/app.css`, `./src/index.css`), so screens get its Tailwind and tokens.
+   - `resolve.alias`: every path alias the app's `tsconfig.json` `paths` declares (`~/*` → `app/*`, `@/*` → `src/*`), so screens can import `~/lib/…` as the app does.
+   - Any Vite plugin the app's components rely on.
+
+   Name the tool's README (`node_modules/vinta-prototype-lab/README.md`) for the other options. Say why the tabs module passes its own `import.meta.env`: Vite caches the package's code across restarts, so the package cannot read the project's environment itself.
 5. Do not add a `prototypes/` directory or a first prototype. The `build-prototype` skill writes one when a person asks for it, and maestro's **Build prototype** step runs it between a finished spec and its plan.
 
 ### 8. Commit

@@ -427,6 +427,21 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bootstrap keeps it in `.vinta-ai-workflows/` for the final check.
 - **`{{PROJECT_SKILLS_LIST}}` names prototype-lab's skills**,
   `build-prototype` and `build-guided-tour`, next to `pr-review-canvas`.
+- **The bootstrap's scoped test templates run outside `npm run`.** It now
+  proposes `npx vitest related …` and `npx jest --findRelatedTests …`, and
+  says maestro runs the template in a plain shell where `node_modules/.bin`
+  is not on the PATH.
+- **The bootstrap names the validator its config schema needs**: a JSON
+  Schema draft 2020-12 one, with Ajv that is `ajv/dist/2020`. A `--copy`
+  install also creates `.vinta-ai-workflows/` before copying the schema
+  there.
+- **The prototype-lab config the install step prints fits the project.** It
+  follows the project's code style, and when the project has no
+  `prototype-lab.config.ts` yet it prints the whole file, with the app's
+  stylesheet and path aliases.
+- **`plan-feature`'s e2e stripping leaves no doubled blank line.**
+  `vinta-derive-skills` deletes whole marker lines and collapses the blank
+  lines a removed region leaves behind.
 - **The bootstrap says when to write `maestro.gates.<type>.cmd`**: only for a
   maestro-only command. A gate that runs its `commands.*` line writes
   nothing.
