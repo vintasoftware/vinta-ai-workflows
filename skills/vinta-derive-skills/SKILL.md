@@ -68,9 +68,10 @@ The **always-on unit** is `plan-feature` + `create-spec` + `open-pr-from-context
 
 **E2E stripping in `plan-feature`.** `plan-feature` ships verbatim but carries e2e-only regions delimited by `<!-- e2e:start -->` / `<!-- e2e:end -->` lines. When copying it, run an e2e pass:
 
-- **Always delete the marker lines themselves** (`<!-- e2e:start -->` / `<!-- e2e:end -->`) so they never reach the shipped file.
+- **Always delete the marker lines themselves** (`<!-- e2e:start -->` / `<!-- e2e:end -->`) so they never reach the shipped file. Each marker sits alone on its line: delete the whole line, its line break included, not only the comment.
 - **When `foundation_skills.add-e2e-test` is `disabled` or absent**, also delete everything *between* each marker pair. Result: a no-e2e project gets a `plan-feature` with zero Playwright / `QA_USE_CASES.md` / `pr-screenshots/` / `add-e2e-test` references — no noise in the plans it authors.
 - **When `add-e2e-test` is `enabled`**, keep the enclosed content (strip only the markers).
+- **Then collapse blank lines the pass doubled.** Some regions sit between two blank lines, as a whole section does, so deleting one leaves two blank lines in a row. Keep one. Leave every other blank line, and anything inside a code fence, as it was.
 
 After copying, scan each for project-specific path references that no longer match the target (the bundled copies may still carry source-repo paths such as `<source-repo>/ai-plans/` or `apps/<service>/`). Replace with the target's paths from the inventory.
 
