@@ -57,7 +57,7 @@ import { openJournal } from '../journal/journal.ts'
 import { launchJob, liveJob, type LaunchResult } from '../job/job.ts'
 import { errorFields, installCrashHandlers, nullLogger, redactValue, type Logger } from '../log/index.ts'
 import { reportLogFailures, toLogSetup, type LogValues } from './logging.ts'
-import { removeUiRecord, warnStaleUis, writeUiRecord } from './ui-record.ts'
+import { claimUi, removeUiRecord, uiRecordPath, type UiRecord } from './ui-record.ts'
 import { installedVersion, RUNNING_VERSION } from '../version.ts'
 import { ClaudeCodeAdapter } from '../harness/claude-code.ts'
 import type { AgentPermission } from '../harness/permissions.ts'
@@ -296,6 +296,21 @@ export interface ServeDeps {
   readonly installedVersion?: () => string | null
 }
 
+/**
+ * Why this `ui` did not start, and what to do instead. Names the other
+ * process and its record, never a URL: the record holds no token, and the
+ * operator already has the URL the other `ui` printed.
+ */
+export function alreadyServedMessage(repoPath: string, holder: UiRecord): string {
+  const started = new Date(holder.startedAt).toISOString()
+  return (
+    `vinta-ai-maestro: a ui is already serving this project (pid ${holder.pid}, ${holder.version}, ` +
+    `started ${started}). Open the URL it printed, or stop it before starting another: a second ui ` +
+    'would mark the authoring sessions the first one is running as interrupted. If pid ' +
+    `${holder.pid} is not a vinta-ai-maestro ui, delete ${uiRecordPath(repoPath, holder.pid)} and try again.`
+  )
+}
+
 /** How often a `ui` checks whether the package under it was replaced. */
 const VERSION_CHECK_MS = 60_000
 
@@ -354,6 +369,17 @@ export async function serveCommand(
   if (logging === null) return USAGE
   const log = logging.logger
 
+  // One `ui` per project, settled before anything else touches the store:
+  // `recover()` below marks every session recorded mid-turn as interrupted,
+  // which is only true when no other `ui` is hosting them.
+  const claim = claimUi(bind.repoPath, { pid: process.pid, version: RUNNING_VERSION, startedAt: Date.now() })
+  if (!claim.ok) {
+    log.warn('serve.already_served', { holder: claim.holder.pid })
+    reportLogFailures(logging.sink, io)
+    io.err(alreadyServedMessage(bind.repoPath, claim.holder))
+    return FAILED
+  }
+
   const journal = openJournal(bind.repoPath)
   // §21: sessions this process hosts. One the last `ui` left mid-turn has no
   // turn any more, so it is marked interrupted before anything can read it.
@@ -394,6 +420,7 @@ export async function serveCommand(
     })
     reportLogFailures(logging.sink, io)
     journal.close()
+    removeUiRecord(bind.repoPath, process.pid)
     // Identifiers only: the host and port the operator asked for, no internals.
     io.err(`vinta-ai-maestro: could not bind ${bind.host ?? '127.0.0.1'}:${bind.port ?? 0}`)
     return FAILED
@@ -430,10 +457,6 @@ export async function serveCommand(
   announce(daemon, io, deps.fragment)
   io.out(`Daemon log: ${logging.path}`)
 
-  // Another `ui` on this project from an older or newer release is worth a
-  // line; this one's own release is recorded for the next command to compare.
-  warnStaleUis(bind.repoPath, io)
-  writeUiRecord(bind.repoPath, { pid: process.pid, version: RUNNING_VERSION, startedAt: Date.now() })
   // A `ui` outlives upgrades — one observed was serving the release from days
   // before. It cannot reload itself, so it says once that it should be restarted.
   const readInstalled = deps.installedVersion ?? installedVersion

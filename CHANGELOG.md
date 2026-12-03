@@ -239,6 +239,17 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A second `vinta-ai-maestro ui` no longer cuts the first one's sessions
+  short.** A `ui` hosts the project's authoring sessions, and on startup it
+  marks every session recorded mid-turn as interrupted, on the assumption
+  that the `ui` that ran it is gone. Starting a second `ui` on the same
+  project, or running `review open` while one was up, interrupted the live
+  sessions of the first. Now there is one `ui` per project. A second `ui`
+  refuses to start, names the running one's pid and says to open the URL it
+  printed. `review open` with a `ui` already running prints the review's
+  route to open in that page and exits, instead of starting a server. The
+  `plan-feature` and `plan-architecture` skills tell the agent to pass that
+  route on.
 - **A Mermaid diagram that cannot be drawn no longer breaks maestro's page.**
   Mermaid used to leave its "Syntax error in text" graphic at the end of the
   document, outside the layout. Now the interview, spec, plan and

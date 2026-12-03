@@ -1,14 +1,21 @@
 /**
- * Where a running `ui` says which release it is serving.
+ * Where a running `ui` says it is serving a project, and which release.
  *
- * `.vinta-ai-maestro/ui/<pid>.json`, one per `ui` process — two may serve one
- * project on two ports — holding the pid, the version it loaded and when it
- * started. No URL and no token: this file exists so other commands can tell
- * the operator a `ui` is stale, and that needs nothing that grants access.
+ * `.vinta-ai-maestro/ui/<pid>.json`, holding the pid, the version it loaded
+ * and when it started. No URL and no token: this file exists so other commands
+ * can tell the operator a `ui` is there or stale, and that needs nothing that
+ * grants access.
  *
- * `run` and `status` read it and warn when a live `ui` loaded a different
- * version than the one they are; the `ui` itself rereads its own manifest
- * (`installedVersion`) and warns when the package under it was replaced.
+ * **One `ui` per project** (`claimUi`). A `ui` hosts the project's authoring
+ * sessions (§21), and at startup it marks every session recorded mid-turn as
+ * interrupted, because the `ui` that ran the turn is gone. A second `ui` beside
+ * a live one would make that untrue and cut the first one's sessions short, so
+ * it refuses to start instead.
+ *
+ * `run` and `status` read the records and warn when a live `ui` loaded a
+ * different version than the one they are; the `ui` itself rereads its own
+ * manifest (`installedVersion`) and warns when the package under it was
+ * replaced.
  */
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -39,7 +46,31 @@ export function writeUiRecord(repoPath: string, record: UiRecord): void {
 }
 
 export function removeUiRecord(repoPath: string, pid: number): void {
-  rmSync(join(uiDirFor(repoPath), `${pid}.json`), { force: true })
+  rmSync(uiRecordPath(repoPath, pid), { force: true })
+}
+
+/** The record a `ui` with this pid writes. Inside the project's store; carries no secret. */
+export function uiRecordPath(repoPath: string, pid: number): string {
+  return join(uiDirFor(repoPath), `${pid}.json`)
+}
+
+export type UiClaim = { readonly ok: true } | { readonly ok: false; readonly holder: UiRecord }
+
+/**
+ * Records this `ui`, unless another live one already serves the project.
+ *
+ * The record is written first and the others read after, so two `ui`s starting
+ * at the same moment each see the other and both refuse: at most one ever
+ * serves, and a retry settles it. Deciding by start time instead would let both
+ * through, since each takes its time before the other's record exists. A
+ * refused claim leaves no record behind.
+ */
+export function claimUi(repoPath: string, record: UiRecord, alive: (pid: number) => boolean = isAlive): UiClaim {
+  writeUiRecord(repoPath, record)
+  const holder = liveUis(repoPath, alive).find((ui) => ui.pid !== record.pid)
+  if (holder === undefined) return { ok: true }
+  removeUiRecord(repoPath, record.pid)
+  return { ok: false, holder }
 }
 
 /** Every `ui` serving this project whose process is alive. A dead one's record is dropped. */

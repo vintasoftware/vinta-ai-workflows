@@ -135,7 +135,7 @@ Once the document validates, hand it over for review. Ask with `AskUserQuestion`
 2. When the person sends something, your next turn carries the JSON object `review wait` would print, with `kind: "messages"`. Handle each comment as below, then end with `status: AWAITING_REVIEW`.
 3. On `kind: "approved"`, set `"status": "agreed"` in the JSON, render again, and end with a bare `status: DONE`.
 
-**The review page** (outside maestro's hosting). Serve it in the background and give the person the URL it prints, which carries the page's access token: put it in your reply and nowhere else.
+**The review page** (outside maestro's hosting). Serve it in the background and give the person the URL it prints, which carries the page's access token: put it in your reply and nowhere else. If maestro's `ui` is already running for this project, `review open` prints a route (`#/architectures/…`) instead of a URL and exits. Tell the person to open that route in the maestro page they already have open, and never stop their `ui`.
 
 ```bash
 vinta-ai-maestro review open ai-plans/<folder>/<id>.architecture.json
