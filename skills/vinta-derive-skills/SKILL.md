@@ -104,13 +104,15 @@ The five are a **co-shipped unit**: `implement-plan` is always generated, so `im
     | FastAPI | `fastapi.md` |
     | Flask | `flask.md` |
     | Medplum (`@medplum/*`) | `medplum.md` |
-    | React (renders UI) | `react.md` |
+    | React component tests: React renders UI **and** the test runner has a DOM (`jsdom` or `happy-dom` as a devDependency or as `environment` in the runner config) **and** `@testing-library/react` is installed | `react.md` |
     | Next.js | `nextjs.md` |
     | TanStack Start (`@tanstack/react-start`) | `tanstack-start.md` |
     | React Router (`react-router` / `@react-router/*`) | `react-router.md` |
     | Prisma (`@prisma/client`) | `prisma.md` |
     | Standalone Python package (no web framework) | `python-package.md` |
     | Standalone TS package / lib (no framework) | `typescript-package.md` |
+
+  **A project that renders React without a DOM test environment gets no `react.md`.** Every idiom in it renders a component, which needs a DOM and Testing Library, so its advice cannot be followed there. A fresh framework template often looks like this: Vitest runs in Node, and `@testing-library/react` is absent. Ship the other packs, and record the gap in the orchestrator's final summary: component tests need `jsdom` (or `happy-dom`) and `@testing-library/react` first, and `react.md` can ship once they are installed. Never add those dependencies at derive time.
 
   **Only ship what matched — never dump the whole directory.** A FastAPI project must not receive `django.md`; a pure-library project gets its `*-package.md` and **no** web-framework pack. When no stack pack matches (e.g. a plain script repo), ship the runner pack alone — the rendered body already falls back to the universal rules + the nearest existing tests. When the runner or a clearly-present stack has no pack here, ship nothing for it and record the gap in the orchestrator's final summary (a candidate for a new pack via the source repo's `add-foundation-skill` flow). The `{{FRAMEWORK_PACK_LOADER_BLOCK}}` + `{{FRAMEWORK_PACKS_LIST}}` placeholders are rendered from exactly the set of packs you shipped.
 
@@ -204,7 +206,7 @@ The remaining per-shell placeholders:
 | `{{COMMIT_STYLE_LINE}}` | Step 0 (commit style) + repo log | `Default subject: short imperative, ≤72 chars` or `Conventional Commits format: type(scope): subject` |
 | `{{ANTI_GIT_ADD_ALL_REASON}}` | derived from common artifacts in target | `secrets, .env files, build artifacts, .auth/ live in the tree` |
 | `{{STAGE_PATTERN}}` | `policies.stage_pattern` | The pathspecs that follow `git add` (the templates render `` `git add {{STAGE_PATTERN}}` ``), so never the command itself, `-A` or `.`: `apps/ lib/ e2e/ ai-plans/` or `<app>/ tests/ ai-plans/ package.json`. Each entry must be a real git pathspec — a directory, a file or a glob, never a `dir/...` shorthand that `git add` rejects. |
-| `{{PROJECT_SKILLS_LIST}}` | computed from skills emitted | comma-separated names of the skills the project actually has |
+| `{{PROJECT_SKILLS_LIST}}` | computed from skills emitted, plus `integrations` | comma-separated names of the skills the project has once the bootstrap finishes: every skill this step writes under `ai-tools/skills/`, plus the skill each `enabled` integration installs (`pr-review-canvas` for `integrations.pr-review-canvas`). [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) installs those after this render, and they are in place before any plan runs, so list them. Never list the `vinta-*` bootstrap skills, which the install step removes. |
 | `{{AGENT_DISPATCH_TABLE}}` | from [vinta-derive-subagents](../vinta-derive-subagents/SKILL.md) output | markdown table mapping phase shapes → agent type. Rendered into `implement-phase`. |
 | `{{INTEGRATE_PHASE_NAME}}` | derived from `policies.commit_strategy` | The integrate-phase skill's own `name:` + dir. `integrate-phase` for `stacked` / `modular`; `integrate-phase-stacked` / `integrate-phase-modular` for the two `ask` renders. |
 | `{{INTEGRATE_PHASE_DISPATCH}}` | derived from `policies.commit_strategy` | How the `implement-plan` conductor names the integrate step. `stacked` / `modular`: `` [integrate-phase](../integrate-phase/SKILL.md) ``. `ask`: `` the resolved integrate-phase variant — [integrate-phase-stacked](../integrate-phase-stacked/SKILL.md) when `run_options.commit_strategy_resolved = stacked-branches`, else [integrate-phase-modular](../integrate-phase-modular/SKILL.md) ``. |

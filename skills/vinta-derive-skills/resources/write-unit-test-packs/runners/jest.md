@@ -28,7 +28,7 @@ Test-runner idioms for Jest. Stack-agnostic — framework-client and domain-mock
 
 ## UI / component tests
 
-- When the project renders UI, the component-testing idioms (Testing Library queries, `user-event`, asserting output not internals) live in the **React stack pack** — follow it there. Pure-logic units don't need it.
+- When the project renders UI, the component-testing idioms (Testing Library queries, `user-event`, asserting output not internals) live in the **React stack pack** — follow it there. Pure-logic units don't need it. When the project ships no React stack pack, it has no DOM test environment yet: don't render components in the Node environment. Test the logic directly, and report that component tests need `jsdom` (or `happy-dom`) and `@testing-library/react` first.
 
 ## Isolation
 

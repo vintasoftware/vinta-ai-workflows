@@ -41,10 +41,10 @@ When you bump the major:
 
 ## IDE wiring
 
-Add the schema directive to the top of any YAML file you author by hand. Editors with the Red Hat YAML extension (VS Code, Cursor) auto-validate against the URL. Use the unpkg URL of the published package (`https://unpkg.com/vinta-ai-workflows/schemas/<file>`): it resolves whether the CLI ran through `npx`, a git URL or a devDependency, and `./node_modules/...` resolves only in the last case. It serves the latest stable release, which is safe because a `v<N>` schema only gains optional fields; pin `vinta-ai-workflows@<version>` in the URL to validate against an alpha.
+Add the schema directive to the top of any YAML file you author by hand. Editors with the Red Hat YAML extension (VS Code, Cursor) auto-validate against the URL. Use the unpkg URL of the published package, pinned to the installed version (`https://unpkg.com/vinta-ai-workflows@<version>/schemas/<file>`): it resolves whether the CLI ran through `npx`, a git URL or a devDependency, and `./node_modules/...` resolves only in the last case. The files the bootstrap writes (`.vinta-ai-workflows.yaml`, `ai-tools/agents/*.yaml`) pin `vinta_ai_workflows_version`, and `vinta-sync-ai-tools` moves the pin when it upgrades. An unpinned URL serves the latest stable release, which rejects the fields an alpha added: a `v<N>` schema only gains optional fields, but a schema that does not know a field yet reports it as an additional property.
 
 ```yaml
-# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/vinta-ai-workflows-config.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows@0.1.2/schemas/vinta-ai-workflows-config.v1.schema.json
 schema_version: 1
 vinta_ai_workflows_version: 0.1.2
 # ...

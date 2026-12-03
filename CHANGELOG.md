@@ -130,6 +130,25 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Schema directives name the installed version.** The bootstrap writes
+  `.vinta-ai-workflows.yaml` and `ai-tools/agents/*.yaml` with
+  `$schema=https://unpkg.com/vinta-ai-workflows@<version>/…`, set to
+  `vinta_ai_workflows_version`, and `vinta-sync-ai-tools` moves the pin when
+  it upgrades. The unpinned URL served the latest stable schema, which
+  rejected fields an alpha's skills write, such as `project.design_md`.
+  Existing projects keep working; the next sync pins their directives.
+- **The bootstrap can still validate its config after the install step.** It
+  now validates `.vinta-ai-workflows.yaml` against the installed package's
+  own `schemas/` copy, found through the real path of the bootstrap skill
+  before the install step replaces the vendor skill directories, and its
+  Verification re-checks the file after the last edit.
+- **`write-unit-test` ships the React pack only with a DOM test
+  environment.** `vinta-derive-skills` now requires `jsdom` or `happy-dom`
+  plus `@testing-library/react` before it ships `react.md`. Without them it
+  reports the gap, and the runner packs say not to render components in
+  Node.
+- **`{{PROJECT_SKILLS_LIST}}` includes enabled integration skills**, such as
+  `pr-review-canvas`, which the install step adds after the render.
 - **Entry-point tests go through the route tree the server runs.**
   `plan-feature`'s "Test through the entry point" rule, the `REVIEW.md`
   template and `write-unit-test`'s React Router pack now say that a request

@@ -44,10 +44,10 @@ Every project gets these three. Bodies are project-tailored; structure is stable
 
 Default coder for one phase of an `ai-plans/` plan. Reads AGENTS.md + plan body, executes Changes/Tests/Acceptance, runs inner loop + outer gate, reports back. Never branches, pushes, or opens PRs (orchestrator owns git remotes). Never adds AI co-author trailers (when policy forbids).
 
-YAML shape — full contract at [`schemas/sub-agent.v1.schema.json`](../../schemas/sub-agent.v1.schema.json). Required fields: `schema_version`, `name`, `description`, `access`, `body`. Start every file with the `# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/sub-agent.v1.schema.json` line below, so editors validate it. The URL resolves however the CLI ran (`npx`, a git URL, a devDependency).
+YAML shape — full contract at [`schemas/sub-agent.v1.schema.json`](../../schemas/sub-agent.v1.schema.json). Required fields: `schema_version`, `name`, `description`, `access`, `body`. Start every file with the `# yaml-language-server: $schema=…` line below, so editors validate it, with `<version>` set to `vinta_ai_workflows_version` from `.vinta-ai-workflows.yaml`. The URL resolves however the CLI ran (`npx`, a git URL, a devDependency), and the version keeps it on the schema the installed skills write to.
 
 ```yaml
-# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows/schemas/sub-agent.v1.schema.json
+# yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows@<version>/schemas/sub-agent.v1.schema.json
 schema_version: 1
 name: implementer
 description: |
