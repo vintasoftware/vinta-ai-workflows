@@ -79,9 +79,14 @@ export interface Monitor extends Rect {
   scale: number
 }
 
-/** The window's outer rectangle and its monitor's, in physical pixels, as the driver answers them. */
+/**
+ * The window's outer rectangle, its monitor's and the primary monitor's, in
+ * physical pixels, as the driver answers them.
+ */
 export interface WindowRect extends Monitor {
   monitor: Monitor | null
+  /** The main display: the one the screen recording captures. */
+  primary?: Monitor | null
 }
 
 export interface DriverAddress {
@@ -443,7 +448,7 @@ export class ScreenRecorder {
     this.#video = paths.video
   }
 
-  /** Places the main window on its screen and starts recording that part of it. */
+  /** Places the main window on the main display and starts recording that part of it. */
   static async open(
     videoDir: string,
     desktop: Desktop,
@@ -451,15 +456,17 @@ export class ScreenRecorder {
     log: Log,
   ): Promise<ScreenRecorder> {
     const before = await desktop.window(MAIN)
-    if (before.monitor === null)
-      throw new Error('the driver did not say which monitor the window is on')
-    if (before.monitor.x !== 0 || before.monitor.y !== 0)
-      throw new Error(
-        'the e2e records the main display: move Maestro Desktop’s window there and resume',
-      )
-    const rect = placement(before.monitor)
-    const window = await desktop.place(rect, MAIN)
+    // The app may open on another display; the recording captures the main one.
+    const main = before.primary ?? before.monitor
+    if (main === null) throw new Error('the driver did not say which monitor the window is on')
+    const rect = placement(main)
+    await desktop.place(rect, MAIN)
     await sleep(800)
+    const window = await desktop.window(MAIN)
+    if (window.monitor === null || window.monitor.x !== 0 || window.monitor.y !== 0)
+      throw new Error(
+        'the e2e records the main display, and Maestro Desktop’s window did not move there: move it and resume',
+      )
 
     const index = nextSegment(videoDir)
     const { video, marks } = segmentPaths(videoDir, index)

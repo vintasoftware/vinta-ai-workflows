@@ -17,10 +17,11 @@
 //!   outcome waits in the page until the driver reads it.
 //! - `GET /windows` answers the app's windows: label, title, whether shown and
 //!   focused.
-//! - `GET /window?label=` answers a window's outer rectangle and its monitor's,
-//!   in physical pixels; `POST /window` `{"label", "width", "height", "x", "y"}`
-//!   moves and sizes it, in logical pixels, brings it to the front and keeps it
-//!   on top for the recording, the only window that is.
+//! - `GET /window?label=` answers a window's outer rectangle, its monitor's and
+//!   the primary monitor's, in physical pixels; `POST /window`
+//!   `{"label", "width", "height", "x", "y"}` moves and sizes it, in logical
+//!   pixels, brings it to the front and keeps it on top for the recording, the
+//!   only window that is.
 //! - `POST /navigate` `{"label", "url"}` loads a URL in a window, through its
 //!   own navigation rules.
 //! - `POST /pick` `{"path"}` is the folder the next folder picker answers, or
@@ -356,7 +357,7 @@ fn window_rect(window: &WebviewWindow) -> Result<Value, String> {
     let text = |error: tauri::Error| error.to_string();
     let position = window.outer_position().map_err(text)?;
     let size = window.outer_size().map_err(text)?;
-    let monitor = window.current_monitor().map_err(text)?.map(|monitor| {
+    let rect = |monitor: tauri::Monitor| {
         json!({
             "x": monitor.position().x,
             "y": monitor.position().y,
@@ -364,14 +365,16 @@ fn window_rect(window: &WebviewWindow) -> Result<Value, String> {
             "height": monitor.size().height,
             "scale": monitor.scale_factor(),
         })
-    });
+    };
     Ok(json!({
         "x": position.x,
         "y": position.y,
         "width": size.width,
         "height": size.height,
         "scale": window.scale_factor().map_err(text)?,
-        "monitor": monitor,
+        "monitor": window.current_monitor().map_err(text)?.map(rect),
+        // The main display, which the screen recording captures.
+        "primary": window.primary_monitor().map_err(text)?.map(rect),
     }))
 }
 
