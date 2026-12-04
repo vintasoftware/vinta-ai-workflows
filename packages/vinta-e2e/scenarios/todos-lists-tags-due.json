@@ -26,13 +26,13 @@
       {"match": "thermo-nuclear|structural", "pick": ["Yes"]},
       {"match": "prototype", "pick": ["Yes"]},
       {"match": "worktree root|where .*worktrees", "pick": [".claude/worktrees"]},
-      {"match": "dependenc(y|ies) (strategy|in a worktree|for)", "pick": ["reinstall"]},
+      {"match": "worktree get its dependencies|dependenc(y|ies) strategy", "pick": ["Run npm ci"]},
       {"match": "test[- ]DB|test database", "pick": ["fork-on-schema-change"]},
-      {"match": "worktree", "pick": ["Yes — enable the skill", "Yes"]},
+      {"match": "isolated git worktrees|enable .*worktree", "pick": ["Yes — enable the skill", "Yes"]},
       {"match": "lane cap|how many lanes|lanes at once", "pick": ["3"]},
-      {"match": "parallel|concurrent", "pick": ["Yes"]},
+      {"match": "independent phases|parallel phases", "pick": ["Yes"]},
       {"match": "model tiers?", "pick": ["Leave unset"]},
-      {"match": "maestro", "pick": ["Set project defaults"]}
+      {"match": "maestro defaults", "pick": ["Set project defaults"]}
     ],
     "defaultText": "Nothing to add: a small app one person runs on their own machine, with no remote and no CI yet."
   },
