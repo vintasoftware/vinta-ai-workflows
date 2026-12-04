@@ -1,10 +1,9 @@
 /**
  * The app's own window: the project sidebar, "Waiting on you", a project's
- * details and the settings. Modelled on the `desktop-projects` prototype in
- * `packages/vinta-maestro-desktop`.
+ * details and the settings.
  *
- * One difference from the prototype is deliberate: a project's page opens in a
- * window of its own instead of this window's main area. That window holds the
+ * A project's page opens in a window of its own instead of this window's main
+ * area. That window holds the
  * project's operator token, so it is kept apart from this one, which holds no
  * token and is the only window with access to the app's commands.
  */

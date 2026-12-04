@@ -4,9 +4,7 @@ Maestro Desktop: one app per computer for many projects. It supervises one
 `vinta-ai-maestro ui` per open project, lists what is waiting on you across
 them, and raises native notifications. Tauri 2; the Rust side is thin, and each
 project's page is the one its `ui` serves. Private: it ships as an app, not as
-an npm package. The design it follows is the `desktop-projects` prototype in
-[`packages/vinta-maestro-desktop`](../vinta-maestro-desktop/README.md), and the
-contract with maestro is in [maestro's SPEC](../vinta-ai-maestro/SPEC.md) §10,
+an npm package. The contract with maestro is in [maestro's SPEC](../vinta-ai-maestro/SPEC.md) §10,
 §11 and §13.5.
 
 ## Layout
