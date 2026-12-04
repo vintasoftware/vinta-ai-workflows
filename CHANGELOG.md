@@ -328,6 +328,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Maestro's interview page keeps the agent's chat in view and shows
+  when the agent is working.** On a New feature session (spec, prototype,
+  architecture, plan and setup), the agent's chat beside the interview now
+  sticks under the top bar. At the top of the page it is shorter, so the
+  session header shows above it. As you scroll down it grows to the
+  window's height, and it shrinks again only when you scroll back up to
+  the header. Its messages scroll inside it without trapping the page's
+  scroll. The bar with Back, Next decision and Submit round now spans the
+  interview panel edge to edge. While a round is being submitted, or the
+  agent is preparing the next one, the bar shows a progress strip and a
+  spinner. The browser and Maestro Desktop show the same page. The design
+  system gains a `Spinner` and an indeterminate `Progress`
+  (`value={null}`).
+
 - **Every feature has its own folder under `ai-plans/`.** `create-spec`
   creates `ai-plans/<date>-<feature>/`, and the spec, the plan, the
   workflow, the reviews and the run's tracking for that feature are all
