@@ -360,6 +360,11 @@ export class AuthoringHost {
     return absoluteIn(this.#options.repoDir, record.interview_dir)
   }
 
+  /** Where the records live: §24's share records sit beside them. */
+  storeRoot(): string {
+    return this.#options.storeRoot
+  }
+
   /** The repo's plans directory, repo-relative. */
   plansDir(): string {
     return plansDirOf(this.#options.repoDir)

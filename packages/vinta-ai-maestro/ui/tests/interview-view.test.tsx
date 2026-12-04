@@ -12,7 +12,7 @@ import { afterEach, expect, test } from 'vitest'
 import type { InterviewAnswers, InterviewRound } from '../../src/interview/document.ts'
 import { InterviewRoundSchema } from '../../src/interview/document.ts'
 import type { InterviewState } from '../../src/interview/wire.ts'
-import { InterviewApp } from '../src/Interview.tsx'
+import { HostedInterview, InterviewApp } from '../src/Interview.tsx'
 import { InterviewRefused, type InterviewClient } from '../src/interview-client.ts'
 import { flatten, fromAnswers, missing, pick, toAnswers, typeOther, waive } from '../src/interview-model.ts'
 
@@ -296,6 +296,9 @@ test('a submitted round carries the answers, the questions and the note, then sh
   expect(container.querySelector('[data-submitted]')).not.toBe(null)
   expect(container.querySelector('[data-action="submit"]')).toBe(null)
   expect(text(container, '[data-status]')).toContain('Waiting for the agent')
+  // The bar shows the agent at work, so the page does not look frozen.
+  expect(container.querySelector('footer[data-loading] [data-agent-progress]')?.getAttribute('data-state')).toBe('indeterminate')
+  expect(container.querySelector('[data-status] [data-busy] [data-slot="spinner"]')).not.toBe(null)
   // The draft is gone from the browser: a reload shows the submitted answers, not a stale draft.
   expect(localStorage.getItem('vinta-ai-maestro-interview:order-tags:1')).toBe(null)
 })
@@ -385,6 +388,51 @@ test("an HTML explainer is told the page's theme, and follows the toggle", async
   await waitFor(() => expect(frame()?.getAttribute('data-theme')).toBe('dark'))
   expect(frame()?.getAttribute('src')).toBe('http://stub/api/interview/docs/docs/D4.html#theme=dark')
   expect(frame()).not.toBe(before)
+})
+
+test('a submission under way says so in the bar, and the button keeps its name', async () => {
+  const base = double()
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const client: Double = {
+    ...base,
+    submit: async (n: number, answers: InterviewAnswers) => {
+      await held
+      return base.submit(n, answers)
+    },
+  }
+  const { container } = await open(client)
+  click(container, '[data-option="ops"] button')
+  click(container, '[data-decision-link="D4"]')
+  click(container, '[data-option="lock"] button')
+  click(container, '[data-action="submit"]')
+
+  await waitFor(() => expect(text(container, '[data-status]')).toContain('Submitting'))
+  const button = container.querySelector('[data-action="submit"]')
+  expect(button?.hasAttribute('disabled')).toBe(true)
+  expect(button?.querySelector('[data-slot="spinner"]')?.getAttribute('aria-hidden')).toBe('true')
+  expect(button?.textContent).toBe('Submit round 1')
+  expect(container.querySelector('footer[data-loading] [data-agent-progress]')).not.toBe(null)
+
+  release()
+  await waitFor(() => expect(container.querySelector('[data-round][data-readonly]')).not.toBe(null))
+})
+
+test('hosted, a submitted round shows the agent at work only while its session runs', async () => {
+  const client = double()
+  client.submitted.set(1, { schema_version: 1, round: 1, interview: 'order-tags', answers: [] })
+  const page = render(<HostedInterview client={client} pollMs={POLL_MS} working={false} />)
+  await waitFor(() => expect(page.container.querySelector('[data-round][data-readonly]')).not.toBe(null))
+  expect(text(page.container, '[data-status]')).toBe('Round 1 was submitted.')
+  expect(page.container.querySelector('footer[data-loading]')).toBe(null)
+  // The bar closes the panel it sits in, so it takes the panel's bottom corners.
+  expect(page.container.querySelector('footer')?.className).toContain('rounded-b-xl')
+
+  page.rerender(<HostedInterview client={client} pollMs={POLL_MS} working />)
+  expect(text(page.container, '[data-status]')).toContain('Waiting for the agent')
+  expect(page.container.querySelector('footer[data-loading] [data-agent-progress]')).not.toBe(null)
 })
 
 test('before the first round, the page waits', async () => {

@@ -62,6 +62,7 @@ import type { ArchitecturesClient } from './architectures-client.ts'
 import { ReviewChat } from './ReviewChat.tsx'
 import type { Choice } from './agent-choice.tsx'
 import { AuthoringRefused, type AuthoringClient } from './authoring-client.ts'
+import { ReviewSharePanel } from './Share.tsx'
 
 const HOST_REFUSALS: Readonly<Record<string, string>> = {
   skill_missing: 'This project has no plan-feature skill under ai-tools/skills/.',
@@ -524,6 +525,8 @@ export function PlanReviewView({
           The plan changed on disk and this page now shows the new version.
         </p>
       )}
+
+      <ReviewSharePanel {...(authoring === undefined ? {} : { authoring })} kind="plan" id={planId} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
         <div className="flex min-w-0 flex-col gap-4">

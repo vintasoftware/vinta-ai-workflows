@@ -26,6 +26,7 @@ import type { ArchitectureAnchor } from '../../src/review/document.ts'
 import type { Choice } from './agent-choice.tsx'
 import { ArchitectureRefused, type ArchitecturesClient } from './architectures-client.ts'
 import { AuthoringRefused, type AuthoringClient } from './authoring-client.ts'
+import { ReviewSharePanel } from './Share.tsx'
 import { Chip } from './Chip.tsx'
 import { Prose } from './Markdown.tsx'
 import { Mermaid } from './Mermaid.tsx'
@@ -453,6 +454,8 @@ export function ArchitectureReviewView({
           The architecture changed on disk and this page now shows the new version.
         </p>
       )}
+
+      <ReviewSharePanel {...(authoring === undefined ? {} : { authoring })} kind="architecture" id={architectureId} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
         <div className="flex min-w-0 flex-col gap-4">
