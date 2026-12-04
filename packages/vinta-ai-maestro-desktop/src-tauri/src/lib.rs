@@ -555,8 +555,10 @@ fn close(app: &AppHandle, shared: &Shared, id: &str) {
             entry.ui.take()
         })
     };
-    if let Some(window) = app.get_webview_window(&window_label(id)) {
-        let _ = window.close();
+    for label in [window_label(id), prototype_label(id)] {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.close();
+        }
     }
     write_notifier_record(shared);
     update_tray(app, shared);
@@ -709,7 +711,8 @@ fn show(app: &AppHandle, shared: &Shared, id: &str, route: Option<String>) -> Re
         origin = serde_json::to_string(&expected).map_err(|e| e.to_string())?,
         token = serde_json::to_string(&token).map_err(|e| e.to_string())?,
     );
-    let opener = app.clone();
+    let link = Link { app: app.clone(), id: id.to_string(), name: name.clone(), ui_url: url, token };
+    let new_window = link.clone();
     WebviewWindowBuilder::new(app, &label, WebviewUrl::External(target))
         .title(format!("{name} — {TITLE}"))
         .inner_size(1280.0, 820.0)
@@ -719,12 +722,78 @@ fn show(app: &AppHandle, shared: &Shared, id: &str, route: Option<String>) -> Re
             if url.origin().ascii_serialization() == expected || url.scheme() == "about" {
                 return true;
             }
-            // A link out of the page opens in the person's browser, never in a window holding the token.
+            // A link out of the page never loads in a window holding the token.
+            link.follow(url.clone());
+            false
+        })
+        // `target="_blank"` links, such as Open prototype, are new-window requests.
+        .on_new_window(move |url, _| {
+            new_window.follow(url);
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+fn prototype_label(id: &str) -> String {
+    format!("prototype-{id}")
+}
+
+/// Where a link out of a project window goes: a prototype window when it is one of the project's
+/// prototype servers, the person's browser otherwise.
+#[derive(Clone)]
+struct Link {
+    app: AppHandle,
+    id: String,
+    name: String,
+    ui_url: String,
+    token: String,
+}
+
+impl Link {
+    fn follow(&self, url: Url) {
+        if !matches!(url.scheme(), "http" | "https") {
+            return;
+        }
+        let link = self.clone();
+        // Asking the `ui` is a request, and a navigation handler must not wait on one.
+        std::thread::spawn(move || {
+            let origin = url.origin().ascii_serialization();
+            let prototype = ui_api::prototype_origins(&link.ui_url, &link.token).is_ok_and(|origins| origins.contains(&origin));
+            if !prototype || show_prototype(&link.app, &link.id, &link.name, url.clone()).is_err() {
+                let _ = link.app.opener().open_url(url.as_str(), None::<&str>);
+            }
+        });
+    }
+}
+
+/// A prototype in an app window (SPEC §22.4's viewer, with its Maestro tab). The window is
+/// granted nothing and gets no token: the tab's comes from the prototype server itself. Links
+/// out of it open in the person's browser.
+fn show_prototype(app: &AppHandle, id: &str, name: &str, url: Url) -> Result<(), String> {
+    let label = prototype_label(id);
+    if let Some(window) = app.get_webview_window(&label) {
+        window.navigate(url).map_err(|error| error.to_string())?;
+        let _ = window.unminimize();
+        return window.set_focus().map_err(|error| error.to_string());
+    }
+    let origin = url.origin().ascii_serialization();
+    let opener = app.clone();
+    WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
+        .title(format!("{name} prototype — {TITLE}"))
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(760.0, 480.0)
+        .on_navigation(move |url| {
+            if url.origin().ascii_serialization() == origin || url.scheme() == "about" {
+                return true;
+            }
             if matches!(url.scheme(), "http" | "https") {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
             }
             false
         })
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .build()
         .map(|_| ())
         .map_err(|error| error.to_string())

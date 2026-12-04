@@ -21,9 +21,9 @@ contract with maestro is in [maestro's SPEC](../vinta-ai-maestro/SPEC.md) §10,
 | `src-tauri/src/registry.rs` | The project list: paths, names, last opened, where each project's `ui` runs (local, WSL, remote), the notification-detail choice. Nothing else. |
 | `src-tauri/src/wsl.rs` | WSL projects: lists the distros, reads the distro from a `\\wsl.localhost` path, copies the Linux runtime into the distro, starts and stops `ui` inside it through `wsl.exe`, every value as an argument, and reads `.wslconfig`'s idle setting for the close warning. |
 | `src-tauri/src/remote.rs` | Remote projects: accepts only a loopback address with a token, and checks that a `ui` answers there. |
-| `src-tauri/src/ui_api.rs` | The two operator routes the app calls on a `ui`: a one-time link for Open in browser, and the live-run count for the WSL close warning. |
+| `src-tauri/src/ui_api.rs` | The operator routes the app calls on a `ui`: a one-time link for Open in browser, the live-run count for the WSL close warning, and the running prototype viewers, so a link to one opens in the app. |
 | `src-tauri/src/notifier_record.rs` | `~/.vinta-ai-maestro/notifier.json`: the app's pid and its open projects, so their run jobs stay quiet. |
-| `src-tauri/src/lib.rs` | State, commands, tray, project windows. |
+| `src-tauri/src/lib.rs` | State, commands, tray, project and prototype windows. |
 | `scripts/stage-runtime.mjs` | Stages Node 22, maestro's build and the `vinta-ai-workflows` installer into `runtime/` for bundling. |
 
 ## Where the tokens are
@@ -34,6 +34,13 @@ gets the operator token from an initialization script that runs only on that
 `ui`'s origin; a link out of the page opens in the browser, never in that
 window. The app's own window, the only one granted the app's commands, never
 holds a token. Nothing prints a token or writes one to disk.
+
+The one link out of the page that stays in the app is a prototype viewer's,
+such as **Open prototype**: when the link's origin is the loopback server of a
+running `build-prototype` session, as the project's `ui` reports it, the
+viewer opens in the project's prototype window. That window gets no token and
+no app commands; the viewer's Maestro tab carries its own scoped token (maestro
+SPEC §22.4). Any other link out of the viewer opens in the browser.
 
 **Open in browser** never puts the token in a URL either. The app asks the
 project's `ui` for a one-time link (`/open/<ticket>`, good once and for a

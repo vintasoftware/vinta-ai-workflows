@@ -100,6 +100,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   good once and for a minute), so the address that reaches the browser and its
   history carries no token. The tab keeps the token in its own `sessionStorage`.
 
+- **Prototypes open in Maestro Desktop.** **Open prototype** on a session page now
+  opens prototype-lab's viewer in a window of the app, one per project, instead of
+  the browser. The app keeps a link in the app only when the project's `ui` reports
+  it as the loopback server of a prototype session still going; every other link
+  out of the page or the viewer still opens in the browser. The viewer's window
+  gets no token and no app commands.
+
 - **`vinta-ai-maestro-tab`, the Maestro tab as its own package.** A project that
   prototypes now installs `vinta-prototype-lab` and `vinta-ai-maestro-tab`, a small
   React package with no native modules, instead of `vinta-ai-maestro`:

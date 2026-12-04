@@ -1560,7 +1560,7 @@ The server's output goes to `prototype-lab.log` in the session directory, not to
 
 **It stays up across turns.** The agent edits screens while the person watches, and the viewer reloads each edit as it lands. It stops when the session ends `done`, on Discard, and when the `ui` stops. After a `ui` restart, an `awaiting_feedback` session has no server, and its page shows **Start prototype server** in place of **Open prototype**. A new server mints a new token, which makes the old tab's token stop working.
 
-**Open prototype** goes to `<server>/#/p/<slug>` with the side panel on the Maestro tab.
+**Open prototype** goes to `<server>/#/p/<slug>` with the side panel on the Maestro tab. In Maestro Desktop (§10) the link opens in the project's prototype window rather than the browser: the app asks the `ui` (`GET /api/authoring`, then `GET /api/authoring/<id>/prototype`) for the servers of the `build-prototype` sessions still going, and keeps in the app only a link whose origin is one of those loopback servers. That window holds no token of its own; the tab's comes from the server's environment, as in a browser.
 
 ### 22.4 The Maestro tab
 
