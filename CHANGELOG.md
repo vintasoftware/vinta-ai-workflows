@@ -352,6 +352,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and opens the run's monitor. A refused start says why on the page. Until
   now a plan written in the UI still needed `vinta-ai-maestro run` in a
   terminal.
+- **Share each authoring stage for review through git.** The spec,
+  prototype, architecture and plan pages in maestro's UI gain a **Share for
+  review** panel with four steps, each its own click: create a branch,
+  commit the stage's files, push, and open a pull request. Teammates can
+  then review the spec, the prototype, the architecture or the plan before
+  anything is implemented. Each stage gets its own branch (`spec/<feature>`,
+  `prototype/<feature>`, `architecture/<feature>`, `plan/<feature>`),
+  stacked on the branch of the stage it was built from, so each PR shows
+  only its own stage. Maestro commits through a temporary index and never
+  touches your checkout, its branch or your uncommitted work. It never
+  force-pushes. It opens the PR with `gh`, as a draft by default, and never
+  installs `gh`: without it, the panel prints the install command and a
+  GitHub compare link. The panel also shows on the plan's and the
+  architecture's review pages. See `SPEC.md` §24.
 
 ### Deprecated
 
@@ -455,6 +469,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and still lists the agent's own edits outside its scope.
 
 ### Changed
+
+- **Maestro's interview page keeps the agent's chat in view and shows
+  when the agent is working.** On a New feature session (spec, prototype,
+  architecture, plan and setup), the agent's chat beside the interview now
+  sticks under the top bar. At the top of the page it is shorter, so the
+  session header shows above it. As you scroll down it grows to the
+  window's height, and it shrinks again only when you scroll back up to
+  the header. Its messages scroll inside it without trapping the page's
+  scroll. The bar with Back, Next decision and Submit round now spans the
+  interview panel edge to edge. While a round is being submitted, or the
+  agent is preparing the next one, the bar shows a progress strip and a
+  spinner. The browser and Maestro Desktop show the same page. The design
+  system gains a `Spinner` and an indeterminate `Progress`
+  (`value={null}`).
 
 - **Every feature has its own folder under `ai-plans/`.** `create-spec`
   creates `ai-plans/<date>-<feature>/`, and the spec, the plan, the

@@ -13,7 +13,9 @@
  * Three columns on a wide window, stacked on a phone: the rail (every group
  * and decision, with done / waived / open state, to go back and change an
  * earlier answer before submitting), the decision, and the question panel.
- * The bar under them moves between decisions and submits the round.
+ * The bar under them moves between decisions and submits the round, and shows
+ * that the page is working while a submission is on its way or the agent is
+ * preparing the next round.
  *
  * The page holds no authoritative state. A round is the agent's file, the
  * answers are the server's, and the draft in between is kept in the browser
@@ -54,6 +56,7 @@ import { Label } from 'vinta-design-system/ui/label'
 import { NativeSelect, NativeSelectOption } from 'vinta-design-system/ui/native-select'
 import { Progress } from 'vinta-design-system/ui/progress'
 import { Skeleton } from 'vinta-design-system/ui/skeleton'
+import { Spinner } from 'vinta-design-system/ui/spinner'
 import { Textarea } from 'vinta-design-system/ui/textarea'
 import type {
   Decision,
@@ -186,6 +189,7 @@ export function HostedInterview({
   client,
   pollMs = DEFAULT_POLL_MS,
   onRoundOpen,
+  working = true,
 }: {
   readonly client: InterviewClient
   readonly pollMs?: number
@@ -195,6 +199,12 @@ export function HostedInterview({
    * beside the transcript.
    */
   readonly onRoundOpen?: (open: boolean) => void
+  /**
+   * Whether the session's agent is running. A submitted round with no round
+   * after it shows the agent at work only while it is; the standalone page
+   * cannot tell, and always does.
+   */
+  readonly working?: boolean
 }) {
   const interview = useInterview(client, pollMs)
   const rounds = interview.state?.rounds ?? []
@@ -205,7 +215,7 @@ export function HostedInterview({
   return (
     <div className="flex flex-col gap-2" data-hosted-interview>
       {rounds.length > 1 && interview.target !== null && (
-        <div className="flex justify-end">
+        <div className="flex justify-end px-4">
           <NativeSelect
             size="sm"
             aria-label="Round"
@@ -222,7 +232,7 @@ export function HostedInterview({
           </NativeSelect>
         </div>
       )}
-      <Body client={client} interview={interview} hosted />
+      <Body client={client} interview={interview} hosted working={working} />
     </div>
   )
 }
@@ -231,10 +241,12 @@ function Body({
   client,
   interview,
   hosted = false,
+  working = true,
 }: {
   readonly client: InterviewClient
   readonly interview: Interview
   readonly hosted?: boolean
+  readonly working?: boolean
 }) {
   const { state, unreachable, target, loaded } = interview
   if (state === null) {
@@ -300,6 +312,8 @@ function Body({
       round={loaded.round}
       submitted={loaded.submitted}
       state={state}
+      hosted={hosted}
+      working={working}
       onSubmitted={interview.refresh}
       onOpen={interview.open}
     />
@@ -476,6 +490,8 @@ function RoundForm({
   round,
   submitted,
   state,
+  hosted,
+  working,
   onSubmitted,
   onOpen,
 }: {
@@ -483,6 +499,8 @@ function RoundForm({
   readonly round: InterviewRound
   readonly submitted: InterviewAnswers | null
   readonly state: InterviewState
+  readonly hosted: boolean
+  readonly working: boolean
   readonly onSubmitted: () => Promise<void>
   readonly onOpen: (round: number) => void
 }) {
@@ -511,6 +529,9 @@ function RoundForm({
   const open = missing(placed, draft)
   const done = placed.filter(({ decision }) => isDone(decision, answerOf(draft, decision))).length
   const last = index >= placed.length - 1
+  // Submitted, and no round open after it: the next one is the agent's to write.
+  const preparing = readOnly && state.current === null && working
+  const loading = busy || preparing
 
   const go = useCallback(
     (to: number) => setIndex(Math.max(0, Math.min(placed.length - 1, to))),
@@ -648,7 +669,23 @@ function RoundForm({
           }}
         />
       </div>
-      <footer className="sticky bottom-0 z-30 border-t bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+      {/* The width of the widget, edge to edge; in a hosted panel it also
+          closes the card, so it takes the card's bottom corners. */}
+      <footer
+        className={cn(
+          'sticky bottom-0 z-30 border-t bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70',
+          hosted && 'rounded-b-xl',
+        )}
+        data-loading={loading ? '' : undefined}
+      >
+        {loading && (
+          <Progress
+            value={null}
+            aria-label={busy ? 'Submitting the round' : 'The agent is preparing the next round'}
+            className="absolute inset-x-0 -top-px h-1 rounded-none bg-transparent"
+            data-agent-progress
+          />
+        )}
         <HStack gap={2} wrap className="px-5 py-3">
           <Button type="button" variant="outline" size="sm" disabled={index === 0} onClick={() => go(index - 1)} data-action="prev">
             <ChevronLeftIcon /> Back
@@ -662,11 +699,13 @@ function RoundForm({
             ) : readOnly ? (
               state.current !== null && state.current !== round.round ? (
                 `Round ${state.current} is open.`
+              ) : preparing ? (
+                <Working>Waiting for the agent to prepare the next round…</Working>
               ) : (
-                'Waiting for the agent to prepare the next round…'
+                `Round ${round.round} was submitted.`
               )
             ) : busy ? (
-              'Submitting…'
+              <Working>Submitting…</Working>
             ) : open.length > 0 ? (
               `${open.length} decision${open.length === 1 ? '' : 's'} still open`
             ) : (
@@ -682,12 +721,23 @@ function RoundForm({
             )
           ) : (
             <Button type="button" size="sm" disabled={busy} onClick={() => void submit()} data-action="submit">
+              {busy && <Spinner aria-hidden="true" />}
               Submit round {round.round}
             </Button>
           )}
         </HStack>
       </footer>
     </div>
+  )
+}
+
+/** A status line for work under way: the spinner says so, the text says what. */
+function Working({ children }: { readonly children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-foreground" data-busy>
+      <Spinner aria-hidden="true" className="size-3.5 text-primary" />
+      {children}
+    </span>
   )
 }
 
