@@ -295,8 +295,8 @@ export class StageShares {
       })
       return stdout
     } catch (error) {
-      const { stderr } = error as { stderr?: unknown }
-      throw new GitFailed(typeof stderr === 'string' ? stderr : '')
+      const { stdout, stderr } = error as { stdout?: unknown; stderr?: unknown }
+      throw new GitFailed(typeof stderr === 'string' ? stderr : '', typeof stdout === 'string' ? stdout : '')
     }
   }
 
@@ -565,8 +565,12 @@ export class StageShares {
         // No `+` and no `--force`: a remote branch that moved is refused.
         await this.#git(['push', '--porcelain', remote, `${ref}:${ref}`])
       } catch (error) {
-        const detail = error instanceof GitFailed ? error.stderr : ''
-        throw /rejected|non-fast-forward|fetch first/i.test(detail)
+        const failed = error instanceof GitFailed ? error : new GitFailed('')
+        // The verdict is the porcelain status line on stdout (`!<tab>ref<tab>[rejected] (fetch first)`).
+        // stderr says only "failed to push some refs" unless git's advice hints are on.
+        const refused = failed.stdout.split('\n').filter((line) => line.startsWith('!\t'))
+        const detail = [...refused, failed.stderr].join('\n').trim()
+        throw refused.some((line) => /\[rejected\]|non-fast-forward|fetch first/i.test(line))
           ? new Refused('push_rejected', scrubDetail(detail))
           : new Refused('push_failed', scrubDetail(detail))
       }
@@ -623,7 +627,11 @@ const FALLBACK: Record<(typeof SHARE_ACTIONS)[number], ShareRefusal> = {
 }
 
 class GitFailed extends Error {
-  constructor(readonly stderr: string) {
+  constructor(
+    readonly stderr: string,
+    /** Read only where a command's stdout is status, never repository content: `push --porcelain`. */
+    readonly stdout = '',
+  ) {
     super('git failed')
   }
 }

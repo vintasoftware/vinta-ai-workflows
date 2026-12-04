@@ -51,6 +51,10 @@ function project(): Project {
   git(root, 'init', '--quiet', '-b', 'main', repo)
   git(repo, 'config', 'user.email', 'dev@example.invalid')
   git(repo, 'config', 'user.name', 'Dev')
+  // As on CI runners whose git prints no push advice: the verdict must come from the porcelain line.
+  git(repo, 'config', 'advice.pushFetchFirst', 'false')
+  git(repo, 'config', 'advice.pushNonFFCurrent', 'false')
+  git(repo, 'config', 'advice.pushUpdateRejected', 'false')
   writeFileSync(join(repo, '.gitignore'), '.vinta-ai-maestro/\n')
   writeFileSync(join(repo, 'app.ts'), 'export const app = 1\n')
   git(repo, 'add', '.')
@@ -245,6 +249,7 @@ describe('a stage shared through git', () => {
     expect(git(p.remote, 'rev-parse', 'spec/x')).toBe(theirs)
     const view = expectOk(await s.view(id)).view
     expect(view.last_error).toMatchObject({ action: 'push', code: 'push_rejected' })
+    expect(view.last_error?.detail).toContain('[rejected]')
     expect(view.share?.pushed).toBe(false)
   })
 
