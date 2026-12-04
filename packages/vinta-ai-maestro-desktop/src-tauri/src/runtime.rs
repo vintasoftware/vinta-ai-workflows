@@ -51,7 +51,12 @@ impl Runtime {
 
 pub fn locate(resource_dir: Option<&Path>, env: &ResolvedEnv) -> Result<Runtime, String> {
     if let (Ok(node), Ok(cli)) = (std::env::var(NODE_ENV), std::env::var(CLI_ENV)) {
-        return Ok(Runtime::for_cli(node.into(), cli.into(), "override"));
+        let runtime = Runtime::for_cli(node.into(), cli.into(), "override");
+        // An overridden maestro has no installer beside it unless one is named too.
+        return Ok(match std::env::var_os(WORKFLOWS_CLI_ENV) {
+            Some(path) => runtime.with_workflows_cli(path.into()),
+            None => runtime,
+        });
     }
     if let Some(dir) = resource_dir {
         let runtime = dir.join("runtime");

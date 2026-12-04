@@ -13,6 +13,8 @@
 //! app's own window never sees either. Project windows are granted no IPC.
 
 mod attention;
+#[cfg(feature = "e2e")]
+mod e2e;
 mod env;
 mod notifier_record;
 mod registry;
@@ -341,6 +343,11 @@ async fn open_in_browser(app: AppHandle, id: String) -> Result<(), String> {
     })
     .await
     .map_err(|error| error.to_string())??;
+    #[cfg(feature = "e2e")]
+    if let Some(driver) = app.try_state::<Arc<e2e::Driver>>() {
+        driver.hand_over(link);
+        return Ok(());
+    }
     app.opener().open_url(link, None::<&str>).map_err(|error| error.to_string())
 }
 
@@ -770,12 +777,24 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
+    #[cfg(feature = "e2e")]
+    let builder = match e2e::driver_file() {
+        Some(_) => builder.plugin(e2e::dialog()),
+        None => builder.plugin(tauri_plugin_dialog::init()),
+    };
+    #[cfg(not(feature = "e2e"))]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "updater")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
-    let app = builder
+    let builder = builder
         .setup(|app| {
+            #[cfg(feature = "e2e")]
+            let data = match e2e::data_dir() {
+                Some(dir) => dir,
+                None => app.path().app_data_dir()?,
+            };
+            #[cfg(not(feature = "e2e"))]
             let data = app.path().app_data_dir()?;
             let shared = Arc::new(Shared {
                 registry: Mutex::new(Registry::load(data.join("projects.json"))),
@@ -784,6 +803,10 @@ pub fn run() {
                 resource_dir: app.path().resource_dir().ok(),
             });
             app.manage(Arc::clone(&shared));
+            #[cfg(feature = "e2e")]
+            if let Some(file) = e2e::driver_file() {
+                e2e::start(app.handle(), &file)?;
+            }
 
             // The login shell is read once, off the main thread: a slow rc file must not freeze the window.
             {
@@ -828,27 +851,38 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
-        })
-        .invoke_handler(tauri::generate_handler![
-            app_info,
-            list_projects,
-            add_project,
-            remove_project,
-            open_project,
-            add_remote_project,
-            connect_remote,
-            add_wsl_project,
-            list_wsl_distros,
-            open_in_browser,
-            close_warning,
-            close_project,
-            show_project,
-            waiting,
-            set_notification_detail,
-            check_project,
-            check_update,
-            install_update,
-        ])
+        });
+    // One list of commands; an e2e build adds the driver's reply to it.
+    macro_rules! commands {
+        ($($extra:path),* $(,)?) => {
+            tauri::generate_handler![
+                app_info,
+                list_projects,
+                add_project,
+                remove_project,
+                open_project,
+                add_remote_project,
+                connect_remote,
+                add_wsl_project,
+                list_wsl_distros,
+                open_in_browser,
+                close_warning,
+                close_project,
+                show_project,
+                waiting,
+                set_notification_detail,
+                check_project,
+                check_update,
+                install_update,
+                $($extra),*
+            ]
+        };
+    }
+    #[cfg(feature = "e2e")]
+    let builder = builder.invoke_handler(commands![e2e::e2e_reply]);
+    #[cfg(not(feature = "e2e"))]
+    let builder = builder.invoke_handler(commands![]);
+    let app = builder
         .build(tauri::generate_context!())
         .expect("Maestro Desktop could not start");
 

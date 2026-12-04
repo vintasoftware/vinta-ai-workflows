@@ -126,7 +126,7 @@ export function App({ bridge }: { bridge: Bridge }) {
           ))}
         </ul>
         <div className="flex flex-col gap-2 border-t p-2">
-          <Button variant="outline" size="sm" className="justify-start" onClick={addProject}>
+          <Button variant="outline" size="sm" className="justify-start" data-action="add-project" onClick={addProject}>
             <FolderPlus />
             Add project
           </Button>

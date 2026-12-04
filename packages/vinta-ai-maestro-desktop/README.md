@@ -95,6 +95,31 @@ refused on an operator route:
 cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored
 ```
 
+### Driving the app from a test
+
+The `e2e` cargo feature lets [vinta-e2e](../vinta-e2e/README.md) drive the
+window: WKWebView has no automation port, and tauri-driver does not run on
+macOS. It is for debug builds only, and a release build with it does not
+compile.
+
+```bash
+pnpm tauri build --debug --no-bundle --features e2e
+```
+
+Such a build serves a driver only when `VINTA_AI_MAESTRO_DESKTOP_E2E` names a
+file. It listens on `127.0.0.1` at a free port and writes `{port, token, pid}`
+there, readable by the owner only. Every request carries the token as a bearer
+token. It can run a script in the window and return its result, read and place
+the window, quit the app, answer the next folder picker in place of the native
+panel, and list the links **Open in browser** handed it instead of opening the
+system browser. With it on:
+
+- `VINTA_AI_MAESTRO_DESKTOP_DATA_DIR` moves the app's project list and settings
+  out of the user's own.
+- `VINTA_AI_MAESTRO_DESKTOP_NODE` and `VINTA_AI_MAESTRO_DESKTOP_CLI` pick the
+  maestro build, as in any build, and `VINTA_AI_WORKFLOWS_CLI` then picks the
+  installer the page's install step runs.
+
 ## Building
 
 ```bash

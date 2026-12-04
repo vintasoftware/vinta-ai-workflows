@@ -74,14 +74,18 @@ export function ProjectDetails({
         <>
           {KIND[project.kind] !== null && <Badge variant="outline">{KIND[project.kind]}</Badge>}
           <Badge variant={STATE[project.state].tone}>{STATE[project.state].label}</Badge>
-          {project.state === 'ready' && <Button onClick={onShow}>Go to project</Button>}
+          {project.state === 'ready' && (
+            <Button data-action="go-to-project" onClick={onShow}>
+              Go to project
+            </Button>
+          )}
           {project.state === 'ready' && (
             <Button variant="outline" data-action="open-in-browser" onClick={onBrowser}>
               Open in browser
             </Button>
           )}
           {!remote && (project.state === 'closed' || project.state === 'failed') && (
-            <Button onClick={onOpen} disabled={blocked}>
+            <Button data-action="open-project" onClick={onOpen} disabled={blocked}>
               {project.state === 'failed' ? 'Restart' : 'Open'}
             </Button>
           )}
