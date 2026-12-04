@@ -77,6 +77,7 @@ import {
 } from './control.ts'
 import { harnessCapabilities } from './harnesses.ts'
 import { createStaticHandler, DEFAULT_UI_DIR } from './static.ts'
+import { createOpenLinks, OPEN_LINK_PREFIX } from './open-link.ts'
 import {
   AddContextRequestSchema,
   FixerReassignRequestSchema,
@@ -365,6 +366,8 @@ export function createApi(options: ApiOptions): Hono {
   // disagree about which project is being served.
   const store = createWorkflowStore(options.workflowsDir ?? plansDirFor(dirname(journal.root)))
   const ui = createStaticHandler(options.uiDir ?? DEFAULT_UI_DIR)
+  /** §10: one-time links that open the page in a browser without the token in a URL. */
+  const openLinks = options.serveUi === false ? null : createOpenLinks(options.token)
   const log = options.logger ?? nullLogger()
   const logDir = options.logDir ?? logDirFor(journal.root)
   /** `exec` commands that have not ended, by id, across runs (`GET`/`DELETE …/exec`). */
@@ -416,6 +419,11 @@ export function createApi(options: ApiOptions): Hono {
     if (path === '/api' || path.startsWith('/api/') || path === '/ws') return await next()
     const method = c.req.method
     if (method !== 'GET' && method !== 'HEAD') return await next()
+    if (path.startsWith(OPEN_LINK_PREFIX) && openLinks !== null) {
+      const page = method === 'GET' ? openLinks.redeem(path.slice(OPEN_LINK_PREFIX.length)) : null
+      if (page === null) return c.text('This link has been used or has expired. Open it again from Maestro Desktop.', 404)
+      return c.html(page, 200, { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+    }
     return ui(path, method)
   })
 
@@ -2085,6 +2093,23 @@ export function createApi(options: ApiOptions): Hono {
   // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
   registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })
   if (options.attention !== undefined) registerAttentionRoutes(app, options.attention)
+
+  /**
+   * §10: a one-time link to the page, for "Open in browser". The operator's
+   * alone: a ticket redeems to the operator token, so a narrower token asking
+   * for one would be asking for a wider one.
+   */
+  app.post('/api/open-link', async (c) => {
+    if (actorOf(c) !== 'operator' || scoped.has(c.req.raw)) return fail(c, 403, 'operator_only')
+    if (openLinks === null) return fail(c, 404, 'not_found')
+    const body: unknown = await c.req.json().catch(() => ({}))
+    const route = typeof body === 'object' && body !== null && 'route' in body ? body.route : null
+    const ticket = route === null || typeof route === 'string' ? openLinks.mint(route) : null
+    if (ticket === null) {
+      return fail(c, 400, 'invalid_route', [{ path: 'route', code: 'invalid_route', message: 'route must be a hash route such as #/runs' }])
+    }
+    return c.json({ path: `${OPEN_LINK_PREFIX}${ticket}` })
+  })
 
   // §21: hosted create-spec and plan-feature sessions, the operator's alone.
   if (options.authoring !== undefined) {
