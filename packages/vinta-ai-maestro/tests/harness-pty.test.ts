@@ -252,7 +252,12 @@ const TASK: AgentTask = {
 // ---------------------------------------------------------------------------
 
 describe('attachPty against a fake binary', () => {
-  it('hands the session id to the CLI, moves bytes both ways, and resizes the tty', async () => {
+  // Windows-flaky: failed on run 47429834843 (windows-latest) at the
+  // `alive(handle.pid)` check after `detach`, and passed on run 47424671193,
+  // whose commit had the same test and pty code. Windows frees a pid as soon
+  // as the last handle to the process closes, so a busy runner can hand it to
+  // another process before the probe.
+  it('hands the session id to the CLI, moves bytes both ways, and resizes the tty', WINDOWS_TIMING_RETRY, async () => {
     const cwd = makeTemp()
     const adapter = new ClaudeCodeAdapter({ bin: interactiveCli() })
     const handle = await adapter.attachPty('sess-42', { cwd, cols: 80, rows: 24 })
