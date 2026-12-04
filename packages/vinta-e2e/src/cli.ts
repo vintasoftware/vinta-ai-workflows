@@ -20,11 +20,9 @@ import {
   attachMaestro,
   buildDesktop,
   checkScreenCapture,
-  closeProject,
   Desktop,
+  DesktopSurface,
   desktopIntro,
-  redeem,
-  ScreenRecorder,
 } from './desktop.ts'
 import { editVideo, hasFfmpeg } from './edit.ts'
 import {
@@ -277,10 +275,12 @@ async function executeLocked({
   let maestro: Maestro | null = null
   let recorder: Recorder | null = null
   let desktop: Desktop | null = null
+  let surface: DesktopSurface | null = null
   const closeRecorder = async (): Promise<void> => {
-    if (recorder === null) return
-    const open = recorder
+    const open = recorder ?? surface
     recorder = null
+    surface = null
+    if (open === null) return
     await open
       .close()
       .catch((error: unknown) => log.info(`closing the recorder failed: ${String(error)}`))
@@ -315,42 +315,49 @@ async function executeLocked({
   process.once('SIGINT', onSignal)
   process.once('SIGTERM', onSignal)
 
-  const context = async (): Promise<FlowContext> => {
-    recorder ??= await Recorder.open(videoDir, { headed })
-    if (maestro === null && state.desktop !== undefined) {
-      const attached = await attachMaestro(await openDesktop(), state.project, recorder, log)
-      state.desktop.projectId = attached.id
-      maestro = attached.maestro
+  /** The desktop run's surface: the app's windows, recorded from the screen. */
+  const openSurface = async (): Promise<DesktopSurface> => {
+    if (surface === null) {
+      const app = await openDesktop()
+      const device = await checkScreenCapture(join(workdir, 'desktop'), log)
+      surface = await DesktopSurface.open(videoDir, app, device, log)
     }
+    return surface
+  }
+
+  const context = async (): Promise<FlowContext> => {
+    if (state.desktop !== undefined) {
+      const app = await openDesktop()
+      const view = await openSurface()
+      if (maestro === null) {
+        const attached = await attachMaestro(app, view, state.project, log)
+        state.desktop.projectId = attached.id
+        maestro = attached.maestro
+      } else if (view.project === null && state.desktop.projectId !== undefined) {
+        // A new segment starts on the main window; the run goes on in the project's.
+        await view.showProject(state.desktop.projectId)
+      }
+      return { scenario, state, project: state.project, log, maestro, recorder: view, save }
+    }
+    recorder ??= await Recorder.open(videoDir, { headed })
     maestro ??= await Maestro.start(state.project, log, permission)
     return { scenario, state, project: state.project, log, maestro, recorder, save }
   }
 
   /**
-   * The setup through Maestro Desktop: the app's part recorded from the
-   * screen, then the page's in the browser. A resumed setup whose app part
-   * was done goes straight to the page.
+   * The setup through Maestro Desktop, all of it in the app: the app adds,
+   * checks and opens the project, then the setup runs on maestro's page in the
+   * project's window. A resumed setup whose app part was done goes straight
+   * to the page.
    */
   const desktopSetup = async (): Promise<void> => {
-    const app = await openDesktop()
     const desktopState = state.desktop
     if (desktopState === undefined) throw new Error('not a desktop run')
     if (desktopState.projectId === undefined) {
-      const device = await checkScreenCapture(join(workdir, 'desktop'), log)
-      await closeRecorder()
-      const screen = await ScreenRecorder.open(videoDir, app, device, log)
-      let intro: { id: string; link: string }
-      try {
-        intro = await desktopIntro(app, screen, state.project)
-      } finally {
-        await screen.close()
-      }
+      const intro = await desktopIntro(await openDesktop(), await openSurface(), state.project, log)
       desktopState.projectId = intro.id
+      maestro = intro.maestro
       save()
-      recorder = await Recorder.open(videoDir, { headed })
-      maestro = await redeem(intro.link, recorder, state.project, log, () =>
-        closeProject(app, intro.id),
-      )
     }
     await setupStage(await context())
   }
@@ -401,7 +408,23 @@ async function executeLocked({
     prototype: async () => prototypeStage(await context()),
     architecture: async () => architectureStage(await context()),
     plan: async () => planStage(await context()),
-    run: async () => runStage(await context()),
+    async run() {
+      const ctx = await context()
+      await runStage(ctx)
+      if (state.desktop !== undefined)
+        await ctx.recorder.card(
+          [
+            'Desktop setup',
+            'spec',
+            ...(scenario.prototype === null ? [] : ['prototype']),
+            ...(scenario.architecture === null ? [] : ['architecture']),
+            'plan',
+            'built',
+          ].join(' → '),
+          'Every artefact came from an agent; every decision from the scripted person, in Maestro Desktop',
+          4500,
+        )
+    },
     async verify() {
       const branch = state.run?.branch
       if (branch === undefined || branch === '') throw new Error('verify needs a finished run')
@@ -435,8 +458,7 @@ async function executeLocked({
       }
       await recorder.card(
         [
-          ...(state.desktop === undefined ? [] : ['Desktop', 'setup']),
-          state.desktop === undefined ? 'Spec' : 'spec',
+          'Spec',
           ...(scenario.prototype === null ? [] : ['prototype']),
           ...(scenario.architecture === null ? [] : ['architecture']),
           'plan',
@@ -463,7 +485,9 @@ async function executeLocked({
       if (stage === null) break
       if (
         (stage === 'prototype' && scenario.prototype === null) ||
-        (stage === 'architecture' && scenario.architecture === null)
+        (stage === 'architecture' && scenario.architecture === null) ||
+        // The desktop run never opens a browser, and the built app is a web app.
+        (stage === 'demo' && state.desktop !== undefined)
       ) {
         state.stages[stage] = {
           status: 'skipped',

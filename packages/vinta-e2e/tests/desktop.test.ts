@@ -13,7 +13,7 @@ import {
   VIDEO,
   type WindowRect,
 } from '../src/desktop.ts'
-import { refusalReasons } from '../src/flow.ts'
+import { refusalReasons, refusedSince, runDirectories } from '../src/flow.ts'
 import { loadScenario } from '../src/scenario.ts'
 import { addPrototypeLabTab } from '../src/setup.ts'
 import { isRecorded, type State } from '../src/state.ts'
@@ -168,6 +168,30 @@ describe('a refused run', () => {
     expect(refusalReasons(project)).toBe(
       'FAIL  disk: 6 new worktrees need 2.2 GiB, only 271 MiB free; fix: free 2.0 GiB on the volume holding the lanes',
     )
+  })
+
+  it('notices a refusal only in a run asked for since', () => {
+    const project = mkdtempSync(join(tmpdir(), 'vinta-e2e-refused-since-'))
+    temps.push(project)
+    const runs = join(project, '.vinta-ai-maestro', 'runs')
+    const write = (name: string, text: string): void => {
+      mkdirSync(join(runs, name), { recursive: true })
+      writeFileSync(join(runs, name, 'job.log'), text)
+    }
+    expect(runDirectories(project)).toEqual(new Set())
+    write(
+      'old',
+      'vinta-ai-maestro: refusing to start — this environment cannot run this workflow.\n',
+    )
+    const before = runDirectories(project)
+    expect(refusedSince(project, before)).toBe(false)
+    write('started', 'vinta-ai-maestro doctor\n  PASS  git: 2.54.0\n')
+    expect(refusedSince(project, before)).toBe(false)
+    write(
+      'refused',
+      '  FAIL  disk: short\nvinta-ai-maestro: refusing to start — this environment cannot run this workflow.\n',
+    )
+    expect(refusedSince(project, before)).toBe(true)
   })
 
   it('points at the logs when there is no job log', () => {

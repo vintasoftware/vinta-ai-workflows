@@ -24,8 +24,9 @@ import {
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
 
-import { type Target, textMatcher } from './scenario.ts'
+import type { Target } from './scenario.ts'
 import { run, sleep } from './shell.ts'
+import { isLocator, type LocatorLike, locateIn, type Surface } from './surface.ts'
 
 const SIZE = { width: 1440, height: 900 }
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/
@@ -162,7 +163,7 @@ export class Timeline {
   }
 }
 
-export class Recorder {
+export class Recorder implements Surface {
   readonly page: Page
   readonly #browser: Browser
   readonly #context: BrowserContext
@@ -232,31 +233,19 @@ export class Recorder {
   }
 
   locate(target: Target): Locator {
-    let locator: Locator
-    if ('role' in target) {
-      locator = this.page.getByRole(target.role as Parameters<Page['getByRole']>[0], {
-        ...(target.name === undefined ? {} : { name: textMatcher(target.name) }),
-        exact: target.exact ?? false,
-      })
-    } else if ('text' in target)
-      locator = this.page.getByText(textMatcher(target.text), { exact: target.exact ?? false })
-    else if ('label' in target)
-      locator = this.page.getByLabel(textMatcher(target.label), { exact: target.exact ?? false })
-    else if ('placeholder' in target)
-      locator = this.page.getByPlaceholder(textMatcher(target.placeholder))
-    else locator = this.page.locator(target.css)
-    return target.nth === undefined ? locator.first() : locator.nth(target.nth)
+    return locateIn(this.page, target) as Locator
   }
 
-  async click(target: Target | Locator, timeout = 15_000): Promise<void> {
-    const locator = isLocator(target) ? target : this.locate(target)
+  /** `target` is a scenario target or one of this page's own locators. */
+  async click(target: Target | LocatorLike, timeout = 15_000): Promise<void> {
+    const locator = (isLocator(target) ? target : this.locate(target)) as Locator
     await locator.scrollIntoViewIfNeeded({ timeout })
     await locator.click({ timeout })
   }
 
   /** Types visibly, key by key, after clearing the field. */
-  async type(target: Target | Locator, text: string, delay = 12): Promise<void> {
-    const locator = isLocator(target) ? target : this.locate(target)
+  async type(target: Target | LocatorLike, text: string, delay = 12): Promise<void> {
+    const locator = (isLocator(target) ? target : this.locate(target)) as Locator
     await locator.scrollIntoViewIfNeeded()
     await locator.click()
     await locator.fill('')
@@ -356,9 +345,6 @@ export function applyOverlay([id, html, style]: readonly [
   Object.assign(element.style, style)
   document.documentElement.appendChild(element)
 }
-
-const isLocator = (value: Target | Locator): value is Locator =>
-  typeof (value as Locator).click === 'function'
 
 export const escapeHtml = (text: string): string =>
   text.replace(

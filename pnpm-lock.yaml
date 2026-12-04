@@ -339,6 +339,9 @@ importers:
       '@types/node':
         specifier: ^22.20.2
         version: 22.20.2
+      jsdom:
+        specifier: ^30.0.1
+        version: 30.0.1
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
