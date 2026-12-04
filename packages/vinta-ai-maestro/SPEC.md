@@ -1682,3 +1682,68 @@ An approved architecture session shows **Generate plan**. It starts `plan-featur
 - **Diagram editing on the page.** Diagrams are Mermaid in the JSON, and the agent edits them. A comment anchors to a diagram, not a node inside one.
 - **Coverage of decisions and flows.** The check requires every changed component on some phase. A decision or flow no phase names is the reviewer's call, not a refusal.
 - **An architecture without a spec.** The skill stops and points at `create-spec`.
+
+---
+
+## 24. Sharing a stage for review
+
+Every authoring stage writes files into the project: the spec, the prototype folder, the architecture and its rendered Markdown, the plan and its workflow. Until this section, nothing on the page helped a person put those files in front of their team. They were reviewed by whoever sat at the browser, and a teammate first saw them in the pull request of the run that implemented them, which is too late to change a decision cheaply.
+
+This section adds a **Share for review** panel to each stage. It runs four steps, each its own click: create a branch, commit the stage's files to it, push it, and open a pull request. Teammates review the spec, prototype, architecture or plan through their usual review tool, before anything is built. §1's line holds: maestro writes no word of the files. It commits what the skills wrote, as the person asked.
+
+### 24.1 One branch per stage, stacked
+
+A stage's files go on a branch of their own, named `<stage>/<feature>` by default: `spec/2026-03-04-bookmark-folders`, `prototype/…`, `architecture/…`, `plan/…`. `<feature>` is the name of the feature folder (§21.3). A prototype takes the folder of the spec it shows. A legacy plan written flat in `ai-plans/` takes the stem of its spec or its workflow.
+
+**Each stage stacks on the one it was built from.** A stage's inputs name the stages before it: a plan's architecture, prototype and spec, an architecture's prototype and spec, and a prototype's spec. The nearest of those with a share branch is the parent. The new branch starts at the parent's **local** tip, which may hold commits not pushed yet, and its pull request targets the parent's branch. So the plan's pull request shows only the plan, the architecture's only the architecture, and each review stays the size of one stage. With no parent shared, the branch starts from the base branch. The suggested base is the remote's default branch (`refs/remotes/<remote>/HEAD`), else the checkout's branch. When the base is not a parent stage, the branch starts at the remote's copy of it where there is one, so local commits that were never pushed do not leak into the review. The person can change the branch name and the base before pressing **Create branch**.
+
+The PR body names the files, the session, and the stage it stacks on with that stage's PR. It also says to merge the parent first and then retarget. Maestro does not retarget or rebase. A stage whose parent changes after it branched keeps the commit it started from, and the person restacks it in git as they would any stacked branch.
+
+### 24.2 The checkout is never touched
+
+Authoring happens in the main checkout, on whatever branch the person is on and beside any unrelated work (§21.1). Switching that checkout to a share branch would move them off their work in the middle of it. So no step runs `switch`, `checkout`, `stash` or `commit`:
+
+- **Create branch** is `update-ref refs/heads/<branch> <base> ""`. The empty old value makes git refuse a branch that already exists.
+- **Commit** builds the tree in a temporary index under the session's directory: `read-tree <tip>`, then `add -A -- :(literal)<path>…` for the stage's paths only, then `write-tree`. If the tree equals the tip's, it refuses `nothing_to_commit`. Otherwise it runs `commit-tree -p <tip>` and `update-ref <branch> <commit> <tip>`. The old value makes the update a compare-and-swap, so a branch that moved in between is refused `branch_moved` and not overwritten.
+
+HEAD, the working tree and the person's own index are what they were before. Their uncommitted work stays out of the commit, because only the stage's own paths are added. The commit takes git's configured identity. With none, it is refused `git_identity_missing` and the page says to set `user.name` and `user.email`. Because the commit is plumbing, the project's commit hooks do not run on it. Its CI still runs on the pull request.
+
+**A stage's paths come from its record, never from a request.** They cover the spec session's listed artifacts, and the prototype folder `<prototypes_dir>/<slug>/` (§22.2). For an architecture or a plan session, they cover the listed artifacts, the reviewed document, its review file and its Markdown (`<date>-<FEATURE>_ARCHITECTURE.md`, `<date>-<FEATURE>_PLAN.md`). Each path must exist and resolve, after following symlinks, inside the plans directory, or inside the prototypes directory for a prototype. Anything else is dropped. Interview directories and session state are under gitignored directories and are never shared. A path that `.gitignore` covers is refused `paths_ignored` rather than forced in.
+
+The panel shows **pending** when the stage's files on disk differ from what the branch holds. A plan revised in its review, or a prototype changed after feedback, then takes another **Commit** on the same branch.
+
+### 24.3 Push and pull request, only on the click
+
+**Push** runs `git push --porcelain <remote> refs/heads/<branch>:refs/heads/<branch>` with `GIT_TERMINAL_PROMPT=0`. There is no `+` and no `--force`, so a remote branch that a teammate moved is refused `push_rejected`, and the remote keeps their commits. The remote is `origin`, else the first one. A repository with none is refused `no_remote`, and the panel says how to add one. Credentials are git's own, as for every git command maestro runs (§11).
+
+**Open pull request** runs `gh pr create --base <base> --head <branch> --title … --body … [--draft]` through `openPullRequest` (`integration/pr.ts`), the helper a run's PRs use. A draft is the default, and a checkbox opens the PR ready for review instead. It is refused `not_pushed` until the branch's tip is pushed, and `base_not_pushed` while a parent stage's branch is not. A head that already has a PR answers with that PR, and a PR on record is returned without running `gh` again. **Maestro never installs `gh`.** When `gh` is not on PATH, the step is refused `gh_missing`. The panel then prints the install command (`brew install gh` on macOS, or <https://cli.github.com>, then `gh auth login`). For a GitHub remote it also shows the compare page (`https://github.com/<owner>/<repo>/compare/<base>...<branch>?expand=1`), so the person can open the PR by hand.
+
+No step runs except from its button. A session finishing, a plan being approved or a `ui` restart pushes nothing and opens nothing.
+
+### 24.4 The routes and the record
+
+The routes sit under the session, behind the operator's token like the rest of §21 (`operatorOnly`). Neither a coordinator nor a prototype tab's scoped token reaches them (`prototypeTokenMayReach` lists only the tab's four routes):
+
+| Route | Does |
+|---|---|
+| `GET /api/authoring/:id/share` | The view: stage, paths, remote, whether `gh` is on PATH and the install text, the parent, the suggested branch, base, message and title, the share's state, and the last refused action. |
+| `POST /api/authoring/:id/share/branch` | `{ branch, base }`. Creates the branch. |
+| `POST /api/authoring/:id/share/commit` | `{ message }`. Commits the stage's paths. |
+| `POST /api/authoring/:id/share/push` | Pushes the branch. |
+| `POST /api/authoring/:id/share/pull-request` | `{ title, draft = true }`. Opens the PR. |
+
+Each answers the view after the action, or a refusal code. A `409` marks a state the person can change from the page. A `502` marks git or `gh` failing, and the view's `last_error` then carries their stderr. That stderr is redacted like a log message (`redactText`), with any `user:password@` in a URL masked, and its tail capped at 500 characters. It is held in memory and never written to the log. Actions run one at a time across the project, because they all move refs in one repository. A log line names the session, the action and the code, never a branch, a path or a message.
+
+The record is `.vinta-ai-maestro/authoring/<id>/share.json`, gitignored with the session: branch, base, parent session, remote, the commits made, the pushed tip and the PR's URL, number and draft flag. "Pushed" is read live: the remote-tracking ref, or the recorded pushed tip, equals the branch's tip. `purge --authoring` removes the record and leaves the branches alone. Deleting a branch is the person's call, and maestro never makes it.
+
+### 24.5 On the page
+
+The panel sits on the session page of every stage with files, under the stage's own panel. It also sits on the plan's (`#/plans/<id>`) and the architecture's (`#/architectures/<id>`) review pages for the session that wrote them, since those stages are read there. A chip gives the state (**Not shared**, **Branch created**, **Committed**, **Pushed**, **Draft PR open**, **PR open**), the four steps show which are done, and the PR is a link. The controls carry `data-action="share-create-branch" | "share-commit" | "share-push" | "share-open-pr" | "share-refresh" | "share-compare"` and the inputs `data-field="share-branch" | "share-base" | "share-message" | "share-title" | "share-draft"`. Maestro Desktop shows the same page in its project window, so the panel works the same there.
+
+### 24.6 Not done here
+
+- **Setup.** Bootstrapping writes `ai-tools/`, `AGENTS.md` and `.vinta-ai-workflows.yaml` from a terminal or from Maestro Desktop's setup flow, not from a hosted session. Nothing here commits it.
+- **Plans and architectures written in a terminal.** They have no session, and so no panel. Their files are committed the way the person commits anything else.
+- **Restacking.** Maestro neither rebases a stage onto a parent that moved nor retargets a PR after its parent merges.
+- **GitLab.** `gh` only, as for a run's PRs. A GitLab remote gets the push and no compare link.
+- **Commit hooks.** They do not run on a share commit (§24.2).

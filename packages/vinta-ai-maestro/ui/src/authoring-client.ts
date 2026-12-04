@@ -19,6 +19,13 @@ import {
   type HostReviewRequest,
 } from '../../src/authoring/wire.ts'
 import { PrototypeViewSchema, type PrototypeView } from '../../src/authoring/prototype-wire.ts'
+import {
+  ShareViewSchema,
+  type ShareBranchRequest,
+  type ShareCommitRequest,
+  type SharePullRequest,
+  type ShareView,
+} from '../../src/authoring/share-wire.ts'
 import { ErrorResponseSchema } from '../../src/daemon/schemas.ts'
 import { createInterviewClient, type InterviewClient } from './interview-client.ts'
 
@@ -53,6 +60,12 @@ export interface AuthoringClient {
   readonly approvePrototype: (id: string) => Promise<void>
   /** **Start prototype server** after a `ui` restart; answers the viewer's address. */
   readonly startPrototypeServer: (id: string) => Promise<string>
+  /** §24: the stage's git share, and its four steps. Each answers the view after. */
+  readonly share: (id: string) => Promise<ShareView>
+  readonly shareBranch: (id: string, request: ShareBranchRequest) => Promise<ShareView>
+  readonly shareCommit: (id: string, request: ShareCommitRequest) => Promise<ShareView>
+  readonly sharePush: (id: string) => Promise<ShareView>
+  readonly sharePullRequest: (id: string, request: SharePullRequest) => Promise<ShareView>
 }
 
 const ServerStartedSchema = z.strictObject({ url: z.string() })
@@ -85,6 +98,11 @@ export function createAuthoringClient(origin: string, token: string): AuthoringC
       await call('POST', `${session(id)}/prototype/approve`, null)
     },
     startPrototypeServer: async (id) => (await call('POST', `${session(id)}/prototype/server`, ServerStartedSchema)).url,
+    share: (id) => call('GET', `${session(id)}/share`, ShareViewSchema),
+    shareBranch: (id, request) => call('POST', `${session(id)}/share/branch`, ShareViewSchema, request),
+    shareCommit: (id, request) => call('POST', `${session(id)}/share/commit`, ShareViewSchema, request),
+    sharePush: (id) => call('POST', `${session(id)}/share/push`, ShareViewSchema, {}),
+    sharePullRequest: (id, request) => call('POST', `${session(id)}/share/pull-request`, ShareViewSchema, request),
   }
 
   async function call<T>(method: string, path: string, schema: z.ZodType<T> | null, body?: unknown): Promise<T> {

@@ -238,6 +238,20 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and opens the run's monitor. A refused start says why on the page. Until
   now a plan written in the UI still needed `vinta-ai-maestro run` in a
   terminal.
+- **Share each authoring stage for review through git.** The spec,
+  prototype, architecture and plan pages in maestro's UI gain a **Share for
+  review** panel with four steps, each its own click: create a branch,
+  commit the stage's files, push, and open a pull request. Teammates can
+  then review the spec, the prototype, the architecture or the plan before
+  anything is implemented. Each stage gets its own branch (`spec/<feature>`,
+  `prototype/<feature>`, `architecture/<feature>`, `plan/<feature>`),
+  stacked on the branch of the stage it was built from, so each PR shows
+  only its own stage. Maestro commits through a temporary index and never
+  touches your checkout, its branch or your uncommitted work. It never
+  force-pushes. It opens the PR with `gh`, as a draft by default, and never
+  installs `gh`: without it, the panel prints the install command and a
+  GitHub compare link. The panel also shows on the plan's and the
+  architecture's review pages. See `SPEC.md` §24.
 
 ### Fixed
 

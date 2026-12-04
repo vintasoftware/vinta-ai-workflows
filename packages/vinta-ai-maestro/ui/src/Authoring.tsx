@@ -52,6 +52,7 @@ import { HostedInterview } from './Interview.tsx'
 import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote, Panel } from './Panel.tsx'
 import type { Tone } from './status.ts'
+import { SharePanel } from './Share.tsx'
 import { useMedia, useStickyFill } from './sticky-fill.ts'
 import { Transcript } from './Transcript.tsx'
 
@@ -601,6 +602,7 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
               act={act}
             />
           )}
+          <SharePanel authoring={authoring} sessionId={session.id} refreshKey={`${session.status}:${session.updated_at}`} />
           {interviewed && (
             // No padding at the sides or the bottom: the round's action bar
             // spans the panel, edge to edge, and closes it.
