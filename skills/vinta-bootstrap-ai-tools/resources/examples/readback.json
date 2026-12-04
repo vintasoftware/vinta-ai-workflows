@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "round": 7,
+  "interview": { "slug": "bootstrap", "title": "Project setup — bootstrap interview", "skill": "vinta-bootstrap-ai-tools" },
+  "kind": "readback",
+  "intro": "This is everything I'll set up. Nothing is written until you confirm.",
+  "summary": "**Tools:** Claude Code and Cursor. All six sub-skills run.\n\n**Commands:** lint `uv run ruff check . && pnpm --dir web lint`, tests `uv run pytest` and `pnpm --dir web test`, type check `pnpm --dir web typecheck`. Code host GitHub; agents open PRs; AI co-author trailers allowed; stacked branches.\n\n**Skills:** the always-on set (`plan-feature`, `create-spec`, `open-pr-from-context`, the plan-execution skills, `thermo-nuclear-review-loop`, `deslop-comments`, `handoff`, `write-unit-test`), plus `add-one-off-script` (Python, `scripts/one_off`) and `prepare-worktree` (copy deps, fork the test DB on schema change). No e2e skills.\n\n**Integrations:** PR Review Canvas. Install it yourself: `npm install -g @vintasoftware/pr-review-canvas`.\n\n**Already here:** `CLAUDE.md` is merged into the new `AGENTS.md`. `.cursor/skills/release-notes/` moves to `ai-tools/skills/release-notes/`. No `DESIGN.md`.\n\n**Outside the usual files:** `.gitignore` gains `.vinta-ai-workflows/` and the test-tool caches (`.testmondata*`, `.pytest_cache/`); `package.json` gains a `setup:ai-tools` script.\n\n**Open question:** you skipped the dependency license policy, so I'll write `Block` with the default forbidden list.",
+  "groups": [
+    {
+      "id": "R",
+      "title": "Read-back",
+      "decisions": [
+        {
+          "id": "R1",
+          "title": "Does this match what you want set up?",
+          "short": "Confirm",
+          "waivable": false,
+          "input": {
+            "type": "confirm",
+            "options": [
+              { "value": "looks-good", "label": "Looks good", "description": "Write the config, then run the sub-skills.", "recommended": true },
+              { "value": "corrections", "label": "Some corrections (I'll list)", "description": "Say what to change in the box below." },
+              { "value": "more", "label": "More to clarify", "description": "I'll ask the follow-up questions in another round." },
+              { "value": "stop", "label": "Stop, rethink", "description": "Nothing is written. Say what to rethink." }
+            ],
+            "allow_other": true
+          }
+        }
+      ]
+    }
+  ]
+}

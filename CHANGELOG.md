@@ -73,6 +73,17 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   A `ui` started from a terminal prints `npx vinta-ai-workflows install` instead, and
   never runs it. The bootstrap skill gained a *Hosted by maestro* section.
 
+- **The bootstrap interview runs in rounds, like the spec, architecture and plan
+  interviews.** `vinta-bootstrap-ai-tools` now asks where to hold it (in the browser,
+  through `vinta-ai-maestro interview`, or in chat; always the browser when maestro hosts
+  it) and asks in six named rounds: scope; what the analysis found and how the team works;
+  what is already here; policies; skills and integrations; and their follow-ups. Each
+  question says why it matters, each option what it does to the project, and anything the
+  repo settles is quoted instead of asked. It ends with a read-back of the whole setup,
+  including every file it will touch outside the AI tooling, and writes
+  `.vinta-ai-workflows.yaml` only after you confirm it. The skill ships an example round
+  and an example read-back.
+
 - **Maestro Desktop: WSL and remote projects.** On Windows, a folder added through
   `\\wsl.localhost\<distro>\…` runs maestro inside that distro, on a Linux runtime the
   installer carries, so its git, toolchain and agent CLIs are the distro's. A project
