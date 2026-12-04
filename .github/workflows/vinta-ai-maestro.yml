@@ -150,13 +150,19 @@ jobs:
       #
       # `pnpm pack` rather than `npm pack`: the manifest carries `workspace:*`
       # specifiers, and only pnpm rewrites them to real versions.
+      #
+      # The tab is packed beside it and installed in the same command: maestro
+      # depends on `vinta-ai-maestro-tab` at this commit's version, which the
+      # registry has only once the tag has published it, so a PR that bumps the
+      # version (or the tab's first publish) would otherwise 404 here.
       - name: The packed tarball installs and runs from node_modules
         shell: bash
         run: |
           set -euo pipefail
           pnpm pack --pack-destination "$RUNNER_TEMP"
+          (cd ../vinta-ai-maestro-tab && pnpm pack --pack-destination "$RUNNER_TEMP")
           mkdir -p "$RUNNER_TEMP/consumer"
           cd "$RUNNER_TEMP/consumer"
           npm init -y > /dev/null
-          npm install --no-audit --no-fund "$RUNNER_TEMP"/vinta-ai-maestro-*.tgz
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/vinta-ai-maestro-tab-*.tgz "$RUNNER_TEMP"/vinta-ai-maestro-[0-9]*.tgz
           ./node_modules/.bin/vinta-ai-maestro --help
