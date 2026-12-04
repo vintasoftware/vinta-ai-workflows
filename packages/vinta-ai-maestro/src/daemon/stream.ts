@@ -34,7 +34,7 @@
  */
 import type { WebSocket } from 'ws'
 import type { Journal } from '../journal/journal.ts'
-import { PtyChannel, type PtyRegistry, takeovers } from './pty.ts'
+import { PtyChannel, type PtyRegistry, refuseTerminal, takeovers } from './pty.ts'
 import type { EventFrame } from './schemas.ts'
 
 const OPEN = 1
@@ -81,12 +81,17 @@ export class EventStream {
    * absent takeover target already earns. It defaults to "live" because it can
    * only ever change an error token, never whether an attach is allowed — the
    * registry decides that, and it is the one thing that can.
+   *
+   * `terminal: false` is a paired device's socket (§25.3): the events half
+   * only. No `PtyChannel` is built for it, and a `pty` frame on it is answered
+   * with `device_forbidden` instead.
    */
   attach(
     socket: WebSocket,
     runId: string,
     since: number,
     isLive: () => boolean = () => true,
+    options: { readonly terminal?: boolean } = {},
   ): void {
     const subscription: Subscription = { socket, runId, cursor: since }
     this.#subscriptions.add(subscription)
@@ -94,13 +99,19 @@ export class EventStream {
     // ever built, and it is downstream of the upgrade's token check — which is
     // what makes "no shell without the token" a property of the code path
     // rather than a policy someone has to remember.
-    const terminal = new PtyChannel(socket, runId, this.#takeovers, isLive)
-    this.#terminals.add(terminal)
+    let terminal: PtyChannel | null = null
+    if (options.terminal === false) refuseTerminal(socket)
+    else {
+      terminal = new PtyChannel(socket, runId, this.#takeovers, isLive)
+      this.#terminals.add(terminal)
+    }
     socket.on('close', () => {
       this.#subscriptions.delete(subscription)
-      this.#terminals.delete(terminal)
-      // A dropped socket must not leave a shell running with nothing reading it.
-      void terminal.close()
+      if (terminal !== null) {
+        this.#terminals.delete(terminal)
+        // A dropped socket must not leave a shell running with nothing reading it.
+        void terminal.close()
+      }
       if (this.#subscriptions.size === 0) this.#stop()
     })
     this.#flush(subscription)

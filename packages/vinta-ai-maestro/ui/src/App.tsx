@@ -40,6 +40,7 @@ import { NodeView } from './Node.tsx'
 import { PlanReviewView, PlansList } from './PlanReview.tsx'
 import { pagePlansClient, type PlansClient } from './plans-client.ts'
 import { Notifications } from './Notifications.tsx'
+import { useAttention } from './notifications.ts'
 import { AnalyticsView } from './Analytics.tsx'
 import { Replay } from './Replay.tsx'
 import { pageReplayClient, type ReplayClient } from './replay-client.ts'
@@ -47,8 +48,8 @@ import { Run } from './Run.tsx'
 import { Runs } from './Runs.tsx'
 import { SettingsView } from './Settings.tsx'
 import { pageSettingsClient, type SettingsClient } from './settings-client.ts'
+import { pageDevicesClient, type DevicesClient } from './devices-client.ts'
 import { ThemeProvider, ThemeToggle } from './theme.tsx'
-import { useAttention } from './attention-client.ts'
 
 // A run id is one segment — `encodeURIComponent` guarantees it — so the node
 // route cannot be swallowed by the run route.
@@ -118,6 +119,7 @@ export function App({
   architectures,
   settings,
   authoring,
+  devices,
 }: {
   readonly client: Client
   readonly workflows?: WorkflowClient
@@ -131,6 +133,8 @@ export function App({
   readonly architectures?: ArchitecturesClient
   /** §18.6's configuration editor, for the same reason again. */
   readonly settings?: SettingsClient
+  /** §25's paired devices, on the Settings page, for the same reason again. */
+  readonly devices?: DevicesClient
   /** §21's hosted authoring, for the same reason again. */
   readonly authoring?: AuthoringClient
 }) {
@@ -141,6 +145,7 @@ export function App({
   const plansClient = useMemo(() => plans ?? pagePlansClient(), [plans])
   const architecturesClient = useMemo(() => architectures ?? pageArchitecturesClient(), [architectures])
   const settingsClient = useMemo(() => settings ?? pageSettingsClient(), [settings])
+  const devicesClient = useMemo(() => devices ?? pageDevicesClient(), [devices])
   const authoringClient = useMemo(() => authoring ?? pageAuthoringClient(), [authoring])
   // §9.1: what is waiting is announced whatever is on screen, not only on its run.
   useAttention(client.attention)
@@ -209,7 +214,7 @@ export function App({
   function view() {
     if (route === null) return <Runs client={client} />
     if (route.kind === 'logs') return <Logs logs={logsClient} />
-    if (route.kind === 'settings') return <SettingsView settings={settingsClient} />
+    if (route.kind === 'settings') return <SettingsView settings={settingsClient} devices={devicesClient} />
     if (route.kind === 'authoring') {
       return route.sessionId === null ? (
         <AuthoringList authoring={authoringClient} />

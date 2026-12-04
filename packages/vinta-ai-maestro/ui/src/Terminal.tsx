@@ -40,6 +40,7 @@ const REFUSALS: Record<PtyError, string> = {
   not_supported: 'This harness has no interactive takeover.',
   attach_failed: 'The harness could not open a terminal on that session.',
   already_attached: 'This connection already holds a terminal.',
+  device_forbidden: 'A paired device cannot open a terminal.',
 }
 
 export type TerminalStatus = 'connecting' | 'attached' | 'ended' | 'refused' | 'closed'

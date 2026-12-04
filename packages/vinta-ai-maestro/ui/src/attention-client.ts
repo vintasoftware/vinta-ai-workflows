@@ -5,11 +5,13 @@
  * attention projection over every run and authoring session, and this hands
  * what it says to the notifier. It replaced a watcher that opened an event
  * socket per running run and folded the frames in the tab.
+ *
+ * Reads only: `client.ts` imports it, and the companion app bundles
+ * `client.ts`, so it must not load the page's notifier, which reads
+ * `localStorage` as it loads. `notifications.ts` feeds the notifier from it.
  */
-import { useEffect } from 'react'
 import type { AttentionChange, AttentionEntry } from '../../src/attention/feed.ts'
 import { AttentionChangesSchema, AttentionSnapshotSchema } from '../../src/attention/wire.ts'
-import { notifier } from './notifications.ts'
 
 export interface AttentionHandlers {
   /** The state on (re)connect. */
@@ -36,17 +38,6 @@ export function attentionSource(origin: string, token: string): AttentionSource 
     })
     return () => source.close()
   }
-}
-
-/** Feeds the notifier for as long as the app is mounted. */
-export function useAttention(source: AttentionSource | undefined): void {
-  useEffect(() => {
-    if (source === undefined) return
-    return source({
-      onSnapshot: (items) => notifier.snapshot(items),
-      onChanges: (changes) => notifier.apply(changes),
-    })
-  }, [source])
 }
 
 /** A frame this page cannot read is dropped; the next snapshot catches up. */

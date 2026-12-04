@@ -42,7 +42,10 @@ export async function respond(
     if (!res.writableFinished) gone.abort()
   })
   try {
-    const response = await app.fetch(await toRequest(req, gone.signal))
+    // The incoming message rides along as Hono's `env`, for the one thing a
+    // route may need from the socket rather than the request: the remote
+    // address the pairing routes rate-limit on (`device-routes.ts`).
+    const response = await app.fetch(await toRequest(req, gone.signal), { incoming: req })
     res.writeHead(response.status, Object.fromEntries(response.headers))
     // Streamed, chunk by chunk, rather than read whole first: an answer that
     // streams (`exec`'s NDJSON) used to reach the client only once it had

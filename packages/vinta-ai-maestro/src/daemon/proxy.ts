@@ -29,6 +29,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { WebSocket } from 'ws'
 import { errorFields, type Logger } from '../log/index.ts'
 import { TOKEN_QUERY } from './auth.ts'
+import { refuseTerminal } from './pty.ts'
 
 /** Where a live run's job listens, and the token it expects. */
 export interface Upstream {
@@ -135,17 +136,31 @@ export async function forwardHttp(
  * here. Whichever side closes first closes the other, and a browser frame sent
  * before the upstream socket opened is held, not dropped: the first thing a
  * terminal sends is its size.
+ *
+ * `terminal: false` is a paired device's socket (§25.3). Nothing it sends is
+ * forwarded: the job reads only `pty` frames off a socket and would hold them
+ * to ui's own token, which is the one it sees. They are answered here instead,
+ * `device_forbidden`, and the events still flow the other way.
  */
-export function relaySocket(client: WebSocket, url: URL, upstream: Upstream, log: Logger): void {
+export function relaySocket(
+  client: WebSocket,
+  url: URL,
+  upstream: Upstream,
+  log: Logger,
+  options: { readonly terminal?: boolean } = {},
+): void {
   const remote = new WebSocket(upstreamUrl(upstream, url, 'ws'), {
     headers: { authorization: `Bearer ${upstream.token}` },
   })
   const held: { data: WebSocket.RawData; binary: boolean }[] = []
 
-  client.on('message', (data, binary) => {
-    if (remote.readyState === WebSocket.OPEN) remote.send(data, { binary })
-    else held.push({ data, binary })
-  })
+  if (options.terminal === false) refuseTerminal(client)
+  else {
+    client.on('message', (data, binary) => {
+      if (remote.readyState === WebSocket.OPEN) remote.send(data, { binary })
+      else held.push({ data, binary })
+    })
+  }
   remote.on('open', () => {
     for (const frame of held.splice(0)) remote.send(frame.data, { binary: frame.binary })
   })

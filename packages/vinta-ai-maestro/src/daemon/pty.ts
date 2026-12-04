@@ -250,6 +250,22 @@ export class PtyChannel {
   }
 }
 
+/**
+ * The PTY half of a paired device's socket (§25.3), in place of a
+ * `PtyChannel`: every `pty` frame is answered `device_forbidden`, and nothing
+ * is looked up, interrupted or spawned. Shared by `EventStream.attach` and by
+ * `ui`'s relay to a run's job, which forwards none of a device's frames.
+ */
+export function refuseTerminal(socket: WebSocket): void {
+  socket.on('message', (raw: unknown) => {
+    const frame = read(raw)
+    if (typeof frame !== 'object' || frame === null || (frame as { channel?: unknown }).channel !== 'pty') return
+    if (socket.readyState !== OPEN) return
+    const refusal: PtyServerFrame = { channel: 'pty', type: 'error', reason: 'device_forbidden' }
+    socket.send(JSON.stringify(refusal))
+  })
+}
+
 /** `ws` hands a message as a Buffer, an ArrayBuffer or an array of them. */
 function read(raw: unknown): unknown {
   const text =

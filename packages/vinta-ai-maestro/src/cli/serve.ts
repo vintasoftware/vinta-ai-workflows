@@ -30,6 +30,13 @@
  * - **The URL is a secret.** The line above it says so, because an operator who
  *   pastes it into a ticket has published the run.
  *
+ * **Devices (§25).** `--announce` publishes the `ui` over multicast DNS for
+ * the companion app to find, which means listening beyond loopback: without
+ * `--host` it binds `0.0.0.0`, and the daemon's `--host` warning says so.
+ * `--pair` opens a pairing window at start and prints its QR on stdout, beside
+ * the URL — the QR carries the one-time pairing code, which is a secret of the
+ * same kind, and like the URL it is written nowhere else.
+ *
  * `--repo` is the only thing this command tells the daemon about the project,
  * and it settles both halves of §10's Editor row: the journal it serves lives
  * under `<repo>/.vinta-ai-maestro`, and the workflows it lists are
@@ -38,17 +45,24 @@
  * they cannot come to disagree about which checkout is open.
  */
 import { closeSync, writeSync } from 'node:fs'
-import { networkInterfaces } from 'node:os'
-import { resolve } from 'node:path'
+import { hostname, networkInterfaces } from 'node:os'
+import { basename, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { renderUnicodeCompact } from 'uqr'
 
 import {
   TOKEN_QUERY,
+  DeviceRegistry,
+  announceService,
   createWorkflowStore,
+  isLoopback,
   isWorkflowId,
   plansDirFor,
   startDaemon,
+  type AnnounceOptions,
+  type Announcement,
   type Daemon,
+  type PairingWindow,
   type RunStartOutcome,
   type RunStartPort,
   type RunStartRequest,
@@ -78,6 +92,7 @@ import { storeFor } from './paths.ts'
 import { jobArgs, resumeRefusal, toRunPolicy, type JobTarget, type RunPolicy } from './policy.ts'
 
 export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <host>] [--port <n>]
+                           [--announce] [--pair]
                            [--permission <ask|auto|full|judged>]
                            [--system-one <config.json>]
                            [--on-failure <stop|retry|ask>] [--retries <n>]
@@ -123,6 +138,20 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
                  stdout is a pipe (Windows and WSL, where no other descriptor
                  reaches the parent); the line is then the only one on
                  stdout that is JSON.
+  --announce     Publish this ui on the local network over multicast DNS
+                 (_vinta-maestro._tcp), so the Maestro app on a phone or
+                 tablet can find it. The record carries the project's name,
+                 maestro's version and how many runs are live, and never a
+                 token. A phone has to reach the port, so without --host this
+                 binds 0.0.0.0, with the same warning --host gives. Finding a
+                 ui is not access to it: a device needs pairing.
+  --pair         Open a pairing window at start and print its QR code here.
+                 Scan it with the Maestro app, then confirm on the page
+                 (Settings → Devices) that the four words it shows match the
+                 phone. The code works once and expires in five minutes; the
+                 page opens new ones. The link printed under it pairs a device
+                 with no camera to point. The QR and the link are secrets like
+                 the URL.
   --on-failure   What a failed phase does. "retry" is the default: it tries the
                  phase again, cold, and then parks it on a question — retry,
                  retry with another member of the crew, or stop. The failures
@@ -308,6 +337,26 @@ export function announce(daemon: Daemon, io: Io, fragment = ''): void {
 }
 
 /**
+ * `--pair`'s output: the pairing URI as a QR code, and when it stops working.
+ * The URI carries the one-time code, so it is printed as the QR only — on
+ * stdout, where the URL already is, and nowhere else.
+ */
+export function printPairing(window: PairingWindow, daemon: Daemon, io: Io): void {
+  io.out('Scan this with the Maestro app to pair a phone or tablet, then confirm the four words on the page:')
+  for (const line of renderUnicodeCompact(window.uri, { border: 2 }).split('\n')) io.out(line)
+  // For a device with no camera to point (a simulator, an emulator, a phone with the camera off): paste it.
+  io.out(`Or paste this link into the app: ${window.uri}`)
+  const at = new Date(window.expiresAt).toTimeString().slice(0, 8)
+  io.out(`The code works once and expires at ${at} (5 minutes). Open another from Settings → Devices.`)
+  if (isLoopback(daemon.host)) {
+    io.err(
+      `vinta-ai-maestro: this ui listens on ${daemon.host} only, which a phone on the network cannot reach. ` +
+        'Restart it with --announce (or --host) to pair one.',
+    )
+  }
+}
+
+/**
  * A URL another machine can actually open.
  *
  * `--host 0.0.0.0` binds every interface, and the address the server reports
@@ -360,6 +409,8 @@ export interface ServeDeps {
   readonly versionCheckMs?: number
   /** Stands in for `installedVersion`, so a test can upgrade the package. */
   readonly installedVersion?: () => string | null
+  /** Stands in for `announceService`, so a test publishes nothing on its network. */
+  readonly announce?: (options: AnnounceOptions) => Announcement
   /** How often `/api/attention` re-reads the journal. Tests shorten it. */
   readonly attentionPollMs?: number
   /** Whether stdout is a terminal, which `--handshake-fd 1` refuses. Tests set it. */
@@ -415,6 +466,8 @@ export async function serveCommand(
         'log-level': { type: 'string' },
         'log-stderr': { type: 'boolean' },
         'log-detail': { type: 'string' },
+        announce: { type: 'boolean' },
+        pair: { type: 'boolean' },
         notify: { type: 'string' },
         'handshake-fd': { type: 'string' },
       },
@@ -453,8 +506,13 @@ export async function serveCommand(
   const policy = toRunPolicy(parsed.values, io)
   if (policy === null) return USAGE
 
-  const bind = toBind(parsed.values, io)
-  if (bind === null) return USAGE
+  const parsedBind = toBind(parsed.values, io)
+  if (parsedBind === null) return USAGE
+  // §25.1: a phone has to reach what is announced, so announcing listens
+  // beyond loopback unless a host was named.
+  const announcing = parsed.values.announce === true
+  const bind: Bind =
+    announcing && parsedBind.host === undefined ? { ...parsedBind, host: '0.0.0.0' } : parsedBind
 
   // The token is minted inside `startDaemon`, so it cannot be registered as a
   // secret before the logger exists — which is why the log is built first and
@@ -494,6 +552,15 @@ export async function serveCommand(
       : { attention: createOsAttentionSink({ ...(deps.notifier === undefined ? {} : { notifier: deps.notifier }), logger: log }) }),
   })
   authoring.recover()
+  const project = basename(bind.repoPath)
+  // §25: paired phones and tablets. Every code and token it mints is a secret.
+  const devices = new DeviceRegistry({
+    stateRoot: journal.root,
+    project,
+    version: RUNNING_VERSION,
+    logger: log,
+    onSecret: redactValue,
+  })
   // §9.1: what is waiting on a person across every run and session, for
   // `/api/attention`. A run's coordinator is whatever its live job says; a run
   // with no job has none, so the questions it held are a person's.
@@ -523,6 +590,7 @@ export async function serveCommand(
         monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
         authoring,
         attention,
+        devices,
         // A live run's traffic goes to its job. Read per request, so a run
         // started — or ended — after this process came up is routed correctly
         // without anyone telling it.
@@ -598,6 +666,26 @@ export async function serveCommand(
   }
   io.out(`Daemon log: ${logging.path}`)
 
+  let announcement: Announcement | null = null
+  if (announcing) {
+    try {
+      announcement = (deps.announce ?? announceService)({
+        project,
+        hostname: hostname().replace(/\.local\.?$/i, ''),
+        port: daemon.port,
+        version: RUNNING_VERSION,
+        liveRuns: () =>
+          journal.runs().filter((run) => run.status === 'running' && liveJob(bind.repoPath, run.id) !== null).length,
+        logger: log,
+      })
+      io.out(`Announced on the local network as "${project}" (_vinta-maestro._tcp).`)
+    } catch (error) {
+      log.warn('serve.announce_failed', errorFields(error))
+      io.err('vinta-ai-maestro: could not announce this ui over multicast DNS; pair with the address instead.')
+    }
+  }
+  if (parsed.values.pair === true) printPairing(devices.openPairing(), daemon, io)
+
   // A `ui` outlives upgrades — one observed was serving the release from days
   // before. It cannot reload itself, so it says once that it should be restarted.
   const readInstalled = deps.installedVersion ?? installedVersion
@@ -618,6 +706,7 @@ export async function serveCommand(
     await (deps.wait ?? (() => untilSignalled().signalled))(daemon)
   } finally {
     clearInterval(versionCheck)
+    await announcement?.stop().catch((error: unknown) => log.warn('serve.announce_stop_failed', errorFields(error)))
     removeUiRecord(bind.repoPath, process.pid)
     uninstallCrashHandlers()
     attention.stop()

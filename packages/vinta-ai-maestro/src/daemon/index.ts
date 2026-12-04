@@ -34,6 +34,9 @@ export {
 export { registerPlanRoutes, type PlanRoutesOptions } from './plans.ts'
 export { registerArchitectureRoutes, type ArchitectureRoutesOptions } from './architectures.ts'
 export { startDaemon, type Daemon, type DaemonOptions } from './server.ts'
+export { DeviceRegistry, deviceMayReach, DEVICES_FILE, type DeviceRegistryOptions } from './devices.ts'
+export { announceService, serviceTxt, type Announcement, type AnnounceOptions } from './mdns.ts'
+export * from './device-wire.ts'
 export {
   AddContextRequestSchema,
   AgentGateRequestSchema,

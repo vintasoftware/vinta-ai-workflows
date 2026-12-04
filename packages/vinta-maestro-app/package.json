@@ -1,0 +1,45 @@
+{
+  "name": "vinta-maestro-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Maestro's companion app for phones and tablets: finds and pairs with a vinta-ai-maestro ui, watches runs, and answers, steers and reviews from iOS, iPadOS and Android.",
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "typecheck": "tsc -p tsconfig.json",
+    "theme:gen": "node scripts/gen-theme.mjs"
+  },
+  "dependencies": {
+    "@inthepocket/react-native-service-discovery": "^0.3.1",
+    "@tanstack/react-query": "^5.108.4",
+    "expo": "~58.1.1",
+    "expo-build-properties": "~58.0.12",
+    "expo-camera": "~58.0.14",
+    "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-dev-client": "~58.0.22",
+    "expo-device": "~58.0.5",
+    "expo-haptics": "~58.0.8",
+    "expo-linking": "~58.0.17",
+    "expo-network": "~58.0.6",
+    "expo-notifications": "~58.1.11",
+    "expo-router": "~58.0.34",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "expo-symbols": "~58.0.5",
+    "marked": "^18.4.0",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.2",
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}
