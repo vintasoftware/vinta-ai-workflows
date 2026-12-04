@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-import { type Architecture, componentsToBuild } from '../architecture/document.ts'
+import { type Architecture, componentsToBuild, itemsOf } from '../architecture/document.ts'
 import { readArchitectureFile } from '../architecture/files.ts'
 import { roundDiagramIssues } from '../interview/diagrams.ts'
 import { hasAnswers, readRound } from '../interview/store.ts'
@@ -195,19 +195,15 @@ function architectureFailures(context: ClaimContext, path: string, shown: string
  * `**Architecture**:` line, in backticks (`` **Architecture**: `tag-service`, `AD2` ``).
  * Ids the lines name that the architecture does not
  * have are failures too, since a plan citing a component nobody designed has
- * drifted from it.
+ * drifted from it. Any id the architecture defines counts: a phase may also
+ * cite the risk it handles or the diagram it follows.
  */
 export function architectureCoverage(plan: string, architecture: Architecture, shown: string): string[] {
   const named = new Set<string>()
   for (const match of plan.matchAll(/^\s*[-*]?\s*\*\*Architecture\*\*:\s*(.+)$/gm)) {
     for (const id of (match[1] as string).matchAll(/`([A-Za-z0-9][A-Za-z0-9_-]*)`/g)) named.add(id[1] as string)
   }
-  const known = new Set([
-    ...architecture.components.map((component) => component.id),
-    ...architecture.decisions.map((decision) => decision.id),
-    ...architecture.data_model.entities.map((entity) => entity.id),
-    ...architecture.flows.map((flow) => flow.id),
-  ])
+  const known = new Set(itemsOf(architecture).map((item) => item.id))
   const failures: string[] = []
   const missing = componentsToBuild(architecture).filter((id) => !named.has(id))
   if (missing.length > 0) {

@@ -363,6 +363,12 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A plan may cite any part of its architecture.** A plan session built from
+  an architecture failed its check when a phase's **Architecture** line named
+  a risk or a diagram, reporting an id "the architecture does not have" when it
+  did. Any id the architecture defines is now accepted, and an id it does not
+  define still fails.
+
 - **A second `vinta-ai-maestro ui` no longer cuts the first one's sessions
   short.** A `ui` hosts the project's authoring sessions, and on startup it
   marks every session recorded mid-turn as interrupted, on the assumption
