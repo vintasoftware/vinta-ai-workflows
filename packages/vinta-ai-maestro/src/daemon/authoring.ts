@@ -32,6 +32,8 @@ import {
   MessageRequestSchema,
 } from '../authoring/wire.ts'
 import { PROTOCOL_HEADER, PROTOTYPE_PROTOCOL, PrototypeMessageRequestSchema, TAB_PACKAGE } from '../authoring/prototype-wire.ts'
+import { type ShareRefusal, StageShares } from '../authoring/share.ts'
+import { ShareBranchRequestSchema, ShareCommitRequestSchema, SharePullRequestSchema } from '../authoring/share-wire.ts'
 import { createInterviewApp } from '../interview/server.ts'
 import type { Logger } from '../log/index.ts'
 
@@ -46,6 +48,8 @@ export interface AuthoringRoutesOptions {
   readonly logger?: Logger
   /** How often the prototype event stream looks for a change. */
   readonly pollMs?: number
+  /** §24's git sharing. Built from `host` when absent. */
+  readonly shares?: StageShares
 }
 
 /** The `/prototype` routes a scoped token may reach, for its own session only (§22.4). */
@@ -113,6 +117,36 @@ const REFUSAL_STATUS: Record<HostRefusal, 404 | 409> = {
   server_failed: 409,
 }
 
+/**
+ * §24's refusals. A `409` is a state the person can change from the page
+ * (commit first, push first, install `gh`); a `502` is git or `gh` failing on
+ * the way out, with its words on the share view's `last_error`.
+ */
+const SHARE_STATUS: Record<ShareRefusal, 400 | 404 | 409 | 502> = {
+  unknown_session: 404,
+  nothing_to_share: 409,
+  not_a_repo: 409,
+  already_branched: 409,
+  invalid_branch: 400,
+  branch_exists: 409,
+  base_missing: 404,
+  branch_failed: 502,
+  no_branch: 409,
+  branch_missing: 409,
+  nothing_to_commit: 409,
+  paths_ignored: 409,
+  git_identity_missing: 409,
+  branch_moved: 409,
+  commit_failed: 502,
+  no_remote: 409,
+  push_rejected: 409,
+  push_failed: 502,
+  not_pushed: 409,
+  base_not_pushed: 409,
+  gh_missing: 409,
+  pr_failed: 502,
+}
+
 /** Between two looks at a prototype session for the event stream, and between pings. */
 const POLL_MS = 1000
 const PING_MS = 15_000
@@ -120,6 +154,16 @@ const PING_MS = 15_000
 export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptions): void {
   const { host, repoDir } = options
   const interviews = new Map<string, Hono>()
+  const shares =
+    options.shares ??
+    new StageShares({
+      repoDir,
+      storeRoot: host.storeRoot(),
+      sessions: () => host.list(),
+      plansDir: () => host.plansDir(),
+      prototypesDir: () => host.prototypesDir(),
+      ...(options.logger === undefined ? {} : { logger: options.logger }),
+    })
 
   app.use('/api/authoring', operatorOnly)
   app.use('/api/authoring/*', operatorOnly)
@@ -228,6 +272,33 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
     return c.json({ ok: true }, 202)
   })
 
+  // §24: share a stage's files through git. Each action is its own click; the
+  // server never pushes or opens a PR on its own.
+  const shared = (c: Context, result: Awaited<ReturnType<StageShares['view']>>): Response =>
+    result.ok ? c.json(result.view) : fail(c, SHARE_STATUS[result.code], result.code)
+
+  app.get('/api/authoring/:id/share', async (c) => shared(c, await shares.view(c.req.param('id'))))
+
+  app.post('/api/authoring/:id/share/branch', async (c) => {
+    const parsed = ShareBranchRequestSchema.safeParse(await readJson(c))
+    if (!parsed.success) return fail(c, 400, 'invalid_request')
+    return shared(c, await shares.createBranch(c.req.param('id'), parsed.data))
+  })
+
+  app.post('/api/authoring/:id/share/commit', async (c) => {
+    const parsed = ShareCommitRequestSchema.safeParse(await readJson(c))
+    if (!parsed.success) return fail(c, 400, 'invalid_request')
+    return shared(c, await shares.commit(c.req.param('id'), parsed.data))
+  })
+
+  app.post('/api/authoring/:id/share/push', async (c) => shared(c, await shares.push(c.req.param('id'))))
+
+  app.post('/api/authoring/:id/share/pull-request', async (c) => {
+    const parsed = SharePullRequestSchema.safeParse(await readJson(c))
+    if (!parsed.success) return fail(c, 400, 'invalid_request')
+    return shared(c, await shares.openPr(c.req.param('id'), parsed.data))
+  })
+
   // §22.4–22.5: the prototype conversation, the Maestro tab's and the page's.
   const tabProtocol = async (c: Context, next: () => Promise<void>): Promise<Response | void> => {
     if (options.isScoped?.(c) === true) {
@@ -334,6 +405,6 @@ async function readJson(c: Context): Promise<unknown> {
   }
 }
 
-function fail(c: Context, status: 400 | 403 | 404 | 409 | 413, error: string): Response {
+function fail(c: Context, status: 400 | 403 | 404 | 409 | 413 | 502, error: string): Response {
   return c.json({ error, issues: null }, status)
 }
