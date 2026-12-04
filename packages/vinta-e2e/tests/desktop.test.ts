@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -13,6 +13,7 @@ import {
   VIDEO,
   type WindowRect,
 } from '../src/desktop.ts'
+import { refusalReasons } from '../src/flow.ts'
 import { loadScenario } from '../src/scenario.ts'
 import { addPrototypeLabTab } from '../src/setup.ts'
 import { isRecorded, type State } from '../src/state.ts'
@@ -145,5 +146,31 @@ describe('the desktop run', () => {
       '/node_modules/\nprototype-lab-dist/\n',
     )
     expect(addPrototypeLabTab(scenario, project)).toEqual([])
+  })
+})
+
+describe('a refused run', () => {
+  it('says which environment checks failed, from the newest run’s job log', () => {
+    const project = mkdtempSync(join(tmpdir(), 'vinta-e2e-refused-'))
+    temps.push(project)
+    const run = join(project, '.vinta-ai-maestro', 'runs', 'plan-abc')
+    mkdirSync(run, { recursive: true })
+    writeFileSync(
+      join(run, 'job.log'),
+      [
+        'vinta-ai-maestro doctor',
+        '  PASS  git: 2.54.0',
+        '  FAIL  disk: 6 new worktrees need 2.2 GiB, only 271 MiB free',
+        '        fix: free 2.0 GiB on the volume holding the lanes',
+        '1 failed, 0 warned, 1 passed',
+      ].join('\n'),
+    )
+    expect(refusalReasons(project)).toBe(
+      'FAIL  disk: 6 new worktrees need 2.2 GiB, only 271 MiB free; fix: free 2.0 GiB on the volume holding the lanes',
+    )
+  })
+
+  it('points at the logs when there is no job log', () => {
+    expect(refusalReasons(join(tmpdir(), 'vinta-e2e-no-such-project'))).toMatch(/desktop\.log/)
   })
 })

@@ -10,7 +10,7 @@
  * a reworded button does not fail the run; the interview's options by their
  * `data-option` value.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 import type { Locator } from 'playwright'
@@ -783,6 +783,26 @@ const ENDED = new Set(['done', 'failed', 'cancelled', 'stopped', 'interrupted', 
 /** How long a run may sit on a person's answer before the e2e stops and says so. */
 const ASKING_GRACE_MS = 60_000
 
+/**
+ * Why maestro refused a run: the failed checks of the newest run's job log,
+ * which is where its environment check writes them.
+ */
+export function refusalReasons(project: string): string {
+  const runs = join(project, '.vinta-ai-maestro', 'runs')
+  const newest = existsSync(runs)
+    ? readdirSync(runs)
+        .map((name) => ({ name, at: statSync(join(runs, name)).mtimeMs }))
+        .sort((a, b) => b.at - a.at)[0]?.name
+    : undefined
+  const job = newest === undefined ? '' : join(runs, newest, 'job.log')
+  if (job === '' || !existsSync(job)) return 'see logs/desktop.log or maestro’s log'
+  const failed = readFileSync(job, 'utf8')
+    .split('\n')
+    .filter((line) => /^\s*(FAIL|fix:)/.test(line))
+    .map((line) => line.trim())
+  return failed.length > 0 ? failed.join('; ') : `see ${job}`
+}
+
 export async function runStage(ctx: FlowContext): Promise<void> {
   const { recorder, scenario, log, maestro } = ctx
   const plan = ctx.state.plan
@@ -800,7 +820,19 @@ export async function runStage(ctx: FlowContext): Promise<void> {
     await recorder.caption('Start the run from the approved plan')
     await recorder.click(visible(ctx, action('start-run')))
     await sleep(1000)
+    const started = recorder.page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/runs',
+      { timeout: 120_000 },
+    )
     await recorder.click(visible(ctx, action('start-run-confirm')))
+    const response = await started
+    if (!response.ok()) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string }
+      throw new Error(
+        `maestro refused the run (${response.status()} ${body.error ?? ''}): ${refusalReasons(ctx.project)}`,
+      )
+    }
     runId = await waitUntil(
       'the page to open the run monitor',
       () => /#\/runs\/([^/?#]+)/.exec(recorder.page.url())?.[1],
