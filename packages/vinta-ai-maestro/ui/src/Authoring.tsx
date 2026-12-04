@@ -53,6 +53,7 @@ import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote, Panel } from './Panel.tsx'
 import type { Tone } from './status.ts'
 import { SharePanel } from './Share.tsx'
+import { useMedia, useStickyFill } from './sticky-fill.ts'
 import { Transcript } from './Transcript.tsx'
 
 const STATUS: Readonly<Record<AuthoringStatus, { readonly tone: Tone; readonly label: string }>> = {
@@ -70,6 +71,12 @@ const STATUS: Readonly<Record<AuthoringStatus, { readonly tone: Tone; readonly l
 
 const LIVE: ReadonlySet<AuthoringStatus> = new Set(['starting', 'working'])
 const FINAL: ReadonlySet<AuthoringStatus> = new Set(['done', 'failed', 'cancelled'])
+
+/** Tailwind's `xl`, where the session's columns sit side by side. */
+const SIDE_BY_SIDE = '(min-width: 80rem)'
+
+/** Room left under the agent's sticky column, as the grid's gap leaves above it. */
+const CHAT_GAP = 20
 
 /** What a stall's fixed reasons mean, for a person. Anything else is the agent's own line. */
 const REASONS: Readonly<Record<string, string>> = {
@@ -337,6 +344,10 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
   const [index, setIndex] = useState<AuthoringIndex | null>(null)
   const [roundOpen, setRoundOpen] = useState(false)
   const interview = useMemo(() => authoring.interview(sessionId), [authoring, sessionId])
+  // Beside the interview, the agent's conversation stays in view however far
+  // down a long round the page is scrolled (`sticky-fill.ts`).
+  const stickyChat = useMedia(SIDE_BY_SIDE) && !roundOpen
+  const chatRef = useStickyFill<HTMLDivElement>(stickyChat, CHAT_GAP)
 
   const load = useCallback(async () => {
     try {
@@ -593,26 +604,37 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
           )}
           <SharePanel authoring={authoring} sessionId={session.id} refreshKey={`${session.status}:${session.updated_at}`} />
           {interviewed && (
-            <Panel title="Interview" data-authoring-interview>
-              <HostedInterview client={interview} onRoundOpen={setRoundOpen} />
+            // No padding at the sides or the bottom: the round's action bar
+            // spans the panel, edge to edge, and closes it.
+            <Panel title="Interview" className="pb-0" contentClassName="px-0" data-authoring-interview>
+              <HostedInterview client={interview} onRoundOpen={setRoundOpen} working={live} />
             </Panel>
           )}
         </div>
-        <Transcript
-          entries={transcript}
-          title="Agent"
-          className="min-w-0"
-          data-authoring-transcript
-          empty={live ? null : 'Nothing said yet.'}
-          composer={
-            <Composer
-              disabled={closed}
-              onSend={(text) => act(() => authoring.message(session.id, text))}
-              working={live}
-              {...(session.prototype === null ? {} : { placeholder: 'Joins the prototype conversation, with no references.' })}
-            />
-          }
-        />
+        {/* Sticks under the top bar, at the grid's gap, and grows to the
+            window's height as the page scrolls; its rows scroll inside it. */}
+        <div
+          ref={chatRef}
+          className={cn('min-w-0', stickyChat && 'sticky top-[calc(3rem+1.25rem)] self-start')}
+          data-authoring-chat={stickyChat ? 'sticky' : 'flow'}
+        >
+          <Transcript
+            entries={transcript}
+            title="Agent"
+            className="min-w-0"
+            fill={stickyChat}
+            data-authoring-transcript
+            empty={live ? null : 'Nothing said yet.'}
+            composer={
+              <Composer
+                disabled={closed}
+                onSend={(text) => act(() => authoring.message(session.id, text))}
+                working={live}
+                {...(session.prototype === null ? {} : { placeholder: 'Joins the prototype conversation, with no references.' })}
+              />
+            }
+          />
+        </div>
       </div>
     </section>
   )
