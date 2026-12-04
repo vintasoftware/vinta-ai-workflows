@@ -591,8 +591,10 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
             />
           )}
           {interviewed && (
-            <Panel title="Interview" data-authoring-interview>
-              <HostedInterview client={interview} onRoundOpen={setRoundOpen} />
+            // No padding at the sides or the bottom: the round's action bar
+            // spans the panel, edge to edge, and closes it.
+            <Panel title="Interview" className="pb-0" contentClassName="px-0" data-authoring-interview>
+              <HostedInterview client={interview} onRoundOpen={setRoundOpen} working={live} />
             </Panel>
           )}
         </div>
