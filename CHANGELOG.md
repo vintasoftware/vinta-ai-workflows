@@ -68,8 +68,10 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   interviews you on the page, round by round, and writes `AGENTS.md`, the config,
   `ai-tools/` and the vendor links. Before it starts, the page lists every path it may
   write; anything else a turn changes is listed on the session's page. It needs the
-  bootstrap skills installed first (`npx vinta-ai-workflows install`), which the page
-  prints and never runs. The bootstrap skill gained a *Hosted by maestro* section.
+  bootstrap skills installed first. In Maestro Desktop the page installs them: it shows
+  what `vinta-ai-workflows install --copy` would write and writes only once you confirm.
+  A `ui` started from a terminal prints `npx vinta-ai-workflows install` instead, and
+  never runs it. The bootstrap skill gained a *Hosted by maestro* section.
 
 - **Maestro Desktop: WSL and remote projects.** On Windows, a folder added through
   `\\wsl.localhost\<distro>\…` runs maestro inside that distro, on a Linux runtime the
@@ -77,7 +79,15 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on another machine can be added too: start `vinta-ai-maestro ui` there, forward its
   port over SSH, and paste the line it printed into **Add remote project**. The app
   accepts only a loopback address and keeps the token in memory only, so after a
-  restart you paste the address again.
+  restart you paste the address again. **Add WSL project** lists your distros and
+  takes the project's Linux path. Closing a WSL project that still has runs going
+  warns that WSL may stop the idle distro and those runs with it, unless
+  `.wslconfig` turns idle shutdown off.
+
+- **Open a project in your browser, without the token in the URL.** Maestro Desktop's
+  **Open in browser** asks the project's `ui` for a one-time link (`/open/<ticket>`,
+  good once and for a minute), so the address that reaches the browser and its
+  history carries no token. The tab keeps the token in its own `sessionStorage`.
 
 - **`vinta-ai-maestro-tab`, the Maestro tab as its own package.** A project that
   prototypes now installs `vinta-prototype-lab` and `vinta-ai-maestro-tab`, a small
