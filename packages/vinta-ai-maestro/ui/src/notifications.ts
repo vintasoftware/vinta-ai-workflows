@@ -52,10 +52,11 @@
  * gate output, no diff, no branch name (§11). The inbox persists exactly that
  * and a timestamp, so storing it exposes nothing the tray did not.
  */
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { ATTENTION_REASONS, type AttentionReason } from '../../src/attention/attention.ts'
 import type { AttentionChange, AttentionEntry } from '../../src/attention/feed.ts'
+import type { AttentionSource } from './attention-client.ts'
 import { serviceWorkerRegistration, setBadge } from './pwa.ts'
 import { inDesktopApp } from './token.ts'
 
@@ -419,6 +420,17 @@ class Notifier {
 
 /** One per page: reminders and delivered keys outlive any single view. */
 export const notifier = new Notifier()
+
+/** Feeds the notifier from the attention stream for as long as the app is mounted. */
+export function useAttention(source: AttentionSource | undefined): void {
+  useEffect(() => {
+    if (source === undefined) return
+    return source({
+      onSnapshot: (items) => notifier.snapshot(items),
+      onChanges: (changes) => notifier.apply(changes),
+    })
+  }, [source])
+}
 
 export function useNotifications(): NotifierState {
   return useSyncExternalStore(

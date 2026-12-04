@@ -40,6 +40,7 @@ import { NodeView } from './Node.tsx'
 import { PlanReviewView, PlansList } from './PlanReview.tsx'
 import { pagePlansClient, type PlansClient } from './plans-client.ts'
 import { Notifications } from './Notifications.tsx'
+import { useAttention } from './notifications.ts'
 import { AnalyticsView } from './Analytics.tsx'
 import { Replay } from './Replay.tsx'
 import { pageReplayClient, type ReplayClient } from './replay-client.ts'
@@ -49,7 +50,6 @@ import { SettingsView } from './Settings.tsx'
 import { pageSettingsClient, type SettingsClient } from './settings-client.ts'
 import { pageDevicesClient, type DevicesClient } from './devices-client.ts'
 import { ThemeProvider, ThemeToggle } from './theme.tsx'
-import { useAttention } from './attention-client.ts'
 
 // A run id is one segment — `encodeURIComponent` guarantees it — so the node
 // route cannot be swallowed by the run route.
