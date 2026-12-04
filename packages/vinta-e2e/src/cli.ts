@@ -2,7 +2,7 @@
  * `pnpm --filter vinta-e2e e2e <command>` — the e2e's entry point.
  *
  *   run [--scenario <name>] [--workdir <dir>] [--source <dir>] [--headed]
- *       [--permission <auto|full|judged>] [--until <stage>]
+ *       [--permission <auto|full|judged>] [--desktop] [--until <stage>]
  *   resume <workdir> [--headed] [--from <stage>] [--until <stage>]
  *   edit <workdir> [--idle-speed <n>]
  *   scenarios
@@ -16,6 +16,16 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { demo, demoCheckout, verify } from './app.ts'
+import {
+  attachMaestro,
+  buildDesktop,
+  checkScreenCapture,
+  closeProject,
+  Desktop,
+  desktopIntro,
+  redeem,
+  ScreenRecorder,
+} from './desktop.ts'
 import { editVideo, hasFfmpeg } from './edit.ts'
 import {
   architectureStage,
@@ -23,18 +33,19 @@ import {
   planStage,
   prototypeStage,
   runStage,
+  setupStage,
   specStage,
 } from './flow.ts'
 import { Maestro } from './maestro.ts'
 import { Recorder, recordedSegments } from './recorder.ts'
 import { writeReport } from './report.ts'
 import { loadScenario, type Scenario } from './scenario.ts'
-import { bootstrap, checkBootstrap, commitAll, packMaestro, prepare } from './setup.ts'
+import { bootstrap, checkBootstrap, commitAll, packMaestro, packTab, prepare } from './setup.ts'
 import { killAll, Log } from './shell.ts'
 import {
+  isRecorded,
   loadState,
   nextStage,
-  RECORDED,
   STAGES,
   type StageName,
   type State,
@@ -42,7 +53,8 @@ import {
 } from './state.ts'
 
 const USAGE = `usage: pnpm --filter vinta-e2e e2e run [--scenario <name>] [--workdir <dir>] [--source <dir>]
-                                     [--headed] [--permission <auto|full|judged>] [--until <stage>]
+                                     [--headed] [--permission <auto|full|judged>] [--desktop]
+                                     [--until <stage>]
        pnpm --filter vinta-e2e e2e resume <workdir> [--headed] [--from <stage>] [--until <stage>]
        pnpm --filter vinta-e2e e2e edit <workdir> [--idle-speed <n>]
        pnpm --filter vinta-e2e e2e scenarios
@@ -77,6 +89,7 @@ async function main(argv: string[]): Promise<number> {
       source: { type: 'string' },
       headed: { type: 'boolean' },
       permission: { type: 'string' },
+      desktop: { type: 'boolean' },
       from: { type: 'string' },
       until: { type: 'string' },
       'idle-speed': { type: 'string' },
@@ -105,6 +118,14 @@ async function main(argv: string[]): Promise<number> {
         console.log(name.replace(/\.json$/, ''))
       return 0
     case 'run': {
+      if (values.desktop === true && process.platform !== 'darwin') {
+        console.error('--desktop records the screen with avfoundation, so it runs on macOS only')
+        return 2
+      }
+      if (values.desktop === true && permission !== 'auto') {
+        console.error('--desktop runs maestro the way the app does, at --permission auto')
+        return 2
+      }
       const scenarioName = values.scenario ?? DEFAULT_SCENARIO
       const scenario = loadScenario(scenarioName)
       const workdir =
@@ -124,6 +145,7 @@ async function main(argv: string[]): Promise<number> {
         project: join(workdir, scenario.bootstrap.project),
         stages: {},
         notes: [],
+        ...(values.desktop === true ? { desktop: { binary: '' } } : {}),
       }
       saveState(workdir, state)
       return execute({
@@ -254,6 +276,7 @@ async function executeLocked({
 
   let maestro: Maestro | null = null
   let recorder: Recorder | null = null
+  let desktop: Desktop | null = null
   const closeRecorder = async (): Promise<void> => {
     if (recorder === null) return
     const open = recorder
@@ -266,6 +289,21 @@ async function executeLocked({
     await closeRecorder()
     if (maestro !== null) await maestro.stop().catch(() => {})
     maestro = null
+    if (desktop !== null) await desktop.quit().catch(() => {})
+    desktop = null
+  }
+  const openDesktop = async (): Promise<Desktop> => {
+    const binary = state.desktop?.binary
+    if (binary === undefined || binary === '')
+      throw new Error('Maestro Desktop is not built yet: resume from prepare')
+    desktop ??= await Desktop.launch({
+      binary,
+      workdir,
+      project: state.project,
+      source: state.source,
+      log,
+    })
+    return desktop
   }
   const onSignal = (): void => {
     log.info('interrupted; saving the video and stopping servers (resume picks up from here)')
@@ -278,18 +316,70 @@ async function executeLocked({
   process.once('SIGTERM', onSignal)
 
   const context = async (): Promise<FlowContext> => {
-    maestro ??= await Maestro.start(state.project, log, permission)
     recorder ??= await Recorder.open(videoDir, { headed })
+    if (maestro === null && state.desktop !== undefined) {
+      const attached = await attachMaestro(await openDesktop(), state.project, recorder, log)
+      state.desktop.projectId = attached.id
+      maestro = attached.maestro
+    }
+    maestro ??= await Maestro.start(state.project, log, permission)
     return { scenario, state, project: state.project, log, maestro, recorder, save }
+  }
+
+  /**
+   * The setup through Maestro Desktop: the app's part recorded from the
+   * screen, then the page's in the browser. A resumed setup whose app part
+   * was done goes straight to the page.
+   */
+  const desktopSetup = async (): Promise<void> => {
+    const app = await openDesktop()
+    const desktopState = state.desktop
+    if (desktopState === undefined) throw new Error('not a desktop run')
+    if (desktopState.projectId === undefined) {
+      const device = await checkScreenCapture(join(workdir, 'desktop'), log)
+      await closeRecorder()
+      const screen = await ScreenRecorder.open(videoDir, app, device, log)
+      let intro: { id: string; link: string }
+      try {
+        intro = await desktopIntro(app, screen, state.project)
+      } finally {
+        await screen.close()
+      }
+      desktopState.projectId = intro.id
+      save()
+      recorder = await Recorder.open(videoDir, { headed })
+      maestro = await redeem(intro.link, recorder, state.project, log, () =>
+        closeProject(app, intro.id),
+      )
+    }
+    await setupStage(await context())
   }
 
   const stages: Record<StageName, () => Promise<void>> = {
     async prepare() {
+      if (state.desktop !== undefined) {
+        // Before an hour of setup: the screen recording is the one step that needs the person.
+        await checkScreenCapture(join(workdir, 'desktop'), log)
+        if (state.desktop.binary === '')
+          state.desktop.binary = await buildDesktop(state.source, log)
+      }
       state.maestroTarball ??= await packMaestro(state.source, workdir, log)
+      state.tabTarball ??= await packTab(state.source, workdir, log)
       save()
-      await prepare(scenario, state.source, state.project, state.maestroTarball, log)
+      await prepare(
+        scenario,
+        state.source,
+        state.project,
+        { maestro: state.maestroTarball, tab: state.tabTarball },
+        log,
+        { installSkills: state.desktop === undefined },
+      )
     },
     async bootstrap() {
+      if (state.desktop !== undefined) {
+        await desktopSetup()
+        return
+      }
       log.info(
         `bootstrap agent running (${scenario.model}); transcript in ${log.file('bootstrap.jsonl')}`,
       )
@@ -345,7 +435,8 @@ async function executeLocked({
       }
       await recorder.card(
         [
-          'Spec',
+          ...(state.desktop === undefined ? [] : ['Desktop', 'setup']),
+          state.desktop === undefined ? 'Spec' : 'spec',
           ...(scenario.prototype === null ? [] : ['prototype']),
           ...(scenario.architecture === null ? [] : ['architecture']),
           'plan',
@@ -382,7 +473,7 @@ async function executeLocked({
         save()
         continue
       }
-      if (!RECORDED.has(stage) && stage !== 'edit') await closeRecorder()
+      if (!isRecorded(stage, state) && stage !== 'edit') await closeRecorder()
       log.info(`── ${stage}`)
       const started = Date.now()
       try {

@@ -1,6 +1,6 @@
 /**
- * The recorded flow, one stage per step of the product: spec, prototype,
- * architecture, plan and run. Each drives maestro's page the way a person
+ * The recorded flow, one stage per step of the product: the hosted setup (with
+ * Maestro Desktop), spec, prototype, architecture, plan and run. Each drives maestro's page the way a person
  * would — typing the feature, answering rounds, sending prototype feedback
  * from prototype-lab's Maestro tab, commenting on the architecture, approving,
  * starting the run — and reads the API only to know when an agent's turn is
@@ -18,8 +18,8 @@ import type { Locator } from 'playwright'
 import type { Maestro, Session } from './maestro.ts'
 import { type Answer, answerRound, decisionsOf, type Round } from './policy.ts'
 import type { Recorder } from './recorder.ts'
-import type { Scenario } from './scenario.ts'
-import { commitAll, git } from './setup.ts'
+import type { AnswerRule, Scenario } from './scenario.ts'
+import { addPrototypeLabTab, checkBootstrap, commitAll, git } from './setup.ts'
 import { type Log, sleep, waitUntil } from './shell.ts'
 import type { State, WaveRecord } from './state.ts'
 
@@ -75,7 +75,7 @@ async function newSessionId(ctx: FlowContext, before: string): Promise<string> {
   return waitUntil(
     'the page to open the new session',
     () => {
-      const match = /#\/authoring\/((?:spec|arch|plan|proto)-\d{8}-[0-9a-f]{6})/.exec(
+      const match = /#\/authoring\/((?:spec|arch|plan|proto|boot)-\d{8}-[0-9a-f]{6})/.exec(
         ctx.recorder.page.url(),
       )
       return match !== null && match[1] !== before ? match[1] : undefined
@@ -122,9 +122,19 @@ async function answerOne(ctx: FlowContext, answer: Answer): Promise<void> {
   }
 }
 
+/** How the scripted person answers one session's interview. */
+interface Answers {
+  answers: AnswerRule[]
+  defaultText: string
+}
+
 /** Answers the open round on the page and submits it. */
-async function answerRoundOnPage(ctx: FlowContext, session: Session): Promise<void> {
-  const { recorder, scenario } = ctx
+async function answerRoundOnPage(
+  ctx: FlowContext,
+  session: Session,
+  rules: Answers,
+): Promise<void> {
+  const { recorder } = ctx
   const number = session.round ?? 1
   const round = readRound(ctx, session, number)
   const submit = recorder.page.getByRole('button', { name: `Submit round ${number}` })
@@ -148,7 +158,7 @@ async function answerRoundOnPage(ctx: FlowContext, session: Session): Promise<vo
       await sleep(1600)
     }
   }
-  const answers = answerRound(round, scenario.answers, scenario.defaultText)
+  const answers = answerRound(round, rules.answers, rules.defaultText)
   for (const [at, answer] of answers.entries()) {
     await answerOne(ctx, answer)
     if (at < answers.length - 1) {
@@ -171,6 +181,7 @@ async function interview(
   ctx: FlowContext,
   id: string,
   since?: string,
+  rules: Answers = ctx.scenario,
 ): Promise<{ session: Session; rounds: number }> {
   let rounds = 0
   let mark = since
@@ -180,7 +191,7 @@ async function interview(
     if (session.status !== 'awaiting_answers') return { session, rounds }
     ctx.log.info(`${id}: answering round ${session.round}`)
     mark = session.updated_at
-    await answerRoundOnPage(ctx, session)
+    await answerRoundOnPage(ctx, session, rules)
     rounds++
   }
 }
@@ -215,6 +226,69 @@ async function startOrResume(
     }
   }
   return { id: await start(), resumed: false }
+}
+
+/**
+ * Sets the project up from its page, as Maestro Desktop leaves a person to:
+ * installs the bootstrap skills (the dry run, then the confirmed copy), starts
+ * **Set up this project**, and answers the bootstrap's interview. Then does
+ * what the install step printed and left to the person: adds the prototype
+ * viewer's config with its Maestro tab.
+ */
+export async function setupStage(ctx: FlowContext): Promise<void> {
+  const { recorder, scenario, log, maestro } = ctx
+  const { id } = await startOrResume(ctx, ctx.state.setup?.session, async () => {
+    await recorder.goto(maestro.page('#/authoring'))
+    await sleep(1500)
+    await recorder.card(
+      'Setting the project up',
+      'The page installs the bootstrap skills, then an agent sets the project up and interviews you there',
+    )
+    if ((await visible(ctx, '[data-authoring="install"]').count()) > 0) {
+      await recorder.caption('First the bootstrap skills: the page shows what it would copy')
+      await visible(ctx, '[data-field="install-tool"]').selectOption('claude-code')
+      await recorder.click(visible(ctx, action('plan-install')))
+      await visible(ctx, '[data-authoring="install-plan"]').waitFor({
+        state: 'visible',
+        timeout: 120_000,
+      })
+      await sleep(3500)
+      await recorder.caption('…and copies them only once you confirm')
+      await recorder.click(visible(ctx, action('confirm-install')))
+    }
+    await visible(ctx, '[data-authoring="setup"]').waitFor({ state: 'visible', timeout: 120_000 })
+    await recorder.caption(
+      'Set up this project: the paths it may write are listed before it starts',
+    )
+    await sleep(3000)
+    await fillModel(ctx)
+    await recorder.caption('')
+    await recorder.click(visible(ctx, action('start-setup')))
+    const created = await newSessionId(ctx, '')
+    log.info(`setup session ${created}`)
+    ctx.state.setup = { session: created, rounds: 0 }
+    ctx.save()
+    return created
+  })
+
+  const { session, rounds } = await interview(ctx, id, undefined, scenario.bootstrap)
+  if (session.status !== 'done')
+    throw new Error(`setup session ${id} stopped at ${session.status}, not done`)
+  ctx.state.setup = { session: id, rounds: (ctx.state.setup?.rounds ?? 0) + rounds }
+  ctx.save()
+
+  await recorder.caption('Its last step printed the prototype viewer’s Maestro tab for you to add')
+  const added = addPrototypeLabTab(scenario, ctx.project)
+  if (added.length > 0) log.info(`added what the setup printed: ${added.join(', ')}`)
+  await sleep(3000)
+  await recorder.caption('')
+  if (await commitAll(ctx.project, 'chore: files the setup left uncommitted', log)) {
+    ctx.state.notes.push(
+      'The setup left files uncommitted (the prototype viewer’s config among them); the e2e committed them so lanes see them.',
+    )
+  }
+  const problems = checkBootstrap(scenario, ctx.project)
+  if (problems.length > 0) throw new Error(problems.join('; '))
 }
 
 export async function specStage(ctx: FlowContext): Promise<void> {

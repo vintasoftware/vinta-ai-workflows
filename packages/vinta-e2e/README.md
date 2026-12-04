@@ -33,6 +33,7 @@ pnpm --filter vinta-e2e e2e run
 | `--headed` | off | Shows the browser. The video is recorded either way. |
 | `--permission` | `auto` | Passed to `maestro ui`. `ask` is refused because a run has nobody to answer it. |
 | `--until <stage>` | — | Stops after that stage. `--until prepare` is a free check of the setup. |
+| `--desktop` | off | Records Maestro Desktop setting the project up, in place of the headless bootstrap. macOS only. See below. |
 
 A run that fails keeps its state. Resume it at the stage that failed, or go back to an earlier stage with `--from`:
 
@@ -43,6 +44,27 @@ pnpm --filter vinta-e2e e2e resume ~/.vinta-e2e/todos-lists-tags-due-20261201-14
 `e2e edit <workdir> [--idle-speed <n>]` re-cuts the video from the recorded segments.
 
 A run the machine died under resumes the same way. If it died during the run stage, first pick the maestro run back up from the project with `vinta-ai-maestro run --resume <run-id>`. The browser footage recorded before the crash is kept: the edit remuxes the unfinished recording into its own segment and cuts it in ahead of what the resume records.
+
+## Recording Maestro Desktop
+
+With `--desktop`, prepare installs no skills, and the bootstrap stage happens in the app, on camera:
+
+1. The person adds the project in Maestro Desktop, sees the check say it is not set up yet, and opens it.
+2. **Open in browser** hands its one-time link to the harness, and the recorded browser takes over on maestro's page.
+3. The page's install step installs the bootstrap skills for Claude Code.
+4. **Set up this project** starts `vinta-bootstrap-ai-tools`, which interviews on the page. The scripted person answers each round from the scenario's `bootstrap.answers`, with `bootstrap.defaultText` for free text no rule matches.
+5. The person then writes prototype-lab's config and tabs files, which the setup prints for a person to add and never writes. They come from `templates/prototype-lab/<template>/`, and a file the project already has is kept.
+
+The rest of the run is the same, through the same `ui` the app started. The edit cuts the app's screen recording in ahead of the browser's.
+
+It needs, on top of the above:
+
+- A Rust toolchain. Prepare builds a debug Maestro Desktop with its `e2e` feature (`pnpm tauri build --debug --no-bundle --features e2e`), which lets the harness drive the window over a loopback port with a token. Release builds never carry it.
+- Screen Recording permission for the terminal that runs the harness (System Settings → Privacy & Security → Screen Recording). Prepare captures one frame to check it, and stops with that instruction when it is missing.
+- The main display. The window is placed on the display at the top left of the desktop, and the recording is cut out of it.
+- `--permission auto`, which is what the app's `ui` runs with. Any other is refused.
+
+`--until prepare` checks all of that without spending on agents. The run uses its own data directory and notifier record under the work directory, so it never touches the projects in your own Maestro Desktop.
 
 ## What a run leaves
 
@@ -78,5 +100,7 @@ A scenario is JSON (`src/scenario.ts` has the type) with these parts:
 ## Templates
 
 `templates/react-router` is `create-react-router@8.5.3`'s default template plus Vitest and one passing test, with its lockfile. It is committed so every run starts from the same app instead of re-running the generator. Its package is named `sample-app`, and `prepare` renames the copy after the scenario's project.
+
+`templates/prototype-lab/react-router` holds the two prototype-lab files a desktop run adds after the hosted setup: `prototype-lab.config.ts`, pointing at the app's CSS and the tabs file, and `prototype-lab.tabs.tsx`, which adds maestro's tab.
 
 To refresh it, re-run the generator into a scratch directory and add `vitest.config.ts`, `app/lib/cx.ts` and its test. Then run `npm install`, rename the package to `sample-app` in `package.json` and `package-lock.json`, and replace the directory.

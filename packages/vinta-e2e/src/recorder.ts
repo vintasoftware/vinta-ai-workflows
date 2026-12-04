@@ -114,17 +114,63 @@ export async function salvageSegments(videoDir: string, logFile: string): Promis
   return saved.sort((a, b) => a - b)
 }
 
+/**
+ * One segment's clock and marks file. The browser recorder and the screen
+ * recorder (`desktop.ts`) both write their segment's marks through it.
+ */
+export class Timeline {
+  readonly #path: string
+  #started = Date.now()
+  #idle = false
+
+  constructor(path: string) {
+    this.#path = path
+    writeFileSync(path, '')
+  }
+
+  /** Restarts the clock: for a recorder whose first frame comes after it was created. */
+  restart(): void {
+    this.#started = Date.now()
+  }
+
+  /** Seconds into this segment's video. */
+  elapsed(): number {
+    return (Date.now() - this.#started) / 1000
+  }
+
+  mark(kind: MarkKind, label = '', seconds?: number): void {
+    const mark: Mark = {
+      at: this.elapsed(),
+      kind,
+      label,
+      ...(seconds === undefined ? {} : { seconds }),
+    }
+    appendFileSync(this.#path, `${JSON.stringify(mark)}\n`)
+  }
+
+  /** Brackets a wait on agents, which the edit fast-forwards. */
+  async idle<T>(work: () => Promise<T>): Promise<T> {
+    if (this.#idle) return work()
+    this.#idle = true
+    this.mark('idle-start')
+    try {
+      return await work()
+    } finally {
+      this.mark('idle-end')
+      this.#idle = false
+    }
+  }
+}
+
 export class Recorder {
   readonly page: Page
   readonly #browser: Browser
   readonly #context: BrowserContext
-  readonly #marks: string
+  readonly #timeline: Timeline
   readonly #video: string
   readonly #rawDir: string
-  readonly #started = Date.now()
   /** This recorder's segment number, as `segmentPaths` names it. */
   readonly segment: number
-  #idle = false
 
   private constructor(
     browser: Browser,
@@ -137,7 +183,7 @@ export class Recorder {
     this.#browser = browser
     this.#context = context
     this.page = page
-    this.#marks = paths.marks
+    this.#timeline = new Timeline(paths.marks)
     this.#video = paths.video
     this.#rawDir = paths.rawDir
   }
@@ -147,7 +193,6 @@ export class Recorder {
     const { video, marks } = segmentPaths(videoDir, index)
     const rawDir = join(videoDir, `.raw-${index}`)
     mkdirSync(rawDir, { recursive: true })
-    writeFileSync(marks, '')
     const browser = await chromium.launch({ headless: !headed })
     const context = await browser.newContext({
       viewport: SIZE,
@@ -169,30 +214,16 @@ export class Recorder {
 
   /** Seconds into this segment's video. */
   elapsed(): number {
-    return (Date.now() - this.#started) / 1000
+    return this.#timeline.elapsed()
   }
 
   mark(kind: MarkKind, label = '', seconds?: number): void {
-    const mark: Mark = {
-      at: this.elapsed(),
-      kind,
-      label,
-      ...(seconds === undefined ? {} : { seconds }),
-    }
-    appendFileSync(this.#marks, `${JSON.stringify(mark)}\n`)
+    this.#timeline.mark(kind, label, seconds)
   }
 
   /** Brackets a wait on agents, which the edit fast-forwards. */
-  async idle<T>(work: () => Promise<T>): Promise<T> {
-    if (this.#idle) return work()
-    this.#idle = true
-    this.mark('idle-start')
-    try {
-      return await work()
-    } finally {
-      this.mark('idle-end')
-      this.#idle = false
-    }
+  idle<T>(work: () => Promise<T>): Promise<T> {
+    return this.#timeline.idle(work)
   }
 
   async goto(url: string): Promise<void> {
@@ -234,42 +265,14 @@ export class Recorder {
 
   async card(title: string, subtitle = '', ms = 3500): Promise<void> {
     this.mark('card', title, ms / 1000)
-    await this.#overlay(
-      '__e2e_card',
-      `<div style="font:600 46px -apple-system,system-ui,sans-serif;letter-spacing:-0.02em">${escapeHtml(title)}</div><div style="font:400 22px -apple-system,system-ui,sans-serif;opacity:.75;margin-top:14px;max-width:900px;text-align:center;line-height:1.4">${escapeHtml(subtitle)}</div>`,
-      {
-        position: 'fixed',
-        inset: '0',
-        zIndex: '2147483646',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#0b0d12',
-        color: '#f4f5f7',
-      },
-    )
+    await this.#overlay(CARD, cardHtml(title, subtitle), CARD_STYLE)
     await sleep(ms)
-    await this.#overlay('__e2e_card', null, {})
+    await this.#overlay(CARD, null, {})
   }
 
   /** A caption along the bottom; an empty text removes it. */
   async caption(text: string): Promise<void> {
-    await this.#overlay('__e2e_caption', text === '' ? null : escapeHtml(text), {
-      position: 'fixed',
-      left: '50%',
-      bottom: '22px',
-      transform: 'translateX(-50%)',
-      zIndex: '2147483645',
-      pointerEvents: 'none',
-      background: 'rgba(11,13,18,.88)',
-      color: '#fff',
-      font: '500 18px -apple-system,system-ui,sans-serif',
-      padding: '10px 18px',
-      borderRadius: '10px',
-      maxWidth: '1100px',
-      textAlign: 'center',
-    })
+    await this.#overlay(CAPTION, text === '' ? null : escapeHtml(text), CAPTION_STYLE)
   }
 
   async shot(path: string): Promise<void> {
@@ -294,34 +297,81 @@ export class Recorder {
 
   async #overlay(id: string, html: string | null, style: Record<string, string>): Promise<void> {
     await this.page
-      .evaluate(
-        ([id, html, style]) => {
-          document.getElementById(id)?.remove()
-          if (html === null) return
-          const element = document.createElement('div')
-          element.id = id
-          element.innerHTML = html
-          Object.assign(element.style, style)
-          document.documentElement.appendChild(element)
-        },
-        [id, html, style] as const,
-      )
+      .evaluate(applyOverlay, [id, html, style] as const)
       // A page mid-navigation has no document to draw on; the overlay is decoration.
       .catch(() => {})
   }
 }
 
+export const CARD = '__e2e_card'
+export const CAPTION = '__e2e_caption'
+
+export const CARD_STYLE: Record<string, string> = {
+  position: 'fixed',
+  inset: '0',
+  zIndex: '2147483646',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  justifyContent: 'center',
+  background: '#0b0d12',
+  color: '#f4f5f7',
+}
+
+export const CAPTION_STYLE: Record<string, string> = {
+  position: 'fixed',
+  left: '50%',
+  bottom: '22px',
+  transform: 'translateX(-50%)',
+  zIndex: '2147483645',
+  pointerEvents: 'none',
+  background: 'rgba(11,13,18,.88)',
+  color: '#fff',
+  font: '500 18px -apple-system,system-ui,sans-serif',
+  padding: '10px 18px',
+  borderRadius: '10px',
+  maxWidth: '1100px',
+  textAlign: 'center',
+}
+
+export function cardHtml(title: string, subtitle: string): string {
+  return `<div style="font:600 46px -apple-system,system-ui,sans-serif;letter-spacing:-0.02em">${escapeHtml(title)}</div><div style="font:400 22px -apple-system,system-ui,sans-serif;opacity:.75;margin-top:14px;max-width:900px;text-align:center;line-height:1.4">${escapeHtml(subtitle)}</div>`
+}
+
+/**
+ * Draws (or, with null, removes) a full-page overlay. Runs in the page: the
+ * browser recorder passes it to Playwright, and the screen recorder sends its
+ * source to the desktop window, so it may use nothing from this module.
+ */
+export function applyOverlay([id, html, style]: readonly [
+  string,
+  string | null,
+  Record<string, string>,
+]): void {
+  document.getElementById(id)?.remove()
+  if (html === null) return
+  const element = document.createElement('div')
+  element.id = id
+  element.innerHTML = html
+  Object.assign(element.style, style)
+  document.documentElement.appendChild(element)
+}
+
 const isLocator = (value: Target | Locator): value is Locator =>
   typeof (value as Locator).click === 'function'
 
-const escapeHtml = (text: string): string =>
+export const escapeHtml = (text: string): string =>
   text.replace(
     /[&<>"]/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c,
   )
 
-/** Runs in every page: a drawn cursor, since recorded video shows none of its own. */
-function installCursor(): void {
+/**
+ * Runs in every page: a drawn cursor, since recorded video shows none of its
+ * own. The desktop window gets its source too, so it may use nothing from this
+ * module.
+ */
+export function installCursor(): void {
   const install = (): void => {
     if (document.getElementById('__e2e_cursor')) return
     const cursor = document.createElement('div')
