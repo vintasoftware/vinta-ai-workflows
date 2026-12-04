@@ -423,6 +423,23 @@ export async function closeProject(desktop: Desktop, id: string): Promise<void> 
   await desktop.invoke('close_project', { id }).catch(() => {})
 }
 
+/**
+ * Keeps the display and the Mac awake for as long as ffmpeg records. A run
+ * leaves the screen idle for many minutes at a time, and a display that goes
+ * to sleep gives the capture no new frames, so the rest of the recording would
+ * be one repeated frame. caffeinate's `-w` ends it when ffmpeg exits.
+ */
+function keepDisplayAwake(ffmpeg: ChildProcess, screenLog: NodeJS.WritableStream): void {
+  if (ffmpeg.pid === undefined) return
+  const args = ['-d', '-i', '-w', String(ffmpeg.pid)]
+  screenLog.write(`\n$ caffeinate ${args.join(' ')}\n`)
+  const caffeinate = spawn('caffeinate', args, { stdio: 'ignore', detached: true })
+  caffeinate.once('error', (error) =>
+    screenLog.write(`caffeinate did not start (${error.message}): the display may sleep\n`),
+  )
+  track(caffeinate)
+}
+
 /** One segment of the screen, cropped to where the app's windows are placed. */
 export class ScreenRecorder {
   readonly segment: number
@@ -508,6 +525,7 @@ export class ScreenRecorder {
       { cwd: rawDir, stdio: ['pipe', 'ignore', 'pipe'], detached: true },
     )
     track(child)
+    keepDisplayAwake(child, screenLog)
     let output = ''
     child.stderr?.on('data', (chunk: Buffer) => {
       output += chunk

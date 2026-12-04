@@ -62,7 +62,7 @@ It needs `ffmpeg` and the `claude` CLI, but no Chromium, and on top of that:
 
 - A Rust toolchain. Prepare builds a debug Maestro Desktop with its `e2e` feature (`pnpm tauri build --debug --no-bundle --features e2e`), which lets the harness drive the app's windows over a loopback port with a token. Release builds never carry it.
 - Screen Recording permission for the terminal that runs the harness (System Settings → Privacy & Security → Screen Recording). Prepare captures one frame to check it, and stops with that instruction when it is missing.
-- The main display, left alone for the hour. The windows are placed on the display at the top left of the desktop, and the recording is cut out of it, so anything that covers them is in the video.
+- The main display, left alone for the hour. The windows are placed on the display at the top left of the desktop, and the recording is cut out of it, so anything that covers them is in the video. The harness keeps the display and the Mac awake while it records (`caffeinate -d -i`, logged in `logs/screen.log`), since a display that sleeps leaves the rest of the video on one frozen frame.
 - `--permission auto`, which is what the app's `ui` runs with. Any other is refused.
 
 `--until prepare` checks all of that without spending on agents. The run uses its own data directory and notifier record under the work directory, so it never touches the projects in your own Maestro Desktop.
