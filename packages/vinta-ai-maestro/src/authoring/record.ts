@@ -55,6 +55,7 @@ const SESSION_PREFIX: Readonly<Record<AuthoringSkill, string>> = {
   'plan-architecture': 'arch',
   'plan-feature': 'plan',
   'build-prototype': 'proto',
+  'vinta-bootstrap-ai-tools': 'boot',
 }
 
 export function newSessionId(skill: AuthoringSkill, now: Date): string {

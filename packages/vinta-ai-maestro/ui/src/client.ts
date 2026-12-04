@@ -50,6 +50,7 @@ import {
   type MonitorAsked,
 } from '../../src/daemon/schemas.ts'
 import { PostMortemSchema, type PostMortem } from '../../src/postmortem/postmortem.ts'
+import { attentionSource, type AttentionSource } from './attention-client.ts'
 import type { z } from 'zod'
 
 /** Mirrors `daemon/auth.ts`'s `TOKEN_QUERY`; that module is Node-only. */
@@ -186,6 +187,12 @@ export interface Client {
   }>
   /** Tails `runId` from after `since`. Closing the returned stream detaches. */
   readonly stream: (runId: string, since: number, handlers: StreamHandlers) => Stream
+  /**
+   * What is waiting on a person across the project (§9.1). Absent where there
+   * is no `EventSource` — a test's fake, an old runtime — and the inbox then
+   * hears nothing new, which is §10's degrade.
+   */
+  readonly attention?: AttentionSource
 }
 
 /**
@@ -193,7 +200,9 @@ export interface Client {
  * since the daemon serves this bundle, and an ephemeral port in tests.
  */
 export function createClient(origin: string, token: string): Client {
+  const attention = attentionSource(origin, token)
   return {
+    ...(attention === undefined ? {} : { attention }),
     async runs() {
       return (await get('/api/runs', RunListResponseSchema)).runs
     },

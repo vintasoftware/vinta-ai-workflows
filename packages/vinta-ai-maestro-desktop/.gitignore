@@ -1,0 +1,14 @@
+dist/
+node_modules/
+runtime/*
+!runtime/README.md
+src-tauri/target/
+src-tauri/gen/
+
+# The root .gitignore drops macOS "Icon\r" files with `Icon?`, which also matches
+# this folder on a case-insensitive disk.
+!src-tauri/icons/
+!src-tauri/icons/**
+src-tauri/tauri.release.json
+# The Linux runtime a Windows build carries for WSL projects (release-config.mjs).
+runtime-linux/

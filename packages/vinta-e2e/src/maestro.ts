@@ -5,10 +5,14 @@
  * The URL `ui` prints carries the access token. It is kept in memory only —
  * the server's log has it redacted, and the run's state file never holds it,
  * so a resumed run starts a fresh server with a fresh token.
+ *
+ * With Maestro Desktop the app starts `ui` and never shows its token: the e2e
+ * attaches to the `ui` through Open in browser's one-time link instead
+ * (`desktop.ts`), and stopping it is the app's business.
  */
 import { join } from 'node:path'
 
-import { freePort, type Log, run, type Server, serve, sleep, waitUntil } from './shell.ts'
+import { freePort, type Log, run, serve, sleep, waitUntil } from './shell.ts'
 
 export type SessionStatus =
   | 'starting'
@@ -25,7 +29,12 @@ export type SessionStatus =
 /** The fields of maestro's `AuthoringRecord` the run reads. */
 export interface Session {
   id: string
-  skill: 'create-spec' | 'plan-architecture' | 'plan-feature' | 'build-prototype'
+  skill:
+    | 'create-spec'
+    | 'plan-architecture'
+    | 'plan-feature'
+    | 'build-prototype'
+    | 'vinta-bootstrap-ai-tools'
   status: SessionStatus
   round: number | null
   reason: string | null
@@ -74,15 +83,21 @@ const URL_LINE = /(http:\/\/[^\s/]+)\/\?token=([A-Za-z0-9_-]+)/
 export class Maestro {
   readonly origin: string
   readonly #token: string
-  readonly #server: Server
+  readonly #stop: () => Promise<void>
   readonly #bin: string
   readonly #project: string
   readonly #log: Log
 
-  private constructor(origin: string, token: string, server: Server, project: string, log: Log) {
+  private constructor(
+    origin: string,
+    token: string,
+    stop: () => Promise<void>,
+    project: string,
+    log: Log,
+  ) {
     this.origin = origin
     this.#token = token
-    this.#server = server
+    this.#stop = stop
     this.#project = project
     this.#bin = join(project, 'node_modules', '.bin', 'vinta-ai-maestro')
     this.#log = log
@@ -112,7 +127,19 @@ export class Maestro {
       { timeoutMs: 60_000, intervalMs: 300 },
     )
     log.info(`maestro ui on ${match[1]}`)
-    return new Maestro(match[1] ?? '', match[2] ?? '', server, project, log)
+    return new Maestro(match[1] ?? '', match[2] ?? '', () => server.stop(), project, log)
+  }
+
+  /** A `ui` someone else started and stops: Maestro Desktop's. */
+  static attach(
+    origin: string,
+    token: string,
+    project: string,
+    log: Log,
+    stop: () => Promise<void>,
+  ): Maestro {
+    log.info(`attached to Maestro Desktop's maestro ui on ${origin}`)
+    return new Maestro(origin, token, stop, project, log)
   }
 
   /** The page's URL with the token, at a hash route. Never log it. */
@@ -187,7 +214,7 @@ export class Maestro {
   }
 
   async stop(): Promise<void> {
-    await this.#server.stop()
+    await this.#stop()
     // The prototype viewer is maestro's child; give it a moment to go with it.
     await sleep(500)
   }

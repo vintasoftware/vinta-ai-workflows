@@ -10,3 +10,9 @@ onlyBuiltDependencies:
   - node-pty
 ignoredBuiltDependencies:
   - better-sqlite3
+
+# Build node-pty on every install instead of reusing a build from the store.
+# pnpm keys a stored build by platform, arch and Node only, so a store built on
+# a newer Linux (CI's ubuntu-latest shares its cache with ubuntu-22.04) hands
+# 22.04 a pty.node linked against a glibc it does not have.
+sideEffectsCache: false

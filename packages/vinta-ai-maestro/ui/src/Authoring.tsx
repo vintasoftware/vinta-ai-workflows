@@ -36,14 +36,18 @@ import { cn } from 'vinta-design-system/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
 import { Button } from 'vinta-design-system/ui/button'
 import { Checkbox } from 'vinta-design-system/ui/checkbox'
+import { NativeSelect, NativeSelectOption } from 'vinta-design-system/ui/native-select'
 import { Field, FieldDescription, FieldLabel } from 'vinta-design-system/ui/field'
 import { Textarea } from 'vinta-design-system/ui/textarea'
 import type { PrototypeReference, PrototypeView } from '../../src/authoring/prototype-wire.ts'
-import type {
-  AuthoringDetail,
-  AuthoringIndex,
-  AuthoringRecord,
-  AuthoringStatus,
+import {
+  INSTALL_TOOLS,
+  type AuthoringDetail,
+  type AuthoringIndex,
+  type AuthoringRecord,
+  type AuthoringStatus,
+  type InstallResult,
+  type InstallTool,
 } from '../../src/authoring/wire.ts'
 import { AgentChoiceFields, type Choice, choiceReady, remember, rememberedChoice } from './agent-choice.tsx'
 import { AuthoringRefused, type AuthoringClient } from './authoring-client.ts'
@@ -98,6 +102,7 @@ const REASONS: Readonly<Record<string, string>> = {
 
 const REFUSALS: Readonly<Record<string, string>> = {
   skill_missing: 'This project is missing the skill under ai-tools/skills/.',
+  bootstrap_missing: 'The bootstrap skills are not installed: run npx vinta-ai-workflows install in the project first.',
   spec_missing: 'The spec is no longer in the plans directory.',
   plan_missing: 'The plan is no longer in the plans directory.',
   architecture_missing: 'The architecture is no longer in the plans directory.',
@@ -113,6 +118,104 @@ const REFUSALS: Readonly<Record<string, string>> = {
   server_failed: 'The prototype server did not start. Its log is prototype-lab.log in the session’s directory.',
 }
 
+/** Where each `install --tool` value puts the skills, as the person picks one. */
+const INSTALL_TOOL_LABEL: Record<InstallTool, string> = {
+  'claude-code': 'Claude Code (.claude/skills)',
+  codex: 'Codex (.agents/skills)',
+  cursor: 'Cursor (.cursor/skills)',
+  copilot: 'VS Code + Copilot (.github/skills)',
+  agents: 'Codex, Cursor and Copilot (.agents/skills)',
+}
+
+type InstallStep =
+  | { at: 'idle' }
+  | { at: 'busy'; apply: boolean }
+  | { at: 'planned'; result: InstallResult }
+  | { at: 'failed'; result: InstallResult | null; message: string | null }
+
+/**
+ * §21.6's install step, for a `ui` Maestro Desktop started: it carries the
+ * vinta-ai-workflows CLI, so the bootstrap skills go in from here. What the CLI
+ * would write is shown first, and nothing is written until the person
+ * confirms it. After it, the index finds the skill and Set up this project
+ * takes over.
+ */
+function InstallBootstrap({ authoring, onInstalled }: { authoring: AuthoringClient; onInstalled: () => void }) {
+  const [tool, setTool] = useState<InstallTool>('claude-code')
+  const [step, setStep] = useState<InstallStep>({ at: 'idle' })
+
+  const run = async (apply: boolean): Promise<void> => {
+    setStep({ at: 'busy', apply })
+    try {
+      const result = await authoring.install({ tool, apply })
+      if (!result.ok) setStep({ at: 'failed', result, message: null })
+      else if (apply) onInstalled()
+      else setStep({ at: 'planned', result })
+    } catch (error) {
+      setStep({ at: 'failed', result: null, message: refusalText(error) })
+    }
+  }
+
+  const output = step.at === 'planned' || step.at === 'failed' ? step.result?.output : undefined
+  return (
+    <Panel title="Set up this project" data-authoring="install">
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">
+          This project has no create-spec skill yet. First the bootstrap skills go into the project, copied from the
+          vinta-ai-workflows this app carries. Then an agent runs them here and interviews you.
+        </p>
+        <Field>
+          <FieldLabel htmlFor="install-tool">Install them for</FieldLabel>
+          <NativeSelect
+            id="install-tool"
+            data-field="install-tool"
+            value={tool}
+            disabled={step.at === 'busy'}
+            onChange={(event) => {
+              setTool(event.target.value as InstallTool)
+              setStep({ at: 'idle' })
+            }}
+          >
+            {INSTALL_TOOLS.map((id) => (
+              <NativeSelectOption key={id} value={id}>
+                {INSTALL_TOOL_LABEL[id]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <FieldDescription>Pick the agent you will run the setup on. The skills are removed again once setup is done.</FieldDescription>
+        </Field>
+        {output !== undefined && output !== '' && (
+          <pre className="max-h-64 overflow-auto rounded bg-muted p-3 font-mono text-xs whitespace-pre-wrap" data-authoring="install-plan">
+            {output}
+          </pre>
+        )}
+        {step.at === 'failed' && (
+          <Alert variant="destructive">
+            <AlertTitle>The install did not finish</AlertTitle>
+            <AlertDescription>{step.message ?? 'vinta-ai-workflows stopped; its output is above.'}</AlertDescription>
+          </Alert>
+        )}
+        <div className="flex gap-2">
+          {step.at === 'planned' ? (
+            <>
+              <Button type="button" data-action="confirm-install" onClick={() => void run(true)}>
+                Install these files
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setStep({ at: 'idle' })}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button type="button" data-action="plan-install" disabled={step.at === 'busy'} onClick={() => void run(false)}>
+              {step.at === 'busy' ? (step.apply ? 'Installing…' : 'Checking…') : 'Show what it writes'}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
 /** How to finish §22.6's setup, for a project that has prototype-lab but not all of it. */
 const PROTOTYPE_SETUP: Readonly<Record<string, ReactNode>> = {
   skill_missing: (
@@ -122,8 +225,8 @@ const PROTOTYPE_SETUP: Readonly<Record<string, ReactNode>> = {
   ),
   prototype_tab_missing: (
     <>
-      Add <code className="font-mono">vinta-ai-maestro</code> to the project’s devDependencies, and add{' '}
-      <code className="font-mono">maestroTabs(import.meta.env)</code> from <code className="font-mono">vinta-ai-maestro/prototype-lab</code>{' '}
+      Add <code className="font-mono">vinta-ai-maestro-tab</code> to the project’s devDependencies, and add{' '}
+      <code className="font-mono">maestroTabs(import.meta.env)</code> from <code className="font-mono">vinta-ai-maestro-tab</code>{' '}
       to the tabs module that <code className="font-mono">prototype-lab.config.ts</code> names with{' '}
       <code className="font-mono">tabs</code>.
     </>
@@ -174,6 +277,7 @@ const titleOf = (session: AuthoringRecord): string => {
     if (session.inputs.spec !== undefined) return `Plan for ${fileName(session.inputs.spec)}`
     const reviewing = reviewOf(session)
     if (reviewing !== null) return `Review of ${reviewing.id}`
+    if (session.skill === 'vinta-bootstrap-ai-tools') return 'Project setup'
     return session.skill === 'create-spec'
       ? 'Spec session'
       : session.skill === 'plan-architecture'
@@ -234,6 +338,25 @@ export function AuthoringList({ authoring }: { readonly authoring: AuthoringClie
     }
   }
 
+  const setUp = async (): Promise<void> => {
+    setStarting(true)
+    setRefused(null)
+    try {
+      remember(choice)
+      const session = await authoring.create({
+        skill: 'vinta-bootstrap-ai-tools',
+        harness: choice.harness,
+        model: choice.model.trim(),
+        effort: choice.effort,
+        prompt: '',
+      })
+      location.hash = `#/authoring/${encodeURIComponent(session.id)}`
+    } catch (error) {
+      setRefused(refusalText(error))
+      setStarting(false)
+    }
+  }
+
   const missing = index !== null && !index.skills['create-spec']
   const ready = prompt.trim() !== '' && choiceReady(choice) && !starting && !missing
 
@@ -256,14 +379,45 @@ export function AuthoringList({ authoring }: { readonly authoring: AuthoringClie
         </Alert>
       )}
 
-      {missing && (
+      {missing && index.setup.skill === null && index.setup.installer && (
+        <InstallBootstrap authoring={authoring} onInstalled={() => void load()} />
+      )}
+
+      {missing && index.setup.skill === null && !index.setup.installer && (
         <Alert data-authoring="skill-missing">
           <AlertTitle>This project has no create-spec skill</AlertTitle>
           <AlertDescription>
-            Maestro runs the project’s own skill rather than improvising one. Install it first:{' '}
-            <code className="font-mono">{index.bootstrap}</code>.
+            Maestro runs the project’s own skill rather than improvising one. Put the bootstrap skills in place with{' '}
+            <code className="font-mono">{index.setup.install}</code> in the project’s folder, then set it up from this page,
+            or run <code className="font-mono">{index.bootstrap}</code> in a terminal.
           </AlertDescription>
         </Alert>
+      )}
+
+      {missing && index.setup.skill !== null && (
+        <Panel title="Set up this project" data-authoring="setup">
+          <div className="flex flex-col gap-3">
+            <p className="text-sm">
+              This project has no create-spec skill yet. An agent runs{' '}
+              <code className="font-mono">vinta-bootstrap-ai-tools</code> here: it interviews you on this page and writes
+              the project’s AI tooling. It writes only these paths and its interview directory; anything else a turn
+              changes is listed on the session’s page.
+            </p>
+            <ul className="flex flex-wrap gap-1.5" data-authoring="setup-scope">
+              {index.setup.scope.map((path) => (
+                <li key={path}>
+                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{path}</code>
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm text-muted-foreground">It runs on the agent chosen below.</p>
+            <div>
+              <Button type="button" data-action="start-setup" disabled={!choiceReady(choice) || starting} onClick={() => void setUp()}>
+                {starting ? 'Starting…' : 'Set up this project'}
+              </Button>
+            </div>
+          </div>
+        </Panel>
       )}
 
       <Panel title="Feature" data-authoring-form>
@@ -602,7 +756,9 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
               act={act}
             />
           )}
-          <SharePanel authoring={authoring} sessionId={session.id} refreshKey={`${session.status}:${session.updated_at}`} />
+          {session.skill !== 'vinta-bootstrap-ai-tools' && (
+            <SharePanel authoring={authoring} sessionId={session.id} refreshKey={`${session.status}:${session.updated_at}`} />
+          )}
           {interviewed && (
             // No padding at the sides or the bottom: the round's action bar
             // spans the panel, edge to edge, and closes it.

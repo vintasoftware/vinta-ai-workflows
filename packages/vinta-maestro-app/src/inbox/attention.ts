@@ -42,6 +42,7 @@ const SKILL_NOUN: Record<AuthoringRecord['skill'], string> = {
   'plan-architecture': 'Architecture',
   'plan-feature': 'Plan',
   'build-prototype': 'Prototype',
+  'vinta-bootstrap-ai-tools': 'Project setup',
 }
 
 export function useAttention(): { readonly items: readonly AttentionItem[]; readonly loading: boolean; readonly error: boolean; readonly refetch: () => Promise<unknown> } {

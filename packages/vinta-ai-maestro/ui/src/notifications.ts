@@ -1,11 +1,20 @@
 /**
  * §9.1's browser channel.
  *
- * The daemon already fires the OS channel from the `await_human` effect. This
+ * The daemon fires the OS channel from the journal as events are born. This
  * is the other half, and the two are deliberately independent: the OS one
  * covers a closed UI, this one covers a backgrounded tab, and neither is told
  * about the other. Both fire, because the failure mode of missing one is a
- * lane idle for hours (§9.1).
+ * lane idle for hours (§9.1). Both decide *what* to announce through the same
+ * attention projection (`src/attention/attention.ts`).
+ *
+ * **The page folds nothing.** `ui` keeps the projection over every run and
+ * authoring session and serves it as `/api/attention` and its stream
+ * (`attention-client.ts`). The page used to open one event socket per running
+ * run and fold the frames itself, guessing whether each run had a coordinator;
+ * now it is told what opened and what closed, by the process that knows.
+ * A snapshot is the state when the page connected: what is in it and was
+ * never shown lands in the inbox quietly, because it is not news to announce.
  *
  * **The journalled question is the delivery record.** There is no `notified`
  * flag anywhere — not in the journal, not on the wire, not here. A pause is
@@ -45,28 +54,37 @@
  */
 import { useSyncExternalStore } from 'react'
 import { z } from 'zod'
-import type { EventFrame } from '../../src/daemon/schemas.ts'
+import { ATTENTION_REASONS, type AttentionReason } from '../../src/attention/attention.ts'
+import type { AttentionChange, AttentionEntry } from '../../src/attention/feed.ts'
+import { serviceWorkerRegistration, setBadge } from './pwa.ts'
+import { inDesktopApp } from './token.ts'
 
-/** The whole vocabulary a body may carry, mirroring the daemon's OS channel. */
-export const NOTIFY_REASONS = ['waiting for the operator', 'gate failed', 'run finished'] as const
+/** The whole vocabulary a body may carry: the daemon's, so the two channels say the same things. */
+export const NOTIFY_REASONS = ATTENTION_REASONS
 
-export type NotifyReason = (typeof NOTIFY_REASONS)[number]
+export type NotifyReason = AttentionReason
+
+export type NotifyScope = 'node' | 'run' | 'session'
 
 export interface NotifyItem {
-  /** Identity of the thing being announced: run, node and the journalled pause. */
+  /** Identity of the thing being announced: the attention item's key. */
   readonly key: string
-  readonly runId: string
-  /** Null for a run-scoped notification. */
-  readonly nodeId: string | null
+  readonly scope: NotifyScope
+  /** The node, run or authoring session the body names. */
+  readonly id: string
+  /** The run a node belongs to, shown beside it. Null for anything else. */
+  readonly runId: string | null
+  /** The fragment route the notification opens (§10). Never carries a token. */
+  readonly route: string
   readonly reason: NotifyReason
 }
 
 /** One inbox row: the item, when it happened, and what became of it. */
 export interface InboxEntry extends NotifyItem {
-  /** The journalled event's timestamp — the run's clock, not the tab's. */
+  /** When the thing happened — the journal's or the session record's clock, not the tab's. */
   readonly at: number
   readonly read: boolean
-  /** A pause nobody has answered yet. Always false for what is not a pause. */
+  /** Still open: a question nobody answered, a round nobody reviewed. False once it closes. */
   readonly waiting: boolean
 }
 
@@ -80,29 +98,24 @@ export type BrowserChannel = NotificationPermission | 'unsupported' | 'insecure'
 
 const TITLE = 'vinta-ai-maestro'
 const SEEN_KEY = 'vinta-ai-maestro:notified'
-const INBOX_KEY = 'vinta-ai-maestro:inbox'
+// `v2` since inbox rows name a scope and a route: an older row would not parse,
+// and one that does not parse empties the whole list.
+const INBOX_KEY = 'vinta-ai-maestro:inbox:v2'
 const REMINDER_KEY = 'vinta-ai-maestro:reminder-ms'
 /** Bounded, because a long run parks many times and this is a browser's memory. */
 const SEEN_LIMIT = 500
 const INBOX_LIMIT = 200
 
-type StoredEvent = EventFrame['events'][number]
-
-/** Only the field the channel reads. The rest of the pause is the UI's job. */
-const QuestionEventSchema = z.object({ effect_id: z.string() })
-const AnsweredEventSchema = z.object({ effect_id: z.string() })
-/** A gate's verdict. The log stays where it is: this reads a status, never output. */
-const GateResultSchema = z.object({ gate: z.string(), status: z.string() })
-const StatusEventSchema = z.object({ status: z.string() })
-
-/** Past these a pause cannot still be pending, so its reminder stops. */
-const SETTLED: ReadonlySet<string> = new Set(['done', 'failed', 'blocked'])
+/** The kinds that stay open until someone acts, and so are what a reminder repeats. */
+const WAITING_KINDS: ReadonlySet<string> = new Set(['question', 'interview', 'review'])
 
 const InboxSchema = z.array(
   z.object({
     key: z.string(),
-    runId: z.string(),
-    nodeId: z.string().nullable(),
+    scope: z.enum(['node', 'run', 'session']),
+    id: z.string(),
+    runId: z.string().nullable(),
+    route: z.string(),
     reason: z.enum(NOTIFY_REASONS),
     at: z.number(),
     read: z.boolean(),
@@ -121,16 +134,22 @@ export interface NotifierState {
 
 const EMPTY: NotifierState = { inbox: [], unread: 0, reminderMs: 0, channel: 'unsupported' }
 
-/** `node p1: gate failed` — the whole body, and the only shape it takes. */
+/** `node p1: phase failed` — the whole body, and the only shape it takes. */
 export function notificationBody(item: NotifyItem): string {
-  const scope = item.nodeId === null ? 'run' : 'node'
-  return `${scope} ${identifier(item.nodeId ?? item.runId)}: ${item.reason}`
+  return `${item.scope} ${identifier(item.id)}: ${item.reason}`
 }
 
-/** The fragment route the notification opens: the node, or the run (§10). */
+/** The fragment route the notification opens (§10): the item's own, when it is one. */
 export function routeOf(item: NotifyItem): string {
-  const run = `#/runs/${encodeURIComponent(item.runId)}`
-  return item.nodeId === null ? run : `${run}/nodes/${encodeURIComponent(item.nodeId)}`
+  return /^#\/[A-Za-z0-9._/-]*$/.test(item.route) ? item.route : '#/'
+}
+
+/** The inbox's shape of an attention item. */
+export function notifyItemOf(entry: AttentionEntry): NotifyItem {
+  const { runId, nodeId, authoringId } = entry.scope
+  const [scope, id]: [NotifyScope, string] =
+    authoringId !== undefined ? ['session', authoringId] : nodeId !== undefined ? ['node', nodeId] : ['run', runId ?? '']
+  return { key: entry.key, scope, id, runId: scope === 'node' ? (runId ?? null) : null, route: entry.route, reason: entry.reason }
 }
 
 class Notifier {
@@ -163,61 +182,27 @@ class Notifier {
     return () => this.#listeners.delete(listener)
   }
 
-  /** Folds a frame's events into notifications. Called for every frame (§10). */
-  ingest(runId: string, events: readonly StoredEvent[]): void {
-    for (const event of events) {
-      if (event.type === 'run_ended') {
-        this.#raise({ key: `${runId}|run`, runId, nodeId: null, reason: 'run finished' }, event.ts)
-        continue
-      }
-      if (event.nodeId === null) continue
-      if (event.type === 'human_question') {
-        const parsed = QuestionEventSchema.safeParse(event.payload)
-        if (!parsed.success) continue
-        this.#raise(
-          {
-            key: pauseKey(runId, event.nodeId, parsed.data.effect_id),
-            runId,
-            nodeId: event.nodeId,
-            reason: 'waiting for the operator',
-          },
-          event.ts,
-          // The one notification that repeats, if the operator asked it to:
-          // a pause is unanswered until it is answered.
-          { pending: true },
-        )
-        continue
-      }
-      if (event.type === 'gate_result') {
-        const parsed = GateResultSchema.safeParse(event.payload)
-        if (!parsed.success || parsed.data.status === 'passed') continue
-        // Keyed by the event, not by the gate: a gate that fails, is fixed and
-        // fails again in a later round has failed twice, and saying so once
-        // would be the same silence this channel exists to prevent.
-        this.#raise(
-          { key: `${runId}|gate|${event.id}`, runId, nodeId: event.nodeId, reason: 'gate failed' },
-          event.ts,
-        )
-        continue
-      }
-      if (event.type === 'human_answered') {
-        const parsed = AnsweredEventSchema.safeParse(event.payload)
-        if (parsed.success) this.#settle(pauseKey(runId, event.nodeId, parsed.data.effect_id))
-        continue
-      }
-      if (event.type === 'node_status') {
-        const parsed = StatusEventSchema.safeParse(event.payload)
-        if (!parsed.success || !SETTLED.has(parsed.data.status)) continue
-        // The inbox too, not only this page's pending set: a pause raised
-        // before a reload is still listed as waiting until something says
-        // otherwise.
-        const keys = new Set(this.#pending.keys())
-        for (const entry of this.#state.inbox) if (entry.waiting) keys.add(entry.key)
-        for (const key of keys) {
-          const item = this.#pending.get(key) ?? this.#state.inbox.find((entry) => entry.key === key)
-          if (item?.runId === runId && item.nodeId === event.nodeId) this.#settle(key)
-        }
-      }
+  /**
+   * What is open as the page (re)connects to `/api/attention/events`.
+   *
+   * Nothing here is announced: it was open before this connection, so the OS
+   * channel has already said it. What the inbox has not seen yet lands there
+   * unread and waiting, so the inbox still lists everything that is. What the
+   * inbox thinks is waiting and the snapshot does not hold closed while the
+   * page was away.
+   */
+  snapshot(items: readonly AttentionEntry[]): void {
+    const open = new Set(items.map((item) => item.key))
+    for (const entry of this.#state.inbox) if (entry.waiting && !open.has(entry.key)) this.#settle(entry.key)
+    for (const key of [...this.#pending.keys()]) if (!open.has(key)) this.#settle(key)
+    for (const item of items) this.#raise(notifyItemOf(item), item.since, { pending: WAITING_KINDS.has(item.kind), quiet: true })
+  }
+
+  /** What opened (announced) and closed (settled) since the last snapshot or change. */
+  apply(changes: readonly AttentionChange[]): void {
+    for (const change of changes) {
+      if (change.type === 'closed') this.#settle(change.key)
+      else this.#raise(notifyItemOf(change.item), change.item.since, { pending: WAITING_KINDS.has(change.item.kind) })
     }
   }
 
@@ -300,16 +285,21 @@ class Notifier {
 
   // -------------------------------------------------------------------------
 
-  #raise(item: NotifyItem, at: number, options: { readonly pending?: boolean } = {}): void {
+  #raise(item: NotifyItem, at: number, options: { readonly pending?: boolean; readonly quiet?: boolean } = {}): void {
+    const waiting = options.pending === true
+    if (waiting && !this.#pending.has(item.key) && this.#state.inbox.some((entry) => entry.key === item.key && entry.waiting)) {
+      // Delivered before this page loaded and still open: the reminder resumes.
+      this.#pending.set(item.key, item)
+      this.#arm(item)
+    }
     if (this.#seen.has(item.key)) return
     this.#remember(item.key)
-    const waiting = options.pending === true
     if (waiting) {
       this.#pending.set(item.key, item)
       this.#arm(item)
     }
     this.#edit((inbox) => [{ ...item, at, read: false, waiting }, ...inbox.filter((entry) => entry.key !== item.key)])
-    this.#show(item)
+    if (options.quiet !== true) this.#show(item)
   }
 
   /**
@@ -317,6 +307,9 @@ class Notifier {
    * missing channel returns quietly — that is §10's degrade, not a failure.
    */
   #show(item: NotifyItem): void {
+    // Inside Maestro Desktop the app raises notifications for every project it
+    // has open, under its own name; the page raising them too would double them.
+    if (inDesktopApp()) return
     const api = notificationApi()
     if (api === null || api.permission === 'denied') return
     if (api.permission === 'granted') return this.#post(api, item)
@@ -338,6 +331,20 @@ class Notifier {
   }
 
   #post(api: typeof Notification, item: NotifyItem): void {
+    // An installed app's notifications go through its worker, which is what
+    // gives them the app's name and icon (Chrome 152+ on macOS), and its click
+    // comes back as a message (`pwa.ts`). The page's constructor is the rest.
+    const registration = serviceWorkerRegistration()
+    if (registration !== null) {
+      registration
+        .showNotification(TITLE, { body: notificationBody(item), tag: item.key, data: { route: routeOf(item), key: item.key } })
+        .catch(() => this.#construct(api, item))
+      return
+    }
+    this.#construct(api, item)
+  }
+
+  #construct(api: typeof Notification, item: NotifyItem): void {
     try {
       // `tag` is the pause: a reminder replaces its own notification in the
       // tray rather than stacking a fifth copy of the same sentence.
@@ -404,6 +411,7 @@ class Notifier {
   }
 
   #publish(patch: Partial<NotifierState>): void {
+    if (patch.unread !== undefined && patch.unread !== this.#state.unread) setBadge(patch.unread)
     this.#state = { ...this.#state, ...patch }
     for (const listener of this.#listeners) listener()
   }
@@ -421,10 +429,6 @@ export function useNotifications(): NotifierState {
 }
 
 // ---------------------------------------------------------------------------
-
-function pauseKey(runId: string, nodeId: string, effectId: string): string {
-  return `${runId}|${nodeId}|${effectId}`
-}
 
 /** Belt and braces: the body can carry no quoting and no path at all. */
 function identifier(value: string): string {

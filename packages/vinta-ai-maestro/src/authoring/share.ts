@@ -46,7 +46,8 @@ import type { AuthoringRecord, AuthoringSkill } from './wire.ts'
 
 const exec = promisify(execFile)
 
-const STAGE_OF: Record<AuthoringSkill, ShareStage> = {
+/** Project setup (`vinta-bootstrap-ai-tools`) is not a stage, so it has no share. */
+const STAGE_OF: Partial<Record<AuthoringSkill, ShareStage>> = {
   'create-spec': 'spec',
   'build-prototype': 'prototype',
   'plan-architecture': 'architecture',
@@ -125,8 +126,14 @@ export function scrubDetail(stderr: string): string {
   return redactText(tail)
 }
 
+export function isShareable(record: AuthoringRecord): boolean {
+  return STAGE_OF[record.skill] !== undefined
+}
+
 export function stageOf(record: AuthoringRecord): ShareStage {
-  return STAGE_OF[record.skill]
+  const stage = STAGE_OF[record.skill]
+  if (stage === undefined) throw new Error(`${record.skill} sessions have no share stage`)
+  return stage
 }
 
 const DATE_PREFIX = /^\d{4}-\d{2}-\d{2}-/
@@ -154,7 +161,7 @@ export class StageShares {
   }
 
   #record(id: string): AuthoringRecord | null {
-    return this.#options.sessions().find((record) => record.id === id) ?? null
+    return this.#options.sessions().find((record) => record.id === id && isShareable(record)) ?? null
   }
 
   // ---------------------------------------------------------------------------

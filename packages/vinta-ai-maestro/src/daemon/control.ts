@@ -86,6 +86,12 @@ export interface RunControl {
    * host that does not keep sessions.
    */
   freshSession?(nodeId: string, actor?: Actor, reason?: string): Operated
+  /**
+   * Leave the question the phase is parked on to a person: journals
+   * `question_deferred`, which is what notifies one (§9.1). The coordinator's
+   * verb; answers `ignored` when the phase is not parked on a question.
+   */
+  deferQuestion?(nodeId: string, actor?: Actor, reason?: string): Operated
   /** Stop the turn now without failing the phase: it is held, keeping its lane and its work. */
   interrupt?(nodeId: string, actor?: Actor, reason?: string): Operated
   /** Hand the phase to a crew member, or a harness and model, at the step it is at. */
@@ -415,7 +421,7 @@ export function runControl(
   }
   // Destructured off the prototype, so every forward re-binds `this` to the
   // scheduler: these are class methods reaching private state.
-  const { addContext, redirect, pause, resume, abortNode, question, retry, freshSession, interrupt, reassign, step, switchHarness } =
+  const { addContext, redirect, pause, resume, abortNode, question, retry, freshSession, deferQuestion, interrupt, reassign, step, switchHarness } =
     scheduler
   const own =
     operations.question ??
@@ -466,6 +472,14 @@ export function runControl(
         : {
             freshSession: (nodeId: string, actor?: Actor, reason?: string) =>
               freshSession.call(scheduler, nodeId, actor, reason),
+          }),
+    ...(operations.deferQuestion !== undefined
+      ? { deferQuestion: operations.deferQuestion }
+      : deferQuestion === undefined
+        ? {}
+        : {
+            deferQuestion: (nodeId: string, actor?: Actor, reason?: string) =>
+              deferQuestion.call(scheduler, nodeId, actor, reason),
           }),
     // The phase-control verbs: optional like `retry`, refused by a host
     // without them rather than faked.

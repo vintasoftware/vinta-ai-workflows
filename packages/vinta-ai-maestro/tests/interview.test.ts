@@ -49,6 +49,7 @@ const EXAMPLE = join(
   'examples',
   'round-01.json',
 )
+const BOOTSTRAP_EXAMPLES = join(REPO_ROOT, 'skills', 'vinta-bootstrap-ai-tools', 'resources', 'examples')
 
 const temps: string[] = []
 const makeTemp = (): string => {
@@ -164,6 +165,27 @@ describe('the interview documents', () => {
       expect(parsed.data.groups[0]?.decisions[0]?.required).toBe(true)
       expect(parsed.data.groups[0]?.decisions[0]?.waivable).toBe(true)
     }
+  })
+
+  it('accept the example rounds the bootstrap skill ships', () => {
+    const parse = (file: string) =>
+      InterviewRoundSchema.parse(JSON.parse(readFileSync(join(BOOTSTRAP_EXAMPLES, file), 'utf8')) as unknown)
+    const questions = parse('round-02.json')
+    expect(questions.interview.skill).toBe('vinta-bootstrap-ai-tools')
+    expect(questions.kind).toBe('questions')
+    const readback = parse('readback.json')
+    expect(readback.kind).toBe('readback')
+    expect(readback.summary).toBeDefined()
+    // The read-back's one decision is the four-way confirm every interview ends on.
+    const confirm = readback.groups.flatMap((group) => group.decisions)
+    expect(confirm).toHaveLength(1)
+    expect(confirm[0]?.input.type).toBe('confirm')
+    expect(confirm[0]?.input.options?.map((option) => option.label)).toEqual([
+      'Looks good',
+      "Some corrections (I'll list)",
+      'More to clarify',
+      'Stop, rethink',
+    ])
   })
 
   it('refuse an explainer that names both inline markdown and a path, and a path outside docs', () => {

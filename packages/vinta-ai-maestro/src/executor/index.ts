@@ -8,10 +8,14 @@ export {
 export {
   createOsNotifier,
   notificationBody,
+  notifyChannel,
+  notifyDetailFrom,
   notifyReason,
+  NOTIFY_DETAIL_ENV,
   NOTIFY_REASONS,
   type Notification,
   type Notifier,
+  type NotifyDetail,
   type NotifyReason,
 } from './notify.ts'
 export {

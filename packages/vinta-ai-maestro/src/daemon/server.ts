@@ -31,6 +31,7 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
+import type { AttentionFeed } from '../attention/feed.ts'
 import type { AuthoringHost } from '../authoring/host.ts'
 import type { Journal } from '../journal/journal.ts'
 import { errorFields, nullLogger, type Logger } from '../log/index.ts'
@@ -91,6 +92,8 @@ export interface DaemonOptions {
   readonly authoring?: AuthoringHost
   /** §25's paired devices, for the `ui`. Told where the listener bound once it has. */
   readonly devices?: DeviceRegistry
+  /** §9.1's project-wide attention feed, for the `ui`. Enables `/api/attention` and the attention token. */
+  readonly attention?: AttentionFeed
 }
 
 export interface Daemon {
@@ -111,6 +114,11 @@ export interface Daemon {
    * `api.ts`). Never logged.
    */
   readonly agentToken: string
+  /**
+   * The read-only attention token: `GET /api/attention` and its stream, and
+   * nothing else. Minted only when `attention` was supplied. Never logged.
+   */
+  readonly attentionToken: string | null
   /** Makes a run reachable. Runs are registered as they start. */
   register(run: DaemonRun): void
   /**
@@ -133,6 +141,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const token = options.token ?? createToken()
   const coordinatorToken = createToken()
   const agentToken = createToken()
+  const attentionToken = options.attention === undefined ? null : createToken()
   const log = options.logger ?? nullLogger()
   const runs = new Map<string, DaemonRun>()
   // Read through a getter below, so `acceptRuns` after boot is visible to a
@@ -166,6 +175,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     ...(options.upstream === undefined ? {} : { upstream: options.upstream }),
     ...(options.authoring === undefined ? {} : { authoring: options.authoring }),
     ...(options.devices === undefined ? {} : { devices: options.devices }),
+    ...(options.attention === undefined || attentionToken === null
+      ? {}
+      : { attention: options.attention, attentionToken }),
   })
   const stream = new EventStream(options.journal, options.pollMs ?? DEFAULT_POLL_MS)
   const sockets = new WebSocketServer({ noServer: true })
@@ -250,6 +262,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     token,
     coordinatorToken,
     agentToken,
+    attentionToken,
     register(run: DaemonRun): void {
       runs.set(run.runId, run)
       log.info('daemon.run_registered', { run: run.runId })

@@ -10,6 +10,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { formatDoctorReport, runDoctor, type DoctorOptions } from '../doctor/index.ts'
+import { runProjectDoctor } from '../doctor/project.ts'
 import { AGENT_PERMISSIONS, DEFAULT_PERMISSION, isAgentPermission } from '../harness/permissions.ts'
 import { loadSystemOne, SystemOneConfigError, type SystemOne } from '../system-one/config.ts'
 import { laneRootFor } from './paths.ts'
@@ -19,6 +20,15 @@ import { FAILED, OK, USAGE, loadWorkflow, type Io } from './io.ts'
 export const DOCTOR_USAGE = `usage: vinta-ai-maestro doctor <workflow.json> [--repo <dir>] [--resume <run-id>]
                                 [--permission <mode>] [--system-one <config.json>]
                                 [--codegen]
+       vinta-ai-maestro doctor --project [--repo <dir>] [--json]
+
+  --project        Check the project rather than a run: a git repository, a
+                   valid .vinta-ai-workflows.yaml, the foundation skills, skills
+                   rendered for a plan-execution unit this maestro runs, and at
+                   least one coding agent's CLI installed and logged in. Reads,
+                   never writes. Maestro Desktop runs it when a project is
+                   added and opened.
+  --json           Print the report as one JSON object.
 
   --repo <dir>     The project checkout the lanes will be worktrees of.
                    Defaults to the current directory.
@@ -57,11 +67,31 @@ export async function doctorCommand(
         permission: { type: 'string' },
         'system-one': { type: 'string' },
         codegen: { type: 'boolean' },
+        project: { type: 'boolean' },
+        json: { type: 'boolean' },
       },
       allowPositionals: true,
     })
   } catch {
     io.err(DOCTOR_USAGE)
+    return USAGE
+  }
+
+  if (parsed.values.project === true) {
+    if (parsed.positionals.length > 0) {
+      io.err(DOCTOR_USAGE)
+      return USAGE
+    }
+    const report = await runProjectDoctor({
+      repoPath: resolve(parsed.values.repo ?? process.cwd()),
+      ...(overrides.bins === undefined ? {} : { bins: overrides.bins }),
+    })
+    if (parsed.values.json === true) io.out(JSON.stringify(report))
+    else io.out(formatDoctorReport({ checks: report.checks, ok: report.ok, exitCode: report.ok ? 0 : 1 }))
+    return report.ok ? OK : FAILED
+  }
+  if (parsed.values.json === true) {
+    io.err('vinta-ai-maestro: --json is for doctor --project')
     return USAGE
   }
 
@@ -109,6 +139,7 @@ export async function doctorCommand(
     permission,
     ...(systemOne === undefined ? {} : { systemOne }),
     ...(parsed.values.codegen === true ? { codegen: true } : {}),
+    notifications: true,
     ...overrides,
   })
 

@@ -29,6 +29,11 @@ export const RECORDED: ReadonlySet<StageName> = new Set([
   'demo',
 ])
 
+/** Whether `stage` is recorded in this run: with Maestro Desktop, the setup is too. */
+export function isRecorded(stage: StageName, state: State): boolean {
+  return RECORDED.has(stage) || (stage === 'bootstrap' && state.desktop !== undefined)
+}
+
 export interface StageRecord {
   status: 'done' | 'failed' | 'skipped'
   startedAt: string
@@ -50,6 +55,21 @@ export interface State {
   project: string
   stages: Partial<Record<StageName, StageRecord>>
   maestroTarball?: string
+  /** The packed `vinta-ai-maestro-tab`, which the prototype viewer's Maestro tab comes from. */
+  tabTarball?: string
+  /**
+   * Set when the run goes through Maestro Desktop (`run --desktop`): the app
+   * adds and opens the project, and the setup runs as maestro's hosted
+   * bootstrap on the page instead of a headless agent.
+   */
+  desktop?: {
+    /** The debug build with the e2e driver, from the source checkout. */
+    binary: string
+    /** The app's id for the project, once it has been added. */
+    projectId?: string
+  }
+  /** The hosted bootstrap session, when Maestro Desktop set the project up. */
+  setup?: { session: string; rounds: number }
   spec?: { session: string; rounds: number; path: string }
   prototype?: { session: string; rounds: number; folder: string; feedbackSent: boolean }
   architecture?: {

@@ -489,6 +489,8 @@ describe('a device token', () => {
     ['POST', `/api/runs/${RUN_ID}/gates`, { gate: 'unit', holderNode: 'a' }],
     ['POST', `/api/runs/${RUN_ID}/permission`, {}],
     ['POST', `/api/runs/${RUN_ID}/guard`, {}],
+    ['POST', '/api/open-link', {}],
+    ['POST', '/api/authoring/setup/install', { tool: 'claude-code', apply: false }],
   ]
 
   it('reaches the reads and the §9 operations the operator does', async () => {
@@ -595,6 +597,9 @@ describe('deviceMayReach', () => {
     expect(deviceMayReach('GET', '/api/workflows/x')).toBe(true)
     expect(deviceMayReach('POST', '/api/runs/r/gates/g/invalidate')).toBe(true)
     expect(deviceMayReach('POST', '/api/runs/r/nodes/a/answer')).toBe(true)
+    expect(deviceMayReach('POST', '/api/open-link')).toBe(false)
+    expect(deviceMayReach('POST', '/api/authoring/setup/install')).toBe(false)
+    expect(deviceMayReach('GET', '/api/attention')).toBe(true)
   })
 })
 

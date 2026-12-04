@@ -3702,6 +3702,50 @@ describe('§9 take over', () => {
 // 9: §9.1's question, journalled with the pause
 // ---------------------------------------------------------------------------
 
+describe('the coordinator leaves a question to a person', () => {
+  const asking = {
+    states: [
+      {
+        id: 'gate',
+        name: 'Gate',
+        position: { x: 0, y: 0 },
+        onEnter: [{ id: 'e-ask', definitionId: 'await_human', params: { question: 'Ship?', kind: 'confirm' } }],
+      },
+      { id: 'done', name: 'Done', position: { x: 200, y: 0 }, data: { outcome: 'done' } },
+    ],
+    transitions: [{ id: 't-done', from: 'gate', to: 'done', guard: 'human.answer == true' }],
+    initialStateIds: ['gate'],
+    finalStateIds: ['done'],
+  }
+
+  it('journals question_deferred for the open question and leaves the node parked', async () => {
+    const r = rig(makeWorkflow([node('a')], { pipelines: { asking }, pipeline: 'asking' }))
+    const running = r.scheduler.run()
+    await until(() => r.scheduler.statuses['a'] === 'awaiting_human', 'node a to park')
+
+    expect(r.scheduler.deferQuestion('a', 'coordinator', 'the spec leaves it open')).toBe('delivered')
+    expect(r.journal.events('run-1').find((event) => event.type === 'question_deferred')?.payload).toEqual({
+      effect_id: 'e-ask',
+      by: 'coordinator',
+      reason: 'the spec leaves it open',
+    })
+    // Still parked: only an answer moves it.
+    expect(r.journal.pendingQuestion('run-1', 'a')?.effectId).toBe('e-ask')
+    expect(r.scheduler.statuses['a']).toBe('awaiting_human')
+
+    r.scheduler.answer('a', { human: { answer: true } })
+    expect((await running).statuses).toEqual({ a: 'done' })
+    expectDrained(r)
+  })
+
+  it('ignores a defer for a node that is not parked on a question', async () => {
+    const r = rig(makeWorkflow([node('a')]))
+    await r.scheduler.run()
+    expect(r.scheduler.deferQuestion('a', 'coordinator', 'nothing to defer')).toBe('ignored')
+    expect(r.journal.events('run-1').some((event) => event.type === 'question_deferred')).toBe(false)
+  })
+})
+
 describe('human gates journal their question', () => {
   it('journals the whole question shape from the effect params, and the answer', async () => {
     const asking = {

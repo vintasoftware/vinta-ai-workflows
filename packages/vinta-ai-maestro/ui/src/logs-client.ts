@@ -12,9 +12,8 @@
  * names the endpoint and the status and nothing else.
  */
 import { LogPageSchema, type LogPage } from '../../src/daemon/schemas.ts'
+import { currentToken } from './token.ts'
 
-/** Mirrors `main.tsx`: the token is in the page's query string and read once. */
-const TOKEN_QUERY = 'token'
 
 export interface LogQuery {
   /** A cursor from a previous page. Absent asks for the tail. */
@@ -53,6 +52,6 @@ export function createLogsClient(origin: string, token: string): LogsClient {
 export function pageLogsClient(): LogsClient {
   return createLogsClient(
     location.origin,
-    new URLSearchParams(location.search).get(TOKEN_QUERY) ?? '',
+    currentToken(),
   )
 }

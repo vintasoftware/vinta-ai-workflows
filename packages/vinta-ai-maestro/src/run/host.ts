@@ -565,6 +565,9 @@ export async function provision(options: ProvisionOptions): Promise<HostWiring> 
     workflow,
     runId,
     journal,
+    // `startRun` watches the journal for what a person is needed for; the
+    // executor's own pause and failure notifications would say it twice.
+    attentionWatched: true,
     integrator,
     integrationPath,
     laneRoot,

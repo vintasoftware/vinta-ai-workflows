@@ -24,7 +24,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
-    "typecheck": "tsc -p tsconfig.json && tsc -p ui/tsconfig.json && tsc -p prototype-lab/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p ui/tsconfig.json",
     "test": "vitest run",
     "ui:dev": "vite --config ui/vite.config.ts",
     "ui:build": "vite build --config ui/vite.config.ts",
@@ -50,6 +50,7 @@
     "mermaid": "11.12.2",
     "node-pty": "^1.1.0",
     "uqr": "^0.1.3",
+    "vinta-ai-maestro-tab": "workspace:*",
     "ws": "^8.21.3",
     "yaml": "^2.9.0",
     "zod": "^4.6.7"

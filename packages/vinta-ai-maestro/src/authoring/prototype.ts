@@ -18,7 +18,7 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-import { type ChatEntry, ChatEntrySchema, TAB_IMPORT } from './prototype-wire.ts'
+import { type ChatEntry, ChatEntrySchema, LEGACY_TAB_IMPORT, TAB_IMPORT } from './prototype-wire.ts'
 import { sessionDir } from './record.ts'
 import type { PROTOTYPE_SETUP_REFUSALS } from './wire.ts'
 
@@ -128,7 +128,8 @@ export function hasMaestroTab(repoDir: string): boolean {
   const rel = tabs === null ? null : insideRepo(repoDir, tabs)
   if (rel === null) return false
   try {
-    return readFileSync(join(repoDir, ...rel.split('/')), 'utf8').includes(TAB_IMPORT)
+    const module = readFileSync(join(repoDir, ...rel.split('/')), 'utf8')
+    return module.includes(TAB_IMPORT) || module.includes(LEGACY_TAB_IMPORT)
   } catch {
     return false
   }

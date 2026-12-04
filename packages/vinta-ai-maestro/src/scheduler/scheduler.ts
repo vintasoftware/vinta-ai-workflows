@@ -2115,6 +2115,26 @@ export class Scheduler {
     return this.#operation(state, 'resume', undefined, 'ignored', actor, reason)
   }
 
+  /**
+   * Leaves the question the node is parked on to a person (§9.1). Nothing
+   * about the node changes — it stays parked, and only an answer moves it —
+   * but `question_deferred` is the moment a person is told, so the
+   * coordinator calls this rather than only saying so in its own conversation.
+   */
+  deferQuestion(nodeId: string, actor: Actor = 'coordinator', reason?: string): OperatorDelivery {
+    const state = this.#stateOf(nodeId)
+    const pending = this.#options.journal.pendingQuestion(this.#options.runId, nodeId)
+    if (pending === undefined) return this.#operation(state, 'defer', undefined, 'ignored', actor, reason)
+    this.#options.journal.append({
+      runId: this.#options.runId,
+      nodeId,
+      type: 'question_deferred',
+      payload: { effect_id: pending.effectId, by: actor, ...(reason === undefined ? {} : { reason }) },
+    })
+    this.#log.info('node.question_deferred', { node: nodeId, by: actor })
+    return this.#operation(state, 'defer', undefined, 'delivered', actor, reason)
+  }
+
   freshSession(nodeId: string, actor: Actor = 'operator', reason?: string): OperatorDelivery {
     const state = this.#stateOf(nodeId)
     if (this.#settledNode(state)) return this.#operation(state, 'fresh', undefined, 'ignored', actor, reason)

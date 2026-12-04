@@ -44,6 +44,7 @@
  * wrote and `vinta-ai-maestro run` is pointed at. Neither is passed separately, so
  * they cannot come to disagree about which checkout is open.
  */
+import { closeSync, writeSync } from 'node:fs'
 import { hostname, networkInterfaces } from 'node:os'
 import { basename, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -72,6 +73,10 @@ import { launchJob, liveJob, type LaunchResult } from '../job/job.ts'
 import { errorFields, installCrashHandlers, nullLogger, redactValue, type Logger } from '../log/index.ts'
 import { reportLogFailures, toLogSetup, type LogValues } from './logging.ts'
 import { claimUi, removeUiRecord, uiRecordPath, type UiRecord } from './ui-record.ts'
+import { portInUse, uiPortCandidates, UI_PORT_ENV } from './ui-port.ts'
+import { createOsAttentionSink } from '../attention/sink.ts'
+import { AttentionFeed } from '../attention/feed.ts'
+import type { Notifier } from '../executor/notify.ts'
 import { installedVersion, RUNNING_VERSION } from '../version.ts'
 import { ClaudeCodeAdapter } from '../harness/claude-code.ts'
 import type { AgentPermission } from '../harness/permissions.ts'
@@ -80,6 +85,7 @@ import type { Workflow } from '../types.ts'
 import { loadProjectConfig } from '../config/project-config.ts'
 import { resolveWorkflow } from '../config/resolve.ts'
 import { AuthoringHost } from '../authoring/host.ts'
+import { workflowsCliFrom } from '../authoring/install.ts'
 import { PrototypeServers } from '../authoring/prototype-server.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { storeFor } from './paths.ts'
@@ -95,6 +101,7 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
                            [--harness-profile <name>]
                            [--log-level <debug|info|warn|error>] [--log-stderr]
                            [--log-detail <kind|message>]
+                           [--notify <os|off>] [--handshake-fd <n>]
        vinta-ai-maestro serve …   (the same command)
 
   Serves the browser UI for every run in this project and prints the URL to
@@ -112,7 +119,25 @@ export const SERVE_USAGE = `usage: vinta-ai-maestro ui [--repo <dir>] [--host <h
                  warns, because the token in that URL is the only thing standing
                  between the run — transcripts, diffs, gate logs — and anyone
                  who can reach the port.
-  --port <n>     Defaults to 0 — an OS-assigned port, printed with the URL.
+  --port <n>     Defaults to a port derived from the project's path, so the
+                 same project comes back on the same origin and a browser
+                 keeps its notification permission and inbox across restarts.
+                 A taken port moves on to the next few, then to an OS-assigned
+                 one. --port 0 is always OS-assigned. ${UI_PORT_ENV}
+                 sets one port for every project.
+  --notify <os|off>
+                 Where authoring sessions' notifications go. Defaults to os,
+                 the system's own notifications. off sends none: Maestro
+                 Desktop passes it, because it raises them itself from
+                 /api/attention.
+  --handshake-fd <n>
+                 For Maestro Desktop. Instead of printing the URL with its
+                 token, write one JSON line to file descriptor n — the URL, the
+                 operator token and the read-only attention token — and close
+                 it. Nothing secret is printed. n is 3 or more, or 1 when
+                 stdout is a pipe (Windows and WSL, where no other descriptor
+                 reaches the parent); the line is then the only one on
+                 stdout that is JSON.
   --announce     Publish this ui on the local network over multicast DNS
                  (_vinta-maestro._tcp), so the Maestro app on a phone or
                  tablet can find it. The record carries the project's name,
@@ -260,6 +285,47 @@ export function toBind(values: BindValues, io: Io): Bind | null {
 }
 
 /**
+ * What `ui --handshake-fd` hands its parent (Maestro Desktop): one JSON line.
+ * `v` is the handshake's own version, so the app can refuse a `ui` it does not
+ * understand rather than misread it.
+ */
+export interface UiHandshake {
+  readonly v: 1
+  readonly url: string
+  readonly token: string
+  readonly attentionToken: string | null
+  readonly pid: number
+  readonly version: string
+}
+
+export function handshakeOf(daemon: Daemon): UiHandshake {
+  return {
+    v: 1,
+    url: daemon.url,
+    token: daemon.token,
+    attentionToken: daemon.attentionToken,
+    pid: process.pid,
+    version: RUNNING_VERSION,
+  }
+}
+
+/**
+ * Writes the handshake to `fd` and closes it. The descriptor is a pipe the
+ * parent opened for this one line; closing it is how the parent knows the line
+ * is whole. False when the descriptor is not there.
+ */
+export function writeHandshake(fd: number, handshake: UiHandshake): boolean {
+  try {
+    writeSync(fd, `${JSON.stringify(handshake)}\n`)
+    // Stdout stays open: the rest of what `ui` prints follows the line.
+    if (fd >= 3) closeSync(fd)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * The only place a token is ever written. One line, on stdout, labelled as the
  * secret it is.
  */
@@ -345,6 +411,14 @@ export interface ServeDeps {
   readonly installedVersion?: () => string | null
   /** Stands in for `announceService`, so a test publishes nothing on its network. */
   readonly announce?: (options: AnnounceOptions) => Announcement
+  /** How often `/api/attention` re-reads the journal. Tests shorten it. */
+  readonly attentionPollMs?: number
+  /** Whether stdout is a terminal, which `--handshake-fd 1` refuses. Tests set it. */
+  readonly stdoutIsTty?: boolean
+  /** Stands in for writing the `--handshake-fd` line, so a test can read it. */
+  readonly handshake?: (fd: number, handshake: UiHandshake) => boolean
+  /** Where authoring sessions' attention goes. Defaults to the OS channel; `null` announces nothing. */
+  readonly notifier?: Notifier | null
 }
 
 /**
@@ -364,6 +438,8 @@ export function alreadyServedMessage(repoPath: string, holder: UiRecord): string
 
 /** How often a `ui` checks whether the package under it was replaced. */
 const VERSION_CHECK_MS = 60_000
+/** How often `ui` re-reads the journal for `/api/attention` (§9.1). */
+const ATTENTION_POLL_MS = 1_000
 
 export async function serveCommand(
   argv: readonly string[],
@@ -392,6 +468,8 @@ export async function serveCommand(
         'log-detail': { type: 'string' },
         announce: { type: 'boolean' },
         pair: { type: 'boolean' },
+        notify: { type: 'string' },
+        'handshake-fd': { type: 'string' },
       },
       allowPositionals: true,
     })
@@ -401,6 +479,23 @@ export async function serveCommand(
   }
   if (parsed.positionals.length > 0) {
     io.err(SERVE_USAGE)
+    return USAGE
+  }
+  const notify = parsed.values.notify ?? 'os'
+  if (notify !== 'os' && notify !== 'off') {
+    io.err('vinta-ai-maestro: --notify must be os or off')
+    return USAGE
+  }
+  const handshakeFd = parsed.values['handshake-fd'] === undefined ? null : Number(parsed.values['handshake-fd'])
+  // A descriptor of its own (3 and up) is the norm. Stdout (1) is allowed only
+  // when it is a pipe: on Windows, and through `wsl.exe`, no other descriptor
+  // reaches the parent. A terminal is never handed the token.
+  const stdoutIsTty = deps.stdoutIsTty ?? process.stdout.isTTY === true
+  if (
+    handshakeFd !== null &&
+    (!Number.isInteger(handshakeFd) || (handshakeFd < 3 && !(handshakeFd === 1 && !stdoutIsTty)))
+  ) {
+    io.err('vinta-ai-maestro: --handshake-fd must be 3 or more, or 1 when stdout is a pipe')
     return USAGE
   }
 
@@ -446,8 +541,15 @@ export async function serveCommand(
     storeRoot: storeFor(bind.repoPath),
     permission: policy.permission,
     logger: log,
+    // §21.6: Maestro Desktop hands the `ui` its bundled vinta-ai-workflows CLI.
+    workflowsCli: workflowsCliFrom(process.env),
     // §22.4: each prototype server's token is a secret like the daemon's own.
     prototypeServers: new PrototypeServers({ onSecret: redactValue, logger: log }),
+    // §9.1: an interview round, a review, a stall or a failure reaches the OS.
+    // `--notify off`: Maestro Desktop raises them from `/api/attention` instead.
+    ...(deps.notifier === null || notify === 'off'
+      ? {}
+      : { attention: createOsAttentionSink({ ...(deps.notifier === undefined ? {} : { notifier: deps.notifier }), logger: log }) }),
   })
   authoring.recover()
   const project = basename(bind.repoPath)
@@ -459,38 +561,69 @@ export async function serveCommand(
     logger: log,
     onSecret: redactValue,
   })
-  let daemon: Daemon
-  try {
-    daemon = await startDaemon({
-      journal,
-      logger: log,
-      // The daemon's own `--host` warning (§11). Routed to stderr; it names the
-      // host and, by contract, never the token.
-      warn: (message) => io.err(message),
-      monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
-      authoring,
-      devices,
-      // A live run's traffic goes to its job. Read per request, so a run
-      // started — or ended — after this process came up is routed correctly
-      // without anyone telling it.
-      upstream: (runId) => {
-        const job = liveJob(bind.repoPath, runId)
-        return job === null ? null : { url: job.url, token: job.token }
-      },
-      ...(bind.host === undefined ? {} : { host: bind.host }),
-      ...(bind.port === undefined ? {} : { port: bind.port }),
-    })
-  } catch (error) {
-    log.error('serve.bind_failed', {
-      host: bind.host ?? '127.0.0.1',
-      port: bind.port ?? 0,
-      ...errorFields(error),
-    })
+  // §9.1: what is waiting on a person across every run and session, for
+  // `/api/attention`. A run's coordinator is whatever its live job says; a run
+  // with no job has none, so the questions it held are a person's.
+  const attention = new AttentionFeed({
+    journal,
+    coordinatorOf: (runId) => {
+      const job = liveJob(bind.repoPath, runId)
+      return job !== null && job.coordinator !== false
+    },
+    authoring: () => authoring.list(),
+  })
+  attention.start(deps.attentionPollMs ?? ATTENTION_POLL_MS)
+  // §10: the same project comes back on the same origin, so a browser's
+  // permission, inbox and installed app survive a restart (`ui-port.ts`).
+  const ports = bind.port === undefined ? uiPortCandidates(bind.repoPath) : [bind.port]
+  let daemon: Daemon | null = null
+  let lastPort = ports[0] ?? 0
+  for (const port of ports) {
+    lastPort = port
+    try {
+      daemon = await startDaemon({
+        journal,
+        logger: log,
+        // The daemon's own `--host` warning (§11). Routed to stderr; it names the
+        // host and, by contract, never the token.
+        warn: (message) => io.err(message),
+        monitorFor: monitorFactory(journal, bind.repoPath, policy.permission),
+        authoring,
+        attention,
+        devices,
+        // A live run's traffic goes to its job. Read per request, so a run
+        // started — or ended — after this process came up is routed correctly
+        // without anyone telling it.
+        upstream: (runId) => {
+          const job = liveJob(bind.repoPath, runId)
+          return job === null ? null : { url: job.url, token: job.token }
+        },
+        ...(bind.host === undefined ? {} : { host: bind.host }),
+        port,
+      })
+      break
+    } catch (error) {
+      // A taken stable port moves on to the next candidate; anything else, or
+      // the port the operator named, is the failure it looks like.
+      if (portInUse(error) && port !== ports[ports.length - 1]) {
+        log.info('serve.port_taken', { port })
+        continue
+      }
+      log.error('serve.bind_failed', {
+        host: bind.host ?? '127.0.0.1',
+        port,
+        ...errorFields(error),
+      })
+      break
+    }
+  }
+  if (daemon === null) {
+    attention.stop()
     reportLogFailures(logging.sink, io)
     journal.close()
     removeUiRecord(bind.repoPath, process.pid)
     // Identifiers only: the host and port the operator asked for, no internals.
-    io.err(`vinta-ai-maestro: could not bind ${bind.host ?? '127.0.0.1'}:${bind.port ?? 0}`)
+    io.err(`vinta-ai-maestro: could not bind ${bind.host ?? '127.0.0.1'}:${lastPort}`)
     return FAILED
   }
 
@@ -499,6 +632,7 @@ export async function serveCommand(
   redactValue(daemon.token)
   redactValue(daemon.coordinatorToken)
   redactValue(daemon.agentToken)
+  if (daemon.attentionToken !== null) redactValue(daemon.attentionToken)
   authoring.setDaemonUrl(daemon.url)
 
   daemon.acceptRuns(
@@ -522,7 +656,14 @@ export async function serveCommand(
     onFatal: () => {},
   })
 
-  announce(daemon, io, deps.fragment)
+  if (handshakeFd === null) {
+    announce(daemon, io, deps.fragment)
+  } else {
+    // On stdout the handshake is a line of its own, the only one starting `{"v":`.
+    const sent = (deps.handshake ?? writeHandshake)(handshakeFd, handshakeOf(daemon))
+    if (!sent) log.error('serve.handshake_failed', { fd: handshakeFd })
+    io.out(`vinta-ai-maestro: daemon listening on ${daemon.url} (handed to the parent process)`)
+  }
   io.out(`Daemon log: ${logging.path}`)
 
   let announcement: Announcement | null = null
@@ -568,6 +709,7 @@ export async function serveCommand(
     await announcement?.stop().catch((error: unknown) => log.warn('serve.announce_stop_failed', errorFields(error)))
     removeUiRecord(bind.repoPath, process.pid)
     uninstallCrashHandlers()
+    attention.stop()
     await authoring.shutdown()
     await daemon.close()
     log.info('serve.stopped')

@@ -516,6 +516,10 @@ const DEVICE_DENIED: readonly { readonly method: string | null; readonly path: R
   { method: null, path: /^\/api\/runs\/[^/]+\/leases(?:\/.*)?$/i },
   { method: 'POST', path: /^\/api\/runs\/[^/]+\/gates\/?$/i },
   { method: null, path: /^\/api\/runs\/[^/]+\/(?:permission|guard)\/?$/i },
+  // A one-time page link redeems to the operator token, so asking for one is asking for that token.
+  { method: null, path: /^\/api\/open-link\/?$/i },
+  // Installing the bootstrap skills writes the project's configuration, like PUT /api/settings.
+  { method: 'POST', path: /^\/api\/authoring\/setup\/install\/?$/i },
 ]
 
 export const DEVICE_SELF_PATH = '/api/devices/self'

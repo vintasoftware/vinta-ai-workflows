@@ -3,7 +3,9 @@
  * project from its template and installs this checkout's maestro and skills
  * into it, and
  * `bootstrap` has a headless agent run the bootstrap skills there, answering
- * their interviews from the scenario.
+ * their interviews from the scenario. With Maestro Desktop (`--desktop`) the
+ * page installs the skills and maestro hosts the bootstrap instead
+ * (`flow.ts`'s `setupStage`), and only the checks here are shared.
  */
 
 import { spawn } from 'node:child_process'
@@ -17,7 +19,7 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import type { Scenario } from './scenario.ts'
 import { childEnv, killGroup, type Log, run, track } from './shell.ts'
@@ -56,29 +58,48 @@ export async function commitAll(
   return true
 }
 
-export async function packMaestro(source: string, workdir: string, log: Log): Promise<string> {
-  const maestro = join(source, 'packages', 'vinta-ai-maestro')
+/**
+ * Builds and packs one of the source checkout's packages into the work
+ * directory's `vendor/`. `prepack` runs the build, so a pack is never of
+ * stale output.
+ */
+async function packPackage(
+  source: string,
+  workdir: string,
+  name: 'vinta-ai-maestro' | 'vinta-ai-maestro-tab',
+  log: Log,
+): Promise<string> {
   const vendor = join(workdir, 'vendor')
   mkdirSync(vendor, { recursive: true })
-  log.info('building and packing vinta-ai-maestro from the source checkout')
-  // `prepack` runs the build, so a pack is never of stale output.
+  log.info(`building and packing ${name} from the source checkout`)
   await run('pnpm', ['pack', '--pack-destination', vendor], {
-    cwd: maestro,
+    cwd: join(source, 'packages', name),
     logFile: log.file('prepare.log'),
     timeoutMs: 15 * 60_000,
   })
-  const tarball = readdirSync(vendor).find((name) => /^vinta-ai-maestro-.+\.tgz$/.test(name))
-  if (tarball === undefined)
-    throw new Error(`pnpm pack left no vinta-ai-maestro tarball in ${vendor}`)
+  // `vinta-ai-maestro-` alone would also match the tab's tarball.
+  const pattern = new RegExp(`^${name}-\\d.*\\.tgz$`)
+  const tarball = readdirSync(vendor).find((file) => pattern.test(file))
+  if (tarball === undefined) throw new Error(`pnpm pack left no ${name} tarball in ${vendor}`)
   return join(vendor, tarball)
+}
+
+export function packMaestro(source: string, workdir: string, log: Log): Promise<string> {
+  return packPackage(source, workdir, 'vinta-ai-maestro', log)
+}
+
+/** The prototype viewer's Maestro tab, published beside maestro and never on npm before a release. */
+export function packTab(source: string, workdir: string, log: Log): Promise<string> {
+  return packPackage(source, workdir, 'vinta-ai-maestro-tab', log)
 }
 
 export async function prepare(
   scenario: Scenario,
   source: string,
   project: string,
-  tarball: string,
+  tarballs: { maestro: string; tab: string },
   log: Log,
+  { installSkills }: { installSkills: boolean },
 ): Promise<void> {
   const logFile = log.file('prepare.log')
   const npm = (args: readonly string[], timeoutMs = 10 * 60_000) =>
@@ -104,21 +125,26 @@ export async function prepare(
   await git(project, ['config', 'commit.gpgsign', 'false'], log)
   await commitAll(project, 'chore: React Router template with Vitest', log)
 
-  log.info('installing the packed maestro and prototype-lab')
+  log.info('installing the packed maestro, its prototype-lab tab, and prototype-lab')
   const vendored = join(project, '.vendor')
   mkdirSync(vendored, { recursive: true })
-  const name = tarball.split('/').at(-1) ?? 'vinta-ai-maestro.tgz'
-  cpSync(tarball, join(vendored, name))
-  await npm(['install', '--save-dev', `./.vendor/${name}`, PROTOTYPE_LAB])
+  const local = [tarballs.maestro, tarballs.tab].map((tarball) => {
+    const name = basename(tarball)
+    cpSync(tarball, join(vendored, name))
+    return `./.vendor/${name}`
+  })
+  await npm(['install', '--save-dev', ...local, PROTOTYPE_LAB])
   const npmMajor = Number((await npm(['--version'])).stdout.trim().split('.')[0])
   if (npmMajor >= 11) await npm(['install-scripts', 'approve', ...INSTALL_SCRIPTS])
   await npm(['rebuild', ...INSTALL_SCRIPTS])
   await commitAll(
     project,
-    'chore: add vinta-ai-maestro and vinta-prototype-lab dev dependencies',
+    'chore: add vinta-ai-maestro, vinta-ai-maestro-tab and vinta-prototype-lab dev dependencies',
     log,
   )
 
+  // With Maestro Desktop, installing them is a step on the project's page.
+  if (!installSkills) return
   log.info('installing the bootstrap skills with this checkout’s CLI')
   await run(
     'node',
@@ -173,7 +199,7 @@ Decisions:
 ${scenario.bootstrap.decisions.map((line) => `- ${line}`).join('\n')}
 
 ## prototype-lab, past what the install step prints
-You are also the human, so **write** what the install step prints: \`prototype-lab.tabs.tsx\` (\`definePanelTabs([...maestroTabs(import.meta.env)])\` from \`vinta-ai-maestro/prototype-lab\`) and \`prototype-lab.config.ts\` with \`prototypeLab({ tabs: './prototype-lab.tabs.tsx', … })\` plus what screens need to render with the project's Tailwind and \`~/\` alias (read \`node_modules/vinta-prototype-lab/README.md\`). Prove it with a throwaway one-screen prototype under \`prototypes/smoke/\` that imports from \`app/\` and uses Tailwind classes: \`npx prototype-lab build --out-dir <a temp dir>\` exits 0; then delete both. \`npx prototype-lab install-skill --target ai-tools/skills\` must have put \`build-prototype\` in \`ai-tools/skills/\`.
+You are also the human, so **write** what the install step prints: \`prototype-lab.tabs.tsx\` (\`definePanelTabs([...maestroTabs(import.meta.env)])\` from \`vinta-ai-maestro-tab\`) and \`prototype-lab.config.ts\` with \`prototypeLab({ tabs: './prototype-lab.tabs.tsx', … })\` plus what screens need to render with the project's Tailwind and \`~/\` alias (read \`node_modules/vinta-prototype-lab/README.md\`). Prove it with a throwaway one-screen prototype under \`prototypes/smoke/\` that imports from \`app/\` and uses Tailwind classes: \`npx prototype-lab build --out-dir <a temp dir>\` exits 0; then delete both. \`npx prototype-lab install-skill --target ai-tools/skills\` must have put \`build-prototype\` in \`ai-tools/skills/\`.
 
 ## Done when
 \`.vinta-ai-workflows.yaml\` validates against the schema the skills point at, with \`integrations.prototype-lab: enabled\`; \`ai-tools/skills/\` has ${skills}, reachable through \`.claude/skills\`; AGENTS.md exists; \`npm run typecheck\`, \`npm test\` and \`npm run build\` pass; the bootstrap's own cleanup is done; and everything is committed on \`main\`.
@@ -295,6 +321,44 @@ export function bootstrap(
       else resolve(result)
     })
   })
+}
+
+/**
+ * What the install step prints for the person to add, and leaves unwritten:
+ * the prototype viewer's config with its Maestro tab. The scripted person
+ * adds them from `templates/prototype-lab/<template>/`, plus the build
+ * output's ignore line. Files already there are kept. Returns what it wrote.
+ */
+/**
+ * Runs the prototype-lab command the hosted setup prints for the person: its
+ * CLI installs `build-prototype` and `build-guided-tour`, and the setup never
+ * runs a tool's CLI itself.
+ */
+export async function installPrototypeLabSkills(project: string, log: Log): Promise<void> {
+  await run('npx', ['prototype-lab', 'install-skill', '--target', 'ai-tools/skills'], {
+    cwd: project,
+    logFile: log.file('prototype-lab.log'),
+  })
+}
+
+export function addPrototypeLabTab(scenario: Scenario, project: string): string[] {
+  const from = join(TEMPLATES, 'prototype-lab', scenario.template)
+  const written: string[] = []
+  for (const file of readdirSync(from)) {
+    if (existsSync(join(project, file))) continue
+    cpSync(join(from, file), join(project, file))
+    written.push(file)
+  }
+  const ignore = join(project, '.gitignore')
+  const lines = existsSync(ignore) ? readFileSync(ignore, 'utf8') : ''
+  if (!/^\/?prototype-lab-dist\/?$/m.test(lines)) {
+    writeFileSync(
+      ignore,
+      `${lines}${lines === '' || lines.endsWith('\n') ? '' : '\n'}prototype-lab-dist/\n`,
+    )
+    written.push('.gitignore')
+  }
+  return written
 }
 
 /** The skills a scenario's stages call, which the bootstrap must have installed. */

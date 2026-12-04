@@ -13,7 +13,28 @@
       "Integrations: `prototype-lab: enabled`, `pr-review-canvas: disabled`.",
       "Maestro: the bootstrap's normal `maestro:` section, with gates from the commands.",
       "Worktrees: the option that provisions lanes with dependencies (`npm ci`), working with the `file:.vendor/…tgz` dependency. `run_options.implement-plan.max_parallel_lanes: 3`, `parallel_phases: true`. `agent_models` unset."
-    ]
+    ],
+    "answers": [
+      {"match": "AI tools|vendor|coding (tools|agents)", "pick": ["Claude Code"]},
+      {"match": "pull requests?|\\bPRs?\\b", "pick": ["Agents push", "Push branches", "Branches only", "Only push"]},
+      {"match": "e2e|end-to-end|playwright", "pick": ["No"]},
+      {"match": "env(ironment)?[- ]var", "pick": ["No"]},
+      {"match": "debugging", "pick": ["No"]},
+      {"match": "one-off|backfill", "pick": ["No"]},
+      {"match": "interview-ui|in the browser|full-screen", "pick": ["Yes"]},
+      {"match": "plan-architecture|architecture step", "pick": ["Yes"]},
+      {"match": "thermo-nuclear|structural", "pick": ["Yes"]},
+      {"match": "prototype", "pick": ["Yes"]},
+      {"match": "worktree root|where .*worktrees", "pick": [".claude/worktrees"]},
+      {"match": "worktree get its dependencies|dependenc(y|ies) strategy", "pick": ["Run npm ci"]},
+      {"match": "test[- ]DB|test database", "pick": ["fork-on-schema-change"]},
+      {"match": "isolated git worktrees|enable .*worktree", "pick": ["Yes — enable the skill", "Yes"]},
+      {"match": "lane cap|how many lanes|lanes at once", "pick": ["3"]},
+      {"match": "independent phases|parallel phases", "pick": ["Yes"]},
+      {"match": "model tiers?", "pick": ["Leave unset"]},
+      {"match": "maestro defaults", "pick": ["Set project defaults"]}
+    ],
+    "defaultText": "Nothing to add: a small app one person runs on their own machine, with no remote and no CI yet."
   },
   "spec": {
     "prompt": "A local TODOs app with lists, tags and due dates. Todos live in lists I create, rename and delete, picked from a sidebar. A todo can be marked done, renamed, deleted, given tags I can filter by, and an optional due date; overdue todos stand out and a list can be sorted by due date. Everything is kept in a SQLite file on the server, read and written only through React Router loaders and actions. Single user, no login.\n\nEvery control has an accessible name, and these ones exactly: the sidebar's \"New list\" button, whose name field is labelled \"List name\" and saves on Enter; the todo form's fields \"New todo\", \"Tags\" (comma-separated) and \"Due date\" (a date input), and its \"Add todo\" button; each todo's checkbox \"Done: <title>\"; a \"Sort by due date\" control; and one \"Filter by <tag>\" control per tag."

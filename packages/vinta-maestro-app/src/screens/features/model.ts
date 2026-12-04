@@ -34,7 +34,8 @@ export const needsYou = (session: AuthoringRecord): boolean => STATUS[session.st
 export const waitsOnScreen = (session: AuthoringRecord): boolean =>
   session.status === 'awaiting_answers' || session.status === 'awaiting_review' || session.status === 'awaiting_feedback'
 
-export type Stage = 'spec' | 'prototype' | 'architecture' | 'plan'
+/** A feature's four stages, and `setup`: a project-setup session, which belongs to no feature's pipeline. */
+export type Stage = 'spec' | 'prototype' | 'architecture' | 'plan' | 'setup'
 
 export const STAGES: readonly Stage[] = ['spec', 'prototype', 'architecture', 'plan']
 
@@ -43,6 +44,7 @@ export const STAGE_OF: Readonly<Record<AuthoringRecord['skill'], Stage>> = {
   'build-prototype': 'prototype',
   'plan-architecture': 'architecture',
   'plan-feature': 'plan',
+  'vinta-bootstrap-ai-tools': 'setup',
 }
 
 export const STAGE_LABEL: Readonly<Record<Stage, string>> = {
@@ -50,6 +52,7 @@ export const STAGE_LABEL: Readonly<Record<Stage, string>> = {
   prototype: 'Prototype',
   architecture: 'Architecture',
   plan: 'Plan',
+  setup: 'Project setup',
 }
 
 export const STAGE_ICON: Readonly<Record<Stage, IconName>> = {
@@ -57,6 +60,7 @@ export const STAGE_ICON: Readonly<Record<Stage, IconName>> = {
   prototype: 'prototype',
   architecture: 'architecture',
   plan: 'plan',
+  setup: 'sparkles',
 }
 
 /** What a stall's fixed reasons mean, for a person (the page's table). Anything else is the agent's own line. */
@@ -141,6 +145,7 @@ export function titleOf(session: AuthoringRecord): string {
   if (spec !== null) return `Plan for ${spec}`
   const reviewing = reviewOf(session)
   if (reviewing !== null) return `Review of ${reviewing.id}`
+  if (session.skill === 'vinta-bootstrap-ai-tools') return 'Project setup'
   return `${STAGE_LABEL[STAGE_OF[session.skill]]} session`
 }
 

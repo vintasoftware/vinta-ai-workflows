@@ -1,0 +1,26 @@
+{
+  "$comment": "The Maestro tab (maestro SPEC \u00a722.4): React code that runs in prototype-lab's viewer, in the project's Vite, never in maestro's daemon. It imports React and prototype-lab only; tsconfig.build.json emits it to dist/.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": [
+    "src",
+    "tests",
+    "vitest.config.ts"
+  ]
+}
