@@ -306,6 +306,22 @@
   --shadow-xl: var(--shadow-xl);
 }
 
+/* ---- Motion ------------------------------------------------------------------
+   An indeterminate progress bar's sweep: a third of the track crossing it.
+   Not inline, so the keyframes are emitted only when the utility is used. */
+@theme {
+  --animate-progress-indeterminate: progress-indeterminate 1.4s ease-in-out infinite;
+
+  @keyframes progress-indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

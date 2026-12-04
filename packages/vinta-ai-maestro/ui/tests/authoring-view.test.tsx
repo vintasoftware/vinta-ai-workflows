@@ -11,8 +11,9 @@
  * and the review page's chat shows a hosted reviewer and can start one.
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { PrototypeView } from '../../src/authoring/prototype-wire.ts'
+import type { ShareView } from '../../src/authoring/share-wire.ts'
 import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest, InstallRequest } from '../../src/authoring/wire.ts'
 import { InterviewRoundSchema } from '../../src/interview/document.ts'
 import type { InterviewState } from '../../src/interview/wire.ts'
@@ -131,6 +132,8 @@ function double(
     artifact?: string
     roundOpen?: boolean
     prototype?: PrototypeView | (() => PrototypeView)
+    /** §24: the stage's share as each request answers it. Absent: the session shares nothing. */
+    share?: (request: string, body?: unknown) => ShareView
   } = {},
 ): Double {
   const current = (): AuthoringRecord | undefined =>
@@ -194,6 +197,16 @@ function double(
       self.calls.push('start-prototype-server')
       return 'http://127.0.0.1:6007'
     },
+    share: async () => shared('view'),
+    shareBranch: async (_id, request) => shared('branch', request),
+    shareCommit: async (_id, request) => shared('commit', request),
+    sharePush: async () => shared('push'),
+    sharePullRequest: async (_id, request) => shared('pull-request', request),
+  }
+  function shared(request: string, body?: unknown): ShareView {
+    if (request !== 'view') self.calls.push(`share-${request}:${JSON.stringify(body ?? null)}`)
+    if (options.share === undefined) throw new AuthoringRefused('unknown_session')
+    return options.share(request, body)
   }
   return self
 }
@@ -302,6 +315,58 @@ test('with no round open, the interview and the transcript sit side by side', as
   const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
   await waitFor(() => expect(page.container.querySelector('[data-authoring-layout]')).not.toBeNull())
   expect(page.container.querySelector('[data-authoring-layout]')?.getAttribute('data-authoring-layout')).toBe('split')
+})
+
+/** A window as wide as `xl`, where the session's columns sit side by side. jsdom has no `matchMedia`. */
+function wideWindow(): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(min-width: 80rem)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
+}
+
+test('side by side, the agent’s column sticks and fills what the window leaves below it, growing as the page scrolls', async () => {
+  wideWindow()
+  try {
+    const client = double({ session: record({ status: 'working', round: null }) })
+    const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+    await waitFor(() => expect(page.container.querySelector('[data-authoring-chat]')).not.toBeNull())
+    const chat = page.container.querySelector<HTMLElement>('[data-authoring-chat]')
+    if (chat === null) throw new Error('no chat column')
+    expect(chat.getAttribute('data-authoring-chat')).toBe('sticky')
+    expect(chat.className).toContain('sticky')
+    expect(chat.className).toContain('self-start')
+    // The transcript fills the column, so its rows scroll inside it with the composer seated under them.
+    expect(chat.querySelector('[data-authoring-transcript] [data-bounded]')).not.toBeNull()
+
+    // Under the session header, the column is shorter: it ends 20px above the window's bottom.
+    let top = 300
+    chat.getBoundingClientRect = () => ({ top }) as DOMRect
+    window.dispatchEvent(new Event('resize'))
+    expect(chat.style.height).toBe(`${window.innerHeight - 300 - 20}px`)
+    // Scrolled down, its top edge rises and it grows with it.
+    top = 120
+    window.dispatchEvent(new Event('scroll'))
+    expect(chat.style.height).toBe(`${window.innerHeight - 120 - 20}px`)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('with a round open the agent’s column is back in the flow, at its own height', async () => {
+  wideWindow()
+  try {
+    const client = double({ session: record({ status: 'awaiting_answers', round: 1 }), roundOpen: true })
+    const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+    await waitFor(() => expect(page.container.querySelector('[data-decision="A1"]')).not.toBeNull())
+    const chat = page.container.querySelector<HTMLElement>('[data-authoring-chat]')
+    expect(chat?.getAttribute('data-authoring-chat')).toBe('flow')
+    expect(chat?.style.height).toBe('')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('a stalled session says why, lists out-of-scope writes, and offers Retry', async () => {
@@ -746,4 +811,167 @@ test('an approved architecture offers Generate plan, carrying the architecture a
     architecture: ARCH,
     origin: 'arch-20261129-abcdef',
   })
+})
+
+// ---------------------------------------------------------------------------
+// §24: share a stage through git
+// ---------------------------------------------------------------------------
+
+const SPEC_PATH = 'ai-plans/2026-11-29-order-tags/2026-11-29-ORDER_TAGS_SPEC.md'
+
+const shareView = (overrides: Partial<ShareView> = {}): ShareView => ({
+  stage: 'spec',
+  paths: [SPEC_PATH],
+  repo: true,
+  remote: 'origin',
+  gh: true,
+  install: 'Install the GitHub CLI from https://cli.github.com',
+  parent: null,
+  suggested: {
+    branch: 'spec/2026-11-29-order-tags',
+    base: 'main',
+    message: 'chore(ai-plans): spec for order-tags',
+    title: 'Spec for order-tags',
+  },
+  share: null,
+  last_error: null,
+  ...overrides,
+})
+
+const sharedAs = (state: Partial<NonNullable<ShareView['share']>>): NonNullable<ShareView['share']> => ({
+  branch: 'spec/2026-11-29-order-tags',
+  base: 'main',
+  tip: '0123456789abcdef',
+  commits: 0,
+  pending: true,
+  pushed: false,
+  pr: null,
+  compare: null,
+  ...state,
+})
+
+const sharedSpec = () =>
+  record({ status: 'done', round: null, artifacts: [SPEC_PATH] })
+
+test('a session with nothing to share shows no share panel', async () => {
+  const page = render(<AuthoringView authoring={double({ session: sharedSpec() })} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-view="authoring-session"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-share]')).toBeNull()
+})
+
+test('a finished spec walks branch, commit, push and pull request, one click each', async () => {
+  let current = shareView()
+  const client = double({
+    session: sharedSpec(),
+    share: (request) => {
+      if (request === 'branch') current = shareView({ share: sharedAs({}) })
+      if (request === 'commit') current = shareView({ share: sharedAs({ commits: 1, pending: false }) })
+      if (request === 'push') current = shareView({ share: sharedAs({ commits: 1, pending: false, pushed: true }) })
+      if (request === 'pull-request') {
+        current = shareView({
+          share: sharedAs({
+            commits: 1,
+            pending: false,
+            pushed: true,
+            pr: { url: 'https://example.invalid/pull/7', number: 7, draft: true },
+          }),
+        })
+      }
+      return current
+    },
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  const q = (selector: string) => page.container.querySelector(selector)
+  await waitFor(() => expect(q('[data-share="spec"]')).not.toBeNull())
+  expect(q('[data-share="files"]')?.textContent).toContain(SPEC_PATH)
+  // Nothing moves until a click: no push, no PR, no commit offered yet.
+  expect(q('[data-action="share-commit"]')).toBeNull()
+  expect(q('[data-action="share-push"]')).toBeNull()
+  expect(q('[data-action="share-open-pr"]')).toBeNull()
+  expect((q('[data-field="share-branch"]') as HTMLInputElement).value).toBe('spec/2026-11-29-order-tags')
+
+  fireEvent.change(q('[data-field="share-branch"]') as Element, { target: { value: 'spec/order-tags' } })
+  fireEvent.click(q('[data-action="share-create-branch"]') as Element)
+  await waitFor(() => expect(q('[data-share-step="branch"]')?.getAttribute('data-state')).toBe('done'))
+  expect(client.calls).toContain('share-branch:{"branch":"spec/order-tags","base":"main"}')
+
+  fireEvent.click(q('[data-action="share-commit"]') as Element)
+  await waitFor(() => expect(q('[data-share-step="commit"]')?.getAttribute('data-state')).toBe('done'))
+  expect(client.calls).toContain('share-commit:{"message":"chore(ai-plans): spec for order-tags"}')
+  expect(q('[data-field="share-push-status"]')?.textContent).toBe('Not pushed yet.')
+
+  fireEvent.click(q('[data-action="share-push"]') as Element)
+  await waitFor(() => expect(q('[data-field="share-push-status"]')?.textContent).toBe('Pushed to origin.'))
+
+  fireEvent.click(q('[data-action="share-open-pr"]') as Element)
+  await waitFor(() => expect(q('[data-field="share-pr-url"]')).not.toBeNull())
+  expect(client.calls).toContain('share-pull-request:{"title":"Spec for order-tags","draft":true}')
+  expect(q('[data-field="share-pr-url"]')?.getAttribute('href')).toBe('https://example.invalid/pull/7')
+  expect(q('[data-share="spec"]')?.textContent).toContain('Draft PR open')
+})
+
+test('without gh, the PR step prints the install command and a compare link, and installs nothing', async () => {
+  const client = double({
+    session: sharedSpec(),
+    share: () =>
+      shareView({
+        gh: false,
+        share: sharedAs({
+          commits: 1,
+          pending: false,
+          pushed: true,
+          compare: 'https://github.com/acme/shop/compare/main...spec/order-tags?expand=1',
+        }),
+      }),
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-share="gh-missing"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-share="gh-missing"]')?.textContent).toContain('https://cli.github.com')
+  expect(page.container.querySelector('[data-action="share-compare"]')?.getAttribute('href')).toContain('/compare/main...')
+})
+
+test('a refused push says why, with git’s words', async () => {
+  const client = double({
+    session: sharedSpec(),
+    share: (request) => {
+      if (request === 'push') throw new AuthoringRefused('push_rejected')
+      return shareView({
+        share: sharedAs({ commits: 1, pending: false }),
+        last_error: { action: 'push', code: 'push_rejected', detail: '! [rejected] (fetch first)' },
+      })
+    },
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-action="share-push"]')).not.toBeNull())
+  fireEvent.click(page.container.querySelector('[data-action="share-push"]') as Element)
+  await waitFor(() => expect(page.container.querySelector('[data-share="notice"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-share="notice"]')?.textContent).toContain('never force-pushes')
+  expect(page.container.querySelector('[data-share="last-error"]')?.textContent).toContain('[rejected]')
+})
+
+test('a later stage says it is stacked on the earlier stage’s branch', async () => {
+  const client = double({
+    session: record({
+      id: 'plan-20261129-abcdef',
+      skill: 'plan-feature',
+      status: 'awaiting_review',
+      review: 'ai-plans/2026-11-29-order-tags/2026-11-29-order-tags.workflow.json',
+      inputs: { spec: SPEC_PATH },
+    }),
+    share: () =>
+      shareView({
+        stage: 'plan',
+        parent: { session: 'spec-20261129-abcdef', stage: 'spec', branch: 'spec/2026-11-29-order-tags' },
+        suggested: {
+          branch: 'plan/2026-11-29-order-tags',
+          base: 'spec/2026-11-29-order-tags',
+          message: 'chore(ai-plans): plan for order-tags',
+          title: 'Plan for order-tags',
+        },
+      }),
+  })
+  const page = render(<AuthoringView authoring={client} sessionId="plan-20261129-abcdef" />)
+  await waitFor(() => expect(page.container.querySelector('[data-share="plan"]')).not.toBeNull())
+  expect((page.container.querySelector('[data-field="share-base"]') as HTMLInputElement).value).toBe('spec/2026-11-29-order-tags')
+  expect(page.container.querySelector('[data-share="stack"]')?.textContent).toContain('Stacked on the spec’s branch')
 })
