@@ -3,8 +3,10 @@
  *
  * maestro decides what that is, once, for every surface (SPEC §9.1): the app reads
  * `GET /api/attention` and only labels it. The feed is content-free (kinds, ids, a fixed reason), so
- * the names an item shows here (a workflow, a phase, a feature's first line) come from the reads the
- * other screens already make, and an item whose labels have not arrived yet shows its ids.
+ * the names an item shows here (a workflow, a phase, a feature's first line) and its `detail` (the
+ * question an agent asked, why a session stopped) come from the reads the other screens already
+ * make, with the device token. An item whose labels have not arrived yet shows its ids, and says so
+ * with `labelled`, so the notifier can wait for them.
  *
  * The app polls the snapshot: React Native has no `EventSource` for `/api/attention/events`. The
  * snapshot lists what is open, never a finished run (the stream announces that once, SPEC §10), so a
@@ -16,7 +18,7 @@ import { useMemo } from 'react'
 
 import type { AttentionKind, AttentionReason, AttentionScope } from '../../../vinta-ai-maestro/src/attention/attention.ts'
 import type { AuthoringRecord } from '../../../vinta-ai-maestro/src/authoring/wire.ts'
-import type { RunSnapshot, RunSummary } from '../../../vinta-ai-maestro/src/daemon/schemas.ts'
+import type { HumanQuestion, NodeDetail, RunSnapshot, RunSummary } from '../../../vinta-ai-maestro/src/daemon/schemas.ts'
 import type { AttentionEntry } from '../api/attention'
 import { useMaestro } from '../api/maestro'
 import { useDaemonQuery } from '../api/query'
@@ -37,6 +39,13 @@ export interface AttentionItem {
   readonly scope: AttentionScope
   readonly title: string
   readonly subtitle: string
+  /**
+   * What to do, in the words of whoever is asking: a waiting phase's question, or a stalled or
+   * failed session's one-line reason. Null when there is none, or it has not been read yet.
+   */
+  readonly detail: string | null
+  /** The reads the labels come from have answered. */
+  readonly labelled: boolean
   /** Milliseconds since epoch, for ordering and "4 min". */
   readonly since: number
   readonly href: Href
@@ -62,7 +71,11 @@ interface Labels {
   readonly runs: ReadonlyMap<string, RunSummary>
   readonly snapshots: ReadonlyMap<string, RunSnapshot>
   readonly sessions: ReadonlyMap<string, AuthoringRecord>
+  /** Keyed `<runId>/<nodeId>`, for the phases with a question waiting. */
+  readonly nodes: ReadonlyMap<string, NodeDetail>
 }
+
+const nodeKey = (runId: string, nodeId: string): string => `${runId}/${nodeId}`
 
 export function useAttention(): { readonly items: readonly AttentionItem[]; readonly loading: boolean; readonly error: boolean; readonly refetch: () => Promise<unknown> } {
   const { daemon, clients } = useMaestro()
@@ -85,22 +98,35 @@ export function useAttention(): { readonly items: readonly AttentionItem[]; read
     })),
   })
 
+  // The question itself is in the phase's detail, read under the phase screen's key.
+  const asking = entries.flatMap((e) => (e.kind === 'question' && e.scope.runId !== undefined && e.scope.nodeId !== undefined ? [{ runId: e.scope.runId, nodeId: e.scope.nodeId }] : []))
+  const details = useQueries({
+    queries: asking.map(({ runId, nodeId }) => ({
+      queryKey: [daemon?.id ?? 'none', 'run', runId, 'node', nodeId],
+      enabled: clients !== null,
+      refetchInterval: LABEL_POLL_MS,
+      queryFn: () => clients!.runs.node(runId, nodeId),
+    })),
+  })
+
   const snapshotData = snapshots.map((s) => s.data)
+  const detailData = details.map((d) => d.data)
   const items = useMemo(() => {
     const labels: Labels = {
       runs: new Map((runs.data ?? []).map((r) => [r.runId, r])),
       snapshots: new Map(snapshotData.flatMap((s) => (s === undefined ? [] : [[s.run.runId, s] as const]))),
       sessions: new Map((authoring.data?.sessions ?? []).map((s) => [s.id, s])),
+      nodes: new Map(asking.flatMap(({ runId, nodeId }, i) => (detailData[i] === undefined ? [] : [[nodeKey(runId, nodeId), detailData[i]] as const]))),
     }
     return entries.map((entry) => label(entry, labels)).sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || b.since - a.since)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries, runs.data, authoring.data, JSON.stringify(snapshotData.map((s) => s?.cursor))])
+  }, [entries, runs.data, authoring.data, JSON.stringify(snapshotData.map((s) => s?.cursor)), JSON.stringify(detailData.map((d) => d?.question ?? null))])
 
   return {
     items,
     loading: attention.isPending,
     error: attention.isError,
-    refetch: () => Promise.all([attention.refetch(), runs.refetch(), authoring.refetch(), ...snapshots.map((s) => s.refetch())]),
+    refetch: () => Promise.all([attention.refetch(), runs.refetch(), authoring.refetch(), ...snapshots.map((s) => s.refetch()), ...details.map((d) => d.refetch())]),
   }
 }
 
@@ -126,8 +152,9 @@ function label(entry: AttentionEntry, labels: Labels): AttentionItem {
           : entry.kind === 'failed'
             ? `${noun} failed`
             : `${noun} stalled`
-    const subtitle = entry.kind === 'interview' ? `${noun} interview · the agent is waiting for your answers` : name
-    return { ...base, ...look, icon: session?.status === 'awaiting_feedback' ? 'prototype' : look.icon, title, subtitle, href, group: 'features' }
+    const detail = (entry.kind === 'stalled' || entry.kind === 'failed') && session?.reason != null && session.reason.trim() !== '' ? firstLine(session.reason) : null
+    const subtitle = entry.kind === 'interview' ? `${noun} interview · the agent is waiting for your answers` : detail === null ? name : `${name} · ${detail}`
+    return { ...base, ...look, icon: session?.status === 'awaiting_feedback' ? 'prototype' : look.icon, title, subtitle, detail, labelled: session !== undefined, href, group: 'features' }
   }
 
   const run = runId === undefined ? undefined : labels.runs.get(runId)
@@ -137,15 +164,32 @@ function label(entry: AttentionEntry, labels: Labels): AttentionItem {
     const phase = node?.name ?? nodeId
     const href: Href = { pathname: '/runs/[runId]/nodes/[nodeId]', params: { runId, nodeId } }
     const title = entry.kind === 'failed' ? `${phase} failed` : `${phase} needs you`
-    const detail =
-      entry.reason === 'question waiting' ? 'an agent asked a question' : entry.kind === 'failed' ? 'retry it or look at why' : 'waiting for you'
-    return { ...base, ...look, icon: entry.kind === 'failed' ? 'gate' : look.icon, title, subtitle: `${workflow} · ${detail}`, href, group: 'blocking' }
+    const asked = entry.kind === 'question' ? labels.nodes.get(nodeKey(runId, nodeId)) : undefined
+    const detail = asked?.question == null ? null : questionText(asked.question)
+    const what =
+      detail ?? (entry.reason === 'question waiting' ? 'an agent asked a question' : entry.kind === 'failed' ? 'retry it or look at why' : 'waiting for you')
+    const labelled = run !== undefined && node !== undefined && (entry.kind !== 'question' || asked !== undefined)
+    return { ...base, ...look, icon: entry.kind === 'failed' ? 'gate' : look.icon, title, subtitle: `${workflow} · ${what}`, detail, labelled, href, group: 'blocking' }
   }
 
   const href: Href = runId === undefined ? '/runs' : { pathname: '/runs/[runId]', params: { runId } }
   const title = entry.kind === 'capacity' ? `${workflow} is waiting on capacity` : entry.kind === 'failed' ? `${workflow} failed` : `${workflow}: ${entry.reason}`
   const subtitle = entry.kind === 'capacity' ? 'Phases resume when the harness has room' : runId ?? ''
-  return { ...base, ...look, title, subtitle, href, group: 'runs' }
+  return { ...base, ...look, title, subtitle, detail: null, labelled: run !== undefined, href, group: 'runs' }
+}
+
+/** An agent's own question when the transcript gave it, else the pipeline's sentence. */
+function questionText(question: HumanQuestion): string {
+  const asked = question.ask?.questions ?? []
+  const first = asked[0]
+  if (first === undefined) return firstLine(question.question)
+  const more = asked.length - 1
+  return more > 0 ? `${firstLine(first.question)} (+${more} more)` : firstLine(first.question)
+}
+
+function firstLine(text: string): string {
+  const line = text.split('\n').find((l) => l.trim().length > 0)?.trim() ?? ''
+  return line.length > 160 ? `${line.slice(0, 159)}…` : line
 }
 
 const LOOK: Readonly<Record<AttentionKind, { readonly tone: Tone; readonly icon: IconName }>> = {

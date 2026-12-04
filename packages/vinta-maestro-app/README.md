@@ -33,7 +33,7 @@ On Android 17 the app explains, then asks for **Nearby devices** (`ACCESS_LOCAL_
 - **Theme from the design system.** `pnpm theme:gen` regenerates `src/theme/tokens.ts` from `../design-system/src/styles/tokens.css`, in light and dark.
 - **Offline is read-only.** Screens keep what they last read and disable every write. Nothing is queued.
 - **What stays on the phone:** the paired daemons' list and each device token, in the keychain (expo-secure-store). Runs, transcripts, specs and plans stay in memory only.
-- **Notifications are local.** They fire while the app runs. Their text is the kind and the ids, never what an agent asked. Push while closed is SPEC §25.5.
+- **Notifications are local.** They fire while the app runs, and the app raises them itself, so nothing passes through a push service. Each says what needs doing: the phase or feature, and the agent's question or why a session stopped. The phone's settings decide what a locked screen shows (iOS hides previews until unlocked by default; the Android channel is private). Push while closed is SPEC §25.5.
 - **Transport is plain HTTP**, as maestro serves it (`NSAllowsArbitraryLoads`, `usesCleartextTraffic`). On a network you don't trust, reach the daemon over a tunnel that encrypts, like Tailscale.
 
 ## Check a change

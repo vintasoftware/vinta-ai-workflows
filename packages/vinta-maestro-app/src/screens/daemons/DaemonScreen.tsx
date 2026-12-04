@@ -82,7 +82,7 @@ export function DaemonDetail({ daemon, onForgotten, titled = true }: { readonly 
 
       <Group
         title="Notify me when"
-        footer="Shown while the app is open or in the background, once per item. The text names the kind and the ids, never what an agent asked."
+        footer="Shown while the app is open, once per item. Each says what needs doing, the agent’s question included. Your phone’s notification settings decide whether a locked screen shows that text."
       >
         {permission === 'ask' && <Row title="Allow notifications" subtitle="The system asks once" onPress={() => void requestNotificationPermission().then((ok) => setPermission(ok ? 'granted' : 'denied'))} />}
         {permission === 'denied' && <Row title="Notifications are off for Maestro" subtitle="Turn them on in Settings" chevron={false} />}

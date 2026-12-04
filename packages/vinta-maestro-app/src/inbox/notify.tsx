@@ -2,19 +2,23 @@
  * Local notifications for new Needs you items, raised by the app after it reads them from the
  * daemon: nothing passes through a push service.
  *
- * The text is maestro's fixed sentence for the kind (`ATTENTION_TEXT`) and the ids, never the
- * question, a phase's name or any repository text, as maestro's own OS notifier does (SPEC §11): a
- * lock screen is not where an agent's question belongs. An item is new when its key is: maestro keys
- * it by the journalled thing it announces, so a daemon restart announces nothing twice. Tapping one
- * opens the item. Only fires while the app runs; waking a closed app needs the opt-in push relay
- * (SPEC §25.4).
+ * A notification says what needs doing: the item's title (the phase, the feature) and its detail
+ * (the agent's question, why a session stopped), so the person can tell from the banner whether to
+ * pick the phone up. Unlike maestro's OS channel (SPEC §11) it carries that text, because the phone
+ * decides what a locked screen shows: iOS's Show Previews defaults to When Unlocked, and the Android
+ * channel is private, so a secure lock screen shows "Maestro" and hides the text until unlocked. The
+ * text stays on the device: the app raises these itself, nothing passes through a push service.
+ *
+ * An item is new when its key is: maestro keys it by the journalled thing it announces, so a daemon
+ * restart announces nothing twice. A new item waits up to `LABEL_WAIT_MS` for its labels, so a
+ * notification is not just ids. Tapping one opens the item. Only fires while the app runs; waking a
+ * closed app needs the opt-in push relay (SPEC §25.4).
  */
 import * as Notifications from 'expo-notifications'
 import { router } from 'expo-router'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Platform } from 'react-native'
 
-import { ATTENTION_TEXT } from '../../../vinta-ai-maestro/src/attention/attention.ts'
 import { useMaestro } from '../api/maestro'
 import type { PairedDaemon } from '../daemons/store'
 import { useAttention, type AttentionItem } from './attention'
@@ -27,6 +31,9 @@ Notifications.setNotificationHandler({
     shouldSetBadge: true,
   }),
 })
+
+/** How long a new item waits for its labels before it is announced with what it has. */
+const LABEL_WAIT_MS = 8_000
 
 /** Which per-daemon toggle covers an item (Daemon screen → Notifications). */
 const TOGGLE: Record<AttentionItem['kind'], keyof PairedDaemon['notify']> = {
@@ -41,15 +48,19 @@ const TOGGLE: Record<AttentionItem['kind'], keyof PairedDaemon['notify']> = {
 
 export function AttentionNotifier() {
   const { daemon } = useMaestro()
-  const { items } = useAttention()
+  const { items, loading } = useAttention()
   const seen = useRef<Set<string> | null>(null)
   const seenFor = useRef<string | null>(null)
+  /** New items waiting for their labels: key → when first seen. */
+  const pending = useRef(new Map<string, number>())
+  const [tick, setTick] = useState(0)
 
   useEffect(() => {
     if (Platform.OS === 'android') {
       void Notifications.setNotificationChannelAsync('attention', {
         name: 'Needs you',
         importance: Notifications.AndroidImportance.HIGH,
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       }).catch(() => {})
     }
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -60,20 +71,32 @@ export function AttentionNotifier() {
   }, [])
 
   useEffect(() => {
-    if (daemon === null) return
+    if (daemon === null || loading) return
     // The first read of a daemon is what was already waiting: it fills the inbox, not the lock screen.
     if (seenFor.current !== daemon.id || seen.current === null) {
       seenFor.current = daemon.id
-      seen.current = items.length === 0 ? null : new Set(items.map((i) => i.key))
+      seen.current = new Set(items.map((i) => i.key))
+      pending.current.clear()
       return
     }
-    const fresh = items.filter((i) => !seen.current!.has(i.key))
-    for (const item of fresh) {
+    const now = Date.now()
+    let waiting = false
+    for (const item of items) {
+      if (seen.current.has(item.key)) continue
+      const first = pending.current.get(item.key) ?? now
+      if (!item.labelled && now - first < LABEL_WAIT_MS) {
+        pending.current.set(item.key, first)
+        waiting = true
+        continue
+      }
+      pending.current.delete(item.key)
       seen.current.add(item.key)
-      if (!daemon.notify[TOGGLE[item.kind]]) continue
-      void notify(daemon.project, item)
+      if (daemon.notify[TOGGLE[item.kind]]) void notify(daemon.project, item)
     }
-  }, [daemon, items])
+    if (!waiting) return
+    const timer = setTimeout(() => setTick((n) => n + 1), LABEL_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [daemon, items, loading, tick])
 
   return null
 }
@@ -82,10 +105,12 @@ async function notify(project: string, item: AttentionItem): Promise<void> {
   try {
     const { granted } = await Notifications.getPermissionsAsync()
     if (!granted) return
+    const body = item.detail ?? item.subtitle
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: ATTENTION_TEXT[item.kind],
-        body: `${project} · ${idsOf(item)}`,
+        title: item.title,
+        // iOS shows a subtitle line; Android has none, so the project leads the body there.
+        ...(Platform.OS === 'ios' ? { subtitle: project, body } : { body: `${project} · ${body}` }),
         data: { href: hrefString(item) },
       },
       trigger: Platform.OS === 'android' ? { channelId: 'attention' } : null,
@@ -93,12 +118,6 @@ async function notify(project: string, item: AttentionItem): Promise<void> {
   } catch {
     // A notification that can't be shown is still in the inbox.
   }
-}
-
-/** The ids the item points at, nothing else (no names: a phase name is plan prose). */
-function idsOf(item: AttentionItem): string {
-  const { runId, nodeId, authoringId } = item.scope
-  return [runId, nodeId, authoringId].filter((id) => id !== undefined).join(' / ')
 }
 
 function hrefString(item: AttentionItem): string {
