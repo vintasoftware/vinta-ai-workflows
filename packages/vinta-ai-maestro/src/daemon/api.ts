@@ -134,6 +134,9 @@ import { registerPlanRoutes } from './plans.ts'
 import type { AuthoringHost } from '../authoring/host.ts'
 import { prototypeCors, prototypeTokenMayReach, registerAuthoringRoutes } from './authoring.ts'
 import { registerSettingsRoutes } from './settings.ts'
+import { registerDeviceRoutes, registerPairingRoutes } from './device-routes.ts'
+import type { DeviceRecord } from './device-wire.ts'
+import { deviceMayReach, type DeviceRegistry } from './devices.ts'
 import { createWorkflowStore, isWorkflowId, plansDirFor } from './workflows.ts'
 
 /**
@@ -339,6 +342,11 @@ export interface ApiOptions {
    * passes none, and the routes are then absent.
    */
   readonly authoring?: AuthoringHost
+  /**
+   * §25's paired devices. Only the `ui` holds them; without one there is no
+   * pairing, no `GET /api/hello`, and no device token to accept.
+   */
+  readonly devices?: DeviceRegistry
 }
 
 export function createApi(options: ApiOptions): Hono {
@@ -360,6 +368,12 @@ export function createApi(options: ApiOptions): Hono {
   const actors = new WeakMap<Request, Actor>()
   /** Requests that came with a prototype server's scoped token (§22.4). */
   const scoped = new WeakSet<Request>()
+  /**
+   * Requests that came with a device's token (§25.3). A device acts as the
+   * person holding it, so its actor stays `operator`; what it may reach is
+   * narrowed by `deviceMayReach` before routing.
+   */
+  const devices = new WeakMap<Request, DeviceRecord>()
   const actorOf = (c: Context): Actor => actors.get(c.req.raw) ?? 'operator'
   /** `X-Maestro-Reason`, decoded and bounded; undefined when absent, blank or malformed. */
   const reasonOf = (c: Context): string | undefined => {
@@ -463,6 +477,9 @@ export function createApi(options: ApiOptions): Hono {
   // §22.4: a preflight carries no token, so the Maestro tab's CORS is answered first.
   if (options.authoring !== undefined) app.use('*', prototypeCors(options.authoring))
 
+  // §25: the three routes a phone reaches before it has a token.
+  if (options.devices !== undefined) registerPairingRoutes(app, options.devices)
+
   app.use('*', async (c, next) => {
     const presented = presentedToken(c.req.header('authorization'), new URL(c.req.url))
     if (options.coordinatorToken !== undefined && tokenMatches(options.coordinatorToken, presented)) {
@@ -470,6 +487,13 @@ export function createApi(options: ApiOptions): Hono {
     } else if (options.agentToken !== undefined && tokenMatches(options.agentToken, presented)) {
       if (!agentMayReach(c.req.method, c.req.path)) return fail(c, 403, 'agent_forbidden')
     } else if (!tokenMatches(options.token, presented)) {
+      // §25.3: a device's token reaches what the operator's does, less `deviceMayReach`'s refusals.
+      const device = options.devices?.authenticate(presented) ?? null
+      if (device !== null) {
+        if (!deviceMayReach(c.req.method, c.req.path)) return fail(c, 403, 'device_forbidden')
+        devices.set(c.req.raw, device)
+        return await next()
+      }
       // §22.4: a prototype server's token reaches its own session's tab routes and nothing else.
       const session = options.authoring?.prototypeTokenSession(presented) ?? null
       if (session === null) return fail(c, 401, 'unauthorized')
@@ -2058,6 +2082,15 @@ export function createApi(options: ApiOptions): Hono {
 
   // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
   registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })
+
+  // §25: pairing windows and the device list, the operator's alone; a device's own `self`.
+  if (options.devices !== undefined) {
+    registerDeviceRoutes(app, {
+      devices: options.devices,
+      isOperator: (c) => actorOf(c) === 'operator' && !scoped.has(c.req.raw) && !devices.has(c.req.raw),
+      deviceOf: (c) => devices.get(c.req.raw) ?? null,
+    })
+  }
 
   // §21: hosted create-spec and plan-feature sessions, the operator's alone.
   if (options.authoring !== undefined) {

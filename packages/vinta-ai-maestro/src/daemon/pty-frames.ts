@@ -69,6 +69,8 @@ export const PTY_ERRORS = [
   'not_supported',
   'attach_failed',
   'already_attached',
+  // A paired device's socket (§25.3): it carries events, never a terminal.
+  'device_forbidden',
 ] as const
 
 /** Daemon → client. */

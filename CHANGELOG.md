@@ -11,6 +11,25 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Maestro pairs with phones and tablets (SPEC §25).** `vinta-ai-maestro ui
+  --announce` publishes the daemon on the local network as
+  `_vinta-maestro._tcp` and binds `0.0.0.0`, and `--pair` prints a pairing QR
+  and its link in the terminal. Settings has a new **Devices** section: pair a
+  device, compare the four words the phone shows before confirming (from
+  Blockchain Commons' Bytewords list, BSD-2-Clause-Patent), and see
+  and revoke paired devices. When a device claims a code the page didn't
+  open (the one `--pair` printed), the page opens the confirmation by
+  itself. Each device gets a token of its own (`vmd_…`), and
+  `ui` keeps only its SHA-256 digest, in `.vinta-ai-maestro/devices.json`. A
+  device token reaches what the operator's does except the terminal,
+  `exec`, `/amend`, editing workflows or settings, the agents' routes, and
+  pairing or revoking devices. `GET /api/hello` answers without a token so
+  an app can check an address. maestro serves plain HTTP, so on a network
+  you don't trust, reach it over a tunnel that encrypts. `bonjour-service`
+  and `uqr` are new runtime dependencies of `vinta-ai-maestro`. A companion
+  app for iOS, iPadOS and Android is in the repo
+  (`packages/vinta-maestro-app`, not published).
+
 - **Maestro checks that every Mermaid diagram an agent writes will draw.**
   When a hosted session claims an interview round, a spec, a plan or an
   architecture is ready, maestro parses each diagram in it with the same

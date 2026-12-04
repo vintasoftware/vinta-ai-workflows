@@ -16,6 +16,10 @@
  *
  * The fields the bootstrap owns are shown read-only with the skill that
  * changes them. The YAML tab can still change them, with a warning naming it.
+ *
+ * Under the file, the Devices section (§25, `Devices.tsx`): the phones and
+ * tablets paired with this `ui`. It is not part of the file and saves nothing
+ * there, so it is drawn whatever state the file is in.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, createContext, useContext, type ReactNode } from 'react'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
@@ -36,6 +40,8 @@ import { NativeSelect, NativeSelectOption } from 'vinta-design-system/ui/native-
 import { Textarea } from 'vinta-design-system/ui/textarea'
 import { cn } from 'vinta-design-system/lib/utils'
 import type { Issue, SettingsChangeRequest, SettingsEdit, SettingsResponse } from '../../src/daemon/schemas.ts'
+import { DevicesSection } from './Devices.tsx'
+import type { DevicesClient } from './devices-client.ts'
 import { EmptyNote, Panel } from './Panel.tsx'
 import { Segmented } from './Segmented.tsx'
 import { SettingsRefused, type SettingsClient } from './settings-client.ts'
@@ -69,7 +75,14 @@ type Load =
 /** How long typing pauses before the draft is checked. */
 const CHECK_DELAY_MS = 400
 
-export function SettingsView({ settings }: { readonly settings: SettingsClient }) {
+export function SettingsView({
+  settings,
+  devices,
+}: {
+  readonly settings: SettingsClient
+  /** §25's paired devices. Absent, the section is not drawn. */
+  readonly devices?: DevicesClient
+}) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [tab, setTab] = useState<Tab>('form')
   const [value, setValue] = useState<unknown>(null)
@@ -308,6 +321,8 @@ export function SettingsView({ settings }: { readonly settings: SettingsClient }
           )}
         </>
       )}
+
+      {devices !== undefined && <DevicesSection devices={devices} />}
     </section>
   )
 }

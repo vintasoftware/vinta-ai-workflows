@@ -13,8 +13,11 @@
  *   and never the token.
  * - **The token on every request.** Enforced by the API's own middleware for
  *   HTTP, and by `#upgrade` below for the WebSocket. Only the operator's token
- *   opens a socket or is forwarded to a job; the coordinator's and the agents'
- *   reach the HTTP API alone, and there only what `api.ts` lets them.
+ *   and a paired device's (§25) open a socket or are forwarded to a job; the
+ *   coordinator's and the agents' reach the HTTP API alone, and there only
+ *   what `api.ts` lets them. A device's socket carries events and never a
+ *   terminal, and its HTTP request is held to `deviceMayReach` before it is
+ *   forwarded, so a job never has to judge one.
  * - **Rejected at the handshake.** An unauthenticated upgrade is answered with
  *   a plain `401` on the raw socket and the socket is destroyed — the protocol
  *   switch never happens, so there is no moment at which an unauthenticated
@@ -27,7 +30,7 @@
  */
 import { createServer, type IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { WebSocketServer } from 'ws'
+import { WebSocketServer, type WebSocket } from 'ws'
 import type { AuthoringHost } from '../authoring/host.ts'
 import type { Journal } from '../journal/journal.ts'
 import { errorFields, nullLogger, type Logger } from '../log/index.ts'
@@ -36,6 +39,7 @@ import { createApi } from './api.ts'
 import { LOOPBACK, respond } from './bridge.ts'
 import { createToken, isLoopback, presentedToken, tokenMatches } from './auth.ts'
 import type { DaemonRun, RunStartPort } from './control.ts'
+import { deviceMayReach, routePathOf, type DeviceRegistry } from './devices.ts'
 import { forwardHttp, relaySocket, runOfPath, type UpstreamFor } from './proxy.ts'
 import { DEFAULT_POLL_MS, EventStream } from './stream.ts'
 
@@ -85,6 +89,8 @@ export interface DaemonOptions {
   readonly logger?: Logger
   /** §21's hosted authoring sessions, for the `ui`. */
   readonly authoring?: AuthoringHost
+  /** §25's paired devices, for the `ui`. Told where the listener bound once it has. */
+  readonly devices?: DeviceRegistry
 }
 
 export interface Daemon {
@@ -159,23 +165,34 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     ...(options.logger === undefined ? {} : { logger: options.logger }),
     ...(options.upstream === undefined ? {} : { upstream: options.upstream }),
     ...(options.authoring === undefined ? {} : { authoring: options.authoring }),
+    ...(options.devices === undefined ? {} : { devices: options.devices }),
   })
   const stream = new EventStream(options.journal, options.pollMs ?? DEFAULT_POLL_MS)
   const sockets = new WebSocketServer({ noServer: true })
 
   const upstream = options.upstream
+  const devices = options.devices
   const server = createServer((req, res) => {
     // Forwarded only once the token checks: an unauthenticated request falls
     // through to the API, whose middleware answers it `401` like any other.
-    // The operator's token and no other: the request leaves carrying the job's
-    // operator token, so forwarding on an agent's would hand the agent the run.
+    // The operator's token, or a device's on a path a device may reach: the
+    // request leaves carrying the job's operator token, so forwarding on an
+    // agent's would hand the agent the run, and forwarding a device's refused
+    // path would hand it `exec` or the plan. Anything not forwarded falls
+    // through to the API, which refuses it by the same rule.
     if (upstream !== undefined) {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? LOOPBACK}`)
       const runId = runOfPath(url.pathname)
       const target = runId === null || runs.has(runId) ? null : upstream(runId)
-      if (target !== null && tokenMatches(token, presentedToken(req.headers.authorization, url))) {
-        void forwardHttp(req, res, url, target, log)
-        return
+      if (target !== null) {
+        const presented = presentedToken(req.headers.authorization, url)
+        const allowed =
+          tokenMatches(token, presented) ||
+          (devices?.authenticate(presented) != null && deviceMayReach(req.method ?? 'GET', routePathOf(url)))
+        if (allowed) {
+          void forwardHttp(req, res, url, target, log)
+          return
+        }
       }
     }
     void respond(app, req, res, log)
@@ -192,6 +209,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       stream,
       log,
       ...(upstream === undefined ? {} : { upstream }),
+      ...(devices === undefined ? {} : { devices }),
     })
   })
 
@@ -223,6 +241,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   // The host and the port, never the token (§11) — `redactValue` enforces it
   // rather than this remembering to.
   log.info('daemon.listening', { host: address.address, port: address.port })
+  devices?.listening(address.address, address.port)
 
   return {
     url: `http://${address.address.includes(':') ? `[${address.address}]` : address.address}:${address.port}`,
@@ -266,6 +285,7 @@ interface UpgradeContext {
   readonly stream: EventStream
   readonly log: Logger
   readonly upstream?: UpstreamFor
+  readonly devices?: DeviceRegistry
 }
 
 /**
@@ -286,11 +306,21 @@ function upgrade(context: UpgradeContext): void {
   const { req, socket, head, log } = context
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? LOOPBACK}`)
 
-  // The operator's token only. A socket carries PTY takeover, which types into
-  // an agent's session — not a channel the agent's own token may open.
-  if (!tokenMatches(context.token, presentedToken(req.headers.authorization, url))) {
+  // The operator's token, or a paired device's. A socket carries PTY takeover,
+  // which types into an agent's session — not a channel the agent's own token
+  // may open — and on a device's socket the terminal half is never built.
+  const presented = presentedToken(req.headers.authorization, url)
+  const operator = tokenMatches(context.token, presented)
+  const device = operator ? null : (context.devices?.authenticate(presented) ?? null)
+  if (!operator && device === null) {
     log.warn('ws.refused', { reason: 'unauthorized' })
     return refuse(socket, 401, 'Unauthorized')
+  }
+  const terminal = operator
+  // Revoking a device closes the sockets it holds (§25.3).
+  const tracked = (ws: WebSocket): void => {
+    if (device === null || context.devices === undefined) return
+    ws.once('close', context.devices.trackSocket(device.id, ws))
   }
   if (url.pathname !== WS_PATH) {
     log.warn('ws.refused', { reason: 'not_found', path: url.pathname })
@@ -305,8 +335,9 @@ function upgrade(context: UpgradeContext): void {
   const target = context.runs.has(runId) ? null : (context.upstream?.(runId) ?? null)
   if (target !== null) {
     context.sockets.handleUpgrade(req, socket, head, (ws) => {
-      log.debug('ws.relayed', { run: runId })
-      relaySocket(ws, url, target, log)
+      log.debug('ws.relayed', { run: runId, ...(device === null ? {} : { device: device.id }) })
+      tracked(ws)
+      relaySocket(ws, url, target, log, { terminal })
     })
     return
   }
@@ -342,12 +373,13 @@ function upgrade(context: UpgradeContext): void {
   }
 
   context.sockets.handleUpgrade(req, socket, head, (ws) => {
-    log.debug('ws.attached', { run: runId, since, live })
+    log.debug('ws.attached', { run: runId, since, live, ...(device === null ? {} : { device: device.id }) })
     ws.once('close', () => log.debug('ws.detached', { run: runId }))
+    tracked(ws)
     // Read through the map rather than closed over `live`, so a run resumed on
     // this daemon after the tab was already open becomes steerable on the
     // socket it already holds instead of after a reconnect.
-    context.stream.attach(ws, runId, since, () => context.runs.has(runId))
+    context.stream.attach(ws, runId, since, () => context.runs.has(runId), { terminal })
   })
 }
 
