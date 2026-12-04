@@ -19,7 +19,13 @@ import type { Maestro, Session } from './maestro.ts'
 import { type Answer, answerRound, decisionsOf, type Round } from './policy.ts'
 import type { Recorder } from './recorder.ts'
 import type { AnswerRule, Scenario } from './scenario.ts'
-import { addPrototypeLabTab, checkBootstrap, commitAll, git } from './setup.ts'
+import {
+  addPrototypeLabTab,
+  checkBootstrap,
+  commitAll,
+  git,
+  installPrototypeLabSkills,
+} from './setup.ts'
 import { type Log, sleep, waitUntil } from './shell.ts'
 import type { State, WaveRecord } from './state.ts'
 
@@ -277,7 +283,13 @@ export async function setupStage(ctx: FlowContext): Promise<void> {
   ctx.state.setup = { session: id, rounds: (ctx.state.setup?.rounds ?? 0) + rounds }
   ctx.save()
 
-  await recorder.caption('Its last step printed the prototype viewer’s Maestro tab for you to add')
+  await recorder.caption(
+    'It ends with what is left for you: the prototype viewer’s skills and its Maestro tab',
+  )
+  if (scenario.prototype !== null) {
+    await installPrototypeLabSkills(ctx.project, log)
+    log.info('ran the printed npx prototype-lab install-skill')
+  }
   const added = addPrototypeLabTab(scenario, ctx.project)
   if (added.length > 0) log.info(`added what the setup printed: ${added.join(', ')}`)
   await sleep(3000)

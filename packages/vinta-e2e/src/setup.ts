@@ -329,6 +329,18 @@ export function bootstrap(
  * adds them from `templates/prototype-lab/<template>/`, plus the build
  * output's ignore line. Files already there are kept. Returns what it wrote.
  */
+/**
+ * Runs the prototype-lab command the hosted setup prints for the person: its
+ * CLI installs `build-prototype` and `build-guided-tour`, and the setup never
+ * runs a tool's CLI itself.
+ */
+export async function installPrototypeLabSkills(project: string, log: Log): Promise<void> {
+  await run('npx', ['prototype-lab', 'install-skill', '--target', 'ai-tools/skills'], {
+    cwd: project,
+    logFile: log.file('prototype-lab.log'),
+  })
+}
+
 export function addPrototypeLabTab(scenario: Scenario, project: string): string[] {
   const from = join(TEMPLATES, 'prototype-lab', scenario.template)
   const written: string[] = []
