@@ -9,7 +9,7 @@
  * on disk and what it claimed, and never writes either itself.
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
@@ -18,6 +18,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { readArchitectureFile } from '../src/architecture/index.ts'
 import { checkArtifacts, checkRound, parseStatusBlock } from '../src/authoring/claims.ts'
 import { AuthoringHost, defaultAdapterFor, MAESTRO_ROLE, plansDirOf } from '../src/authoring/host.ts'
+import { workflowsCliFrom } from '../src/authoring/install.ts'
+import { AuthoringIndexSchema, InstallResultSchema } from '../src/authoring/wire.ts'
 import { AUTHORING_SESSION_ENV, readRecord, readTranscript, writeRecord } from '../src/authoring/record.ts'
 import { outOfScope, ownDirsWithin, snapshot as gitSnapshot } from '../src/authoring/scope.ts'
 import { interviewCommand } from '../src/cli/interview.ts'
@@ -1180,6 +1182,67 @@ describe('hosted architecture (§23.3–23.4)', () => {
     expect(tasks[1]?.prompt).toContain("no phase's **Architecture** line names `orders-api`, `order-page`")
     expect(tasks[1]?.prompt).toContain('names `nope`, which the architecture does not have')
     expect(readRecord(store, made.value.id)).toMatchObject({ status: 'awaiting_review', review: WORKFLOW, inputs: { architecture: ARCH } })
+  })
+})
+
+describe('the install step from the page (§21.6)', () => {
+  /** The repo's own CLI, as Maestro Desktop's runtime carries it. */
+  const CLI = join(import.meta.dirname, '..', '..', '..', 'vinta-ai-workflows.mjs')
+
+  function app(workflowsCli: string | null) {
+    const repo = makeTemp()
+    const { adapter } = scripted([])
+    const h = new AuthoringHost({ repoDir: repo, storeRoot: join(repo, '.vinta-ai-maestro'), permission: 'auto', adapterFor: () => adapter, snapshot: async () => null, workflowsCli })
+    const api = new Hono()
+    registerAuthoringRoutes(api, { repoDir: repo, host: h, token: 'tok', isOperator: () => true })
+    const call = async (method: string, path: string, body?: unknown) =>
+      await api.request(path, {
+        method,
+        headers: { authorization: 'Bearer tok', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+    return { repo, call }
+  }
+
+  it('shows the dry run, writes nothing until confirmed, then copies the skills and refuses a second install', async () => {
+    const { repo, call } = app(CLI)
+    expect(AuthoringIndexSchema.parse(await (await call('GET', '/api/authoring')).json()).setup).toMatchObject({ skill: null, installer: true })
+
+    const planned = InstallResultSchema.parse(await (await call('POST', '/api/authoring/setup/install', { tool: 'claude-code', apply: false })).json())
+    expect(planned).toMatchObject({ ok: true, applied: false })
+    expect(planned.output).toContain('vinta-bootstrap-ai-tools')
+    expect(existsSync(join(repo, '.claude'))).toBe(false)
+
+    const applied = InstallResultSchema.parse(await (await call('POST', '/api/authoring/setup/install', { tool: 'claude-code', apply: true })).json())
+    expect(applied).toMatchObject({ ok: true, applied: true })
+    const skill = join(repo, '.claude', 'skills', 'vinta-bootstrap-ai-tools')
+    // Copied, never linked into the app's bundle.
+    expect(lstatSync(skill).isSymbolicLink()).toBe(false)
+    expect(existsSync(join(skill, 'SKILL.md'))).toBe(true)
+    expect(AuthoringIndexSchema.parse(await (await call('GET', '/api/authoring')).json()).setup.skill).toBe('.claude/skills/vinta-bootstrap-ai-tools/SKILL.md')
+
+    const again = await call('POST', '/api/authoring/setup/install', { tool: 'claude-code', apply: true })
+    expect(again.status).toBe(409)
+    expect(await again.json()).toMatchObject({ error: 'bootstrap_installed' })
+  })
+
+  it('has no install step without the CLI, and takes only the tools the CLI knows', async () => {
+    const bare = app(null)
+    expect(AuthoringIndexSchema.parse(await (await bare.call('GET', '/api/authoring')).json()).setup.installer).toBe(false)
+    const refused = await bare.call('POST', '/api/authoring/setup/install', { tool: 'claude-code', apply: false })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: 'installer_missing' })
+
+    const { call } = app(CLI)
+    expect((await call('POST', '/api/authoring/setup/install', { tool: 'all', apply: true })).status).toBe(400)
+    expect((await call('POST', '/api/authoring/setup/install', { tool: 'codex --target elsewhere', apply: true })).status).toBe(400)
+  })
+
+  it('reads the CLI only from an absolute path that exists', () => {
+    expect(workflowsCliFrom({ VINTA_AI_WORKFLOWS_CLI: CLI })).toBe(CLI)
+    expect(workflowsCliFrom({ VINTA_AI_WORKFLOWS_CLI: 'vinta-ai-workflows.mjs' })).toBeNull()
+    expect(workflowsCliFrom({ VINTA_AI_WORKFLOWS_CLI: join(makeTemp(), 'missing.mjs') })).toBeNull()
+    expect(workflowsCliFrom({})).toBeNull()
   })
 })
 

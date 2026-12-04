@@ -118,6 +118,28 @@ const AgentChoice = {
  * A spec session needs the person's words; a plan session needs the spec, and
  * its prompt is optional notes on top of it.
  */
+/**
+ * §21.6: the `vinta-ai-workflows install --tool` values the page offers when
+ * this `ui` can run the install itself (`setup.installer`).
+ */
+export const INSTALL_TOOLS = ['claude-code', 'codex', 'cursor', 'copilot', 'agents'] as const
+export type InstallTool = (typeof INSTALL_TOOLS)[number]
+
+/** `POST /api/authoring/setup/install`: the dry run, or the install the person confirmed after reading it. */
+export const InstallRequestSchema = z.strictObject({
+  tool: z.enum(INSTALL_TOOLS),
+  apply: z.boolean(),
+})
+export type InstallRequest = z.infer<typeof InstallRequestSchema>
+
+/** What the CLI did, or would do: whether it exited cleanly, and its own output. */
+export const InstallResultSchema = z.strictObject({
+  ok: z.boolean(),
+  applied: z.boolean(),
+  output: z.string(),
+})
+export type InstallResult = z.infer<typeof InstallResultSchema>
+
 export const CreateSessionRequestSchema = z
   .strictObject({
     skill: z.enum(AUTHORING_SKILLS),
@@ -201,6 +223,11 @@ export const AuthoringIndexSchema = z.strictObject({
   setup: z.strictObject({
     skill: z.string().nullable(),
     install: z.string(),
+    /**
+     * Whether this `ui` can run the install itself (Maestro Desktop gives it
+     * the CLI). When false the page prints `install` for the person to run.
+     */
+    installer: z.boolean(),
     scope: z.array(z.string()),
   }),
   /** The `ui`'s `--permission`, which every session runs under. */

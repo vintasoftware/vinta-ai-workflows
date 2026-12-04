@@ -168,6 +168,12 @@ export interface AuthoringHostOptions {
    * waiting, announce nothing.
    */
   readonly attention?: AttentionSink
+  /**
+   * §21.6: a `vinta-ai-workflows` CLI this `ui` may run to install the
+   * bootstrap skills, from the page and after the person confirms the dry run.
+   * Maestro Desktop passes the one in its runtime; absent everywhere else.
+   */
+  readonly workflowsCli?: string | null
 }
 
 export interface CreateInput {
@@ -314,6 +320,11 @@ export class AuthoringHost {
   /** The `ui`'s `--permission`, which every session runs under. */
   get permission(): AgentPermission {
     return this.#options.permission
+  }
+
+  /** §21.6: the `vinta-ai-workflows` CLI the page's install step runs, or null when there is none. */
+  get workflowsCli(): string | null {
+    return this.#options.workflowsCli ?? null
   }
 
   get #now(): Date {

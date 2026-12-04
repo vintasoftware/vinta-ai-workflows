@@ -13,7 +13,7 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import type { PrototypeView } from '../../src/authoring/prototype-wire.ts'
-import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest } from '../../src/authoring/wire.ts'
+import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest, InstallRequest } from '../../src/authoring/wire.ts'
 import { InterviewRoundSchema } from '../../src/interview/document.ts'
 import type { InterviewState } from '../../src/interview/wire.ts'
 import type { PresenceResponse } from '../../src/daemon/schemas.ts'
@@ -116,6 +116,12 @@ interface Double extends AuthoringClient {
   readonly hosted: HostReviewRequest[]
   readonly sent: string[]
   readonly calls: string[]
+  readonly installs: InstallRequest[]
+}
+
+/** Once the double has installed, the index finds the bootstrap skill, as the daemon's would. */
+function withInstall(installed: boolean, index: AuthoringIndex): AuthoringIndex {
+  return installed ? { ...index, setup: { ...index.setup, skill: '.claude/skills/vinta-bootstrap-ai-tools/SKILL.md' } } : index
 }
 
 function double(
@@ -129,17 +135,24 @@ function double(
 ): Double {
   const current = (): AuthoringRecord | undefined =>
     typeof options.session === 'function' ? options.session() : options.session
+  let installed = false
   const self: Double = {
     created: [],
     hosted: [],
     sent: [],
     calls: [],
-    index: async () => ({
+    installs: [],
+    install: async (request) => {
+      self.installs.push(request)
+      if (request.apply) installed = true
+      return { ok: true, applied: request.apply, output: `[${request.tool}] ${request.apply ? 'copied' : 'would copy'} vinta-bootstrap-ai-tools` }
+    },
+    index: async () => withInstall(installed, {
       sessions: current() === undefined ? [] : [current() as AuthoringRecord],
       plansDir: 'ai-plans',
       skills: { 'create-spec': true, 'plan-architecture': false, 'plan-feature': true, 'build-prototype': false },
       bootstrap: 'npx vinta-ai-workflows install',
-      setup: { skill: null, install: 'npx vinta-ai-workflows install', scope: ['AGENTS.md', 'ai-tools', 'ai-plans'] },
+      setup: { skill: null, install: 'npx vinta-ai-workflows install', installer: false, scope: ['AGENTS.md', 'ai-tools', 'ai-plans'] },
       permission: 'auto',
       prototyping: { enabled: false, missing: 'prototype_lab_missing', prototypesDir: 'prototypes' },
       ...options.index,
@@ -232,6 +245,7 @@ test('a project with the bootstrap skills is offered a hosted setup, which shows
   const setup = {
     skill: '.claude/skills/vinta-bootstrap-ai-tools/SKILL.md',
     install: 'npx vinta-ai-workflows install',
+    installer: false,
     scope: ['AGENTS.md', '.vinta-ai-workflows.yaml', 'ai-tools'],
   }
   const client = double({ index: { skills: none, setup } })
@@ -245,6 +259,26 @@ test('a project with the bootstrap skills is offered a hosted setup, which shows
   fireEvent.click(page.container.querySelector('[data-action="start-setup"]') as Element)
   await waitFor(() => expect(client.created).toHaveLength(1))
   expect(client.created[0]).toMatchObject({ skill: 'vinta-bootstrap-ai-tools', model: 'opus', prompt: '' })
+})
+
+test('a ui that carries the CLI installs the bootstrap skills from the page, showing what it writes first (§21.6)', async () => {
+  const none = { 'create-spec': false, 'plan-architecture': false, 'plan-feature': false, 'build-prototype': false }
+  const setup = { skill: null, install: 'npx vinta-ai-workflows install', installer: true, scope: ['AGENTS.md', 'ai-tools'] }
+  const client = double({ index: { skills: none, setup } })
+  const page = render(<AuthoringList authoring={client} />)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring="install"]')).not.toBeNull())
+  expect(page.container.querySelector('[data-authoring="skill-missing"]')).toBeNull()
+  expect(page.container.querySelector('[data-action="confirm-install"]')).toBeNull()
+
+  fireEvent.change(page.container.querySelector('[data-field="install-tool"]') as Element, { target: { value: 'codex' } })
+  fireEvent.click(page.container.querySelector('[data-action="plan-install"]') as Element)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring="install-plan"]')?.textContent).toContain('would copy'))
+  expect(client.installs).toEqual([{ tool: 'codex', apply: false }])
+
+  fireEvent.click(page.container.querySelector('[data-action="confirm-install"]') as Element)
+  await waitFor(() => expect(page.container.querySelector('[data-authoring="setup"]')).not.toBeNull())
+  expect(client.installs).toEqual([{ tool: 'codex', apply: false }, { tool: 'codex', apply: true }])
+  expect(page.container.querySelector('[data-authoring="install"]')).toBeNull()
 })
 
 test('lists sessions with their status', async () => {

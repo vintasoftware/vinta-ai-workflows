@@ -30,8 +30,11 @@ import {
   type AuthoringIndex,
   CreateSessionRequestSchema,
   HostReviewRequestSchema,
+  type InstallResult,
+  InstallRequestSchema,
   MessageRequestSchema,
 } from '../authoring/wire.ts'
+import { runInstall } from '../authoring/install.ts'
 import { PROTOCOL_HEADER, PROTOTYPE_PROTOCOL, PrototypeMessageRequestSchema, TAB_PACKAGE } from '../authoring/prototype-wire.ts'
 import { createInterviewApp } from '../interview/server.ts'
 import type { Logger } from '../log/index.ts'
@@ -144,6 +147,7 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
       setup: {
         skill: bootstrapSkillFile(repoDir),
         install: BOOTSTRAP_INSTALL,
+        installer: host.workflowsCli !== null,
         scope: [...bootstrapScope(host.plansDir())],
       },
       permission: host.permission,
@@ -153,6 +157,23 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
         prototypesDir: host.prototypesDir(),
       },
     } satisfies AuthoringIndex)
+  })
+
+  /**
+   * §21.6's install step, when this `ui` has the CLI: a dry run, then the
+   * install the person confirmed after reading it. Refused once the skill is
+   * found, so nothing is installed over a project that already has it.
+   */
+  app.post('/api/authoring/setup/install', async (c) => {
+    const parsed = InstallRequestSchema.safeParse(await readJson(c))
+    if (!parsed.success) return fail(c, 400, 'invalid_request')
+    const cli = host.workflowsCli
+    if (cli === null) return fail(c, 409, 'installer_missing')
+    if (bootstrapSkillFile(repoDir) !== null) return fail(c, 409, 'bootstrap_installed')
+    const { tool, apply } = parsed.data
+    const done = await runInstall({ cli, repoDir, tool, apply })
+    options.logger?.info('authoring.setup_install', { tool, apply, ok: done.ok })
+    return c.json({ ok: done.ok, applied: apply && done.ok, output: done.output } satisfies InstallResult)
   })
 
   app.post('/api/authoring', async (c) => {

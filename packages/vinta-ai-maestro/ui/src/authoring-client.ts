@@ -11,12 +11,15 @@ import { z } from 'zod'
 import {
   AuthoringDetailSchema,
   AuthoringIndexSchema,
+  InstallResultSchema,
   SessionResponseSchema,
   type AuthoringDetail,
   type AuthoringIndex,
   type AuthoringRecord,
   type CreateSessionRequest,
   type HostReviewRequest,
+  type InstallRequest,
+  type InstallResult,
 } from '../../src/authoring/wire.ts'
 import { PrototypeViewSchema, type PrototypeView } from '../../src/authoring/prototype-wire.ts'
 import { ErrorResponseSchema } from '../../src/daemon/schemas.ts'
@@ -38,6 +41,8 @@ export class AuthoringRefused extends Error {
 export interface AuthoringClient {
   readonly index: () => Promise<AuthoringIndex>
   readonly create: (request: CreateSessionRequest) => Promise<AuthoringRecord>
+  /** §21.6's install step, when the `ui` has the CLI: the dry run, or the confirmed install. */
+  readonly install: (request: InstallRequest) => Promise<InstallResult>
   /** **Host an agent here** on a plan's review page (§21.4). */
   readonly hostReview: (request: HostReviewRequest) => Promise<AuthoringRecord>
   readonly detail: (id: string) => Promise<AuthoringDetail>
@@ -62,6 +67,7 @@ export function createAuthoringClient(origin: string, token: string): AuthoringC
   return {
     index: () => call('GET', API, AuthoringIndexSchema),
     create: async (request) => (await call('POST', API, SessionResponseSchema, request)).session,
+    install: (request) => call('POST', `${API}/setup/install`, InstallResultSchema, request),
     hostReview: async (request) => (await call('POST', `${API}/reviews`, SessionResponseSchema, request)).session,
     detail: (id) => call('GET', session(id), AuthoringDetailSchema),
     artifact: async (id, path) => {

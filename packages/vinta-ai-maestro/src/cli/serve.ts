@@ -71,6 +71,7 @@ import type { Workflow } from '../types.ts'
 import { loadProjectConfig } from '../config/project-config.ts'
 import { resolveWorkflow } from '../config/resolve.ts'
 import { AuthoringHost } from '../authoring/host.ts'
+import { workflowsCliFrom } from '../authoring/install.ts'
 import { PrototypeServers } from '../authoring/prototype-server.ts'
 import { FAILED, OK, USAGE, type Io } from './io.ts'
 import { storeFor } from './paths.ts'
@@ -482,6 +483,8 @@ export async function serveCommand(
     storeRoot: storeFor(bind.repoPath),
     permission: policy.permission,
     logger: log,
+    // §21.6: Maestro Desktop hands the `ui` its bundled vinta-ai-workflows CLI.
+    workflowsCli: workflowsCliFrom(process.env),
     // §22.4: each prototype server's token is a secret like the daemon's own.
     prototypeServers: new PrototypeServers({ onSecret: redactValue, logger: log }),
     // §9.1: an interview round, a review, a stall or a failure reaches the OS.

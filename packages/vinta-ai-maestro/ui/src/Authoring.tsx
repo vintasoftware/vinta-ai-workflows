@@ -36,14 +36,18 @@ import { cn } from 'vinta-design-system/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
 import { Button } from 'vinta-design-system/ui/button'
 import { Checkbox } from 'vinta-design-system/ui/checkbox'
+import { NativeSelect, NativeSelectOption } from 'vinta-design-system/ui/native-select'
 import { Field, FieldDescription, FieldLabel } from 'vinta-design-system/ui/field'
 import { Textarea } from 'vinta-design-system/ui/textarea'
 import type { PrototypeReference, PrototypeView } from '../../src/authoring/prototype-wire.ts'
-import type {
-  AuthoringDetail,
-  AuthoringIndex,
-  AuthoringRecord,
-  AuthoringStatus,
+import {
+  INSTALL_TOOLS,
+  type AuthoringDetail,
+  type AuthoringIndex,
+  type AuthoringRecord,
+  type AuthoringStatus,
+  type InstallResult,
+  type InstallTool,
 } from '../../src/authoring/wire.ts'
 import { AgentChoiceFields, type Choice, choiceReady, remember, rememberedChoice } from './agent-choice.tsx'
 import { AuthoringRefused, type AuthoringClient } from './authoring-client.ts'
@@ -104,6 +108,104 @@ const REFUSALS: Readonly<Record<string, string>> = {
   prototype_tab_missing: 'The project’s prototype-lab tabs module does not include the Maestro tab.',
   not_prototype: 'This session has no prototype to talk about yet.',
   server_failed: 'The prototype server did not start. Its log is prototype-lab.log in the session’s directory.',
+}
+
+/** Where each `install --tool` value puts the skills, as the person picks one. */
+const INSTALL_TOOL_LABEL: Record<InstallTool, string> = {
+  'claude-code': 'Claude Code (.claude/skills)',
+  codex: 'Codex (.agents/skills)',
+  cursor: 'Cursor (.cursor/skills)',
+  copilot: 'VS Code + Copilot (.github/skills)',
+  agents: 'Codex, Cursor and Copilot (.agents/skills)',
+}
+
+type InstallStep =
+  | { at: 'idle' }
+  | { at: 'busy'; apply: boolean }
+  | { at: 'planned'; result: InstallResult }
+  | { at: 'failed'; result: InstallResult | null; message: string | null }
+
+/**
+ * §21.6's install step, for a `ui` Maestro Desktop started: it carries the
+ * vinta-ai-workflows CLI, so the bootstrap skills go in from here. What the CLI
+ * would write is shown first, and nothing is written until the person
+ * confirms it. After it, the index finds the skill and Set up this project
+ * takes over.
+ */
+function InstallBootstrap({ authoring, onInstalled }: { authoring: AuthoringClient; onInstalled: () => void }) {
+  const [tool, setTool] = useState<InstallTool>('claude-code')
+  const [step, setStep] = useState<InstallStep>({ at: 'idle' })
+
+  const run = async (apply: boolean): Promise<void> => {
+    setStep({ at: 'busy', apply })
+    try {
+      const result = await authoring.install({ tool, apply })
+      if (!result.ok) setStep({ at: 'failed', result, message: null })
+      else if (apply) onInstalled()
+      else setStep({ at: 'planned', result })
+    } catch (error) {
+      setStep({ at: 'failed', result: null, message: refusalText(error) })
+    }
+  }
+
+  const output = step.at === 'planned' || step.at === 'failed' ? step.result?.output : undefined
+  return (
+    <Panel title="Set up this project" data-authoring="install">
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">
+          This project has no create-spec skill yet. First the bootstrap skills go into the project, copied from the
+          vinta-ai-workflows this app carries. Then an agent runs them here and interviews you.
+        </p>
+        <Field>
+          <FieldLabel htmlFor="install-tool">Install them for</FieldLabel>
+          <NativeSelect
+            id="install-tool"
+            data-field="install-tool"
+            value={tool}
+            disabled={step.at === 'busy'}
+            onChange={(event) => {
+              setTool(event.target.value as InstallTool)
+              setStep({ at: 'idle' })
+            }}
+          >
+            {INSTALL_TOOLS.map((id) => (
+              <NativeSelectOption key={id} value={id}>
+                {INSTALL_TOOL_LABEL[id]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <FieldDescription>Pick the agent you will run the setup on. The skills are removed again once setup is done.</FieldDescription>
+        </Field>
+        {output !== undefined && output !== '' && (
+          <pre className="max-h-64 overflow-auto rounded bg-muted p-3 font-mono text-xs whitespace-pre-wrap" data-authoring="install-plan">
+            {output}
+          </pre>
+        )}
+        {step.at === 'failed' && (
+          <Alert variant="destructive">
+            <AlertTitle>The install did not finish</AlertTitle>
+            <AlertDescription>{step.message ?? 'vinta-ai-workflows stopped; its output is above.'}</AlertDescription>
+          </Alert>
+        )}
+        <div className="flex gap-2">
+          {step.at === 'planned' ? (
+            <>
+              <Button type="button" data-action="confirm-install" onClick={() => void run(true)}>
+                Install these files
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setStep({ at: 'idle' })}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button type="button" data-action="plan-install" disabled={step.at === 'busy'} onClick={() => void run(false)}>
+              {step.at === 'busy' ? (step.apply ? 'Installing…' : 'Checking…') : 'Show what it writes'}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Panel>
+  )
 }
 
 /** How to finish §22.6's setup, for a project that has prototype-lab but not all of it. */
@@ -269,7 +371,11 @@ export function AuthoringList({ authoring }: { readonly authoring: AuthoringClie
         </Alert>
       )}
 
-      {missing && index.setup.skill === null && (
+      {missing && index.setup.skill === null && index.setup.installer && (
+        <InstallBootstrap authoring={authoring} onInstalled={() => void load()} />
+      )}
+
+      {missing && index.setup.skill === null && !index.setup.installer && (
         <Alert data-authoring="skill-missing">
           <AlertTitle>This project has no create-spec skill</AlertTitle>
           <AlertDescription>
