@@ -11,7 +11,7 @@
  * and the review page's chat shows a hosted reviewer and can start one.
  */
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { PrototypeView } from '../../src/authoring/prototype-wire.ts'
 import type { AuthoringIndex, AuthoringRecord, CreateSessionRequest } from '../../src/authoring/wire.ts'
 import { InterviewRoundSchema } from '../../src/interview/document.ts'
@@ -247,6 +247,58 @@ test('with no round open, the interview and the transcript sit side by side', as
   const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
   await waitFor(() => expect(page.container.querySelector('[data-authoring-layout]')).not.toBeNull())
   expect(page.container.querySelector('[data-authoring-layout]')?.getAttribute('data-authoring-layout')).toBe('split')
+})
+
+/** A window as wide as `xl`, where the session's columns sit side by side. jsdom has no `matchMedia`. */
+function wideWindow(): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(min-width: 80rem)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
+}
+
+test('side by side, the agent’s column sticks and fills what the window leaves below it, growing as the page scrolls', async () => {
+  wideWindow()
+  try {
+    const client = double({ session: record({ status: 'working', round: null }) })
+    const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+    await waitFor(() => expect(page.container.querySelector('[data-authoring-chat]')).not.toBeNull())
+    const chat = page.container.querySelector<HTMLElement>('[data-authoring-chat]')
+    if (chat === null) throw new Error('no chat column')
+    expect(chat.getAttribute('data-authoring-chat')).toBe('sticky')
+    expect(chat.className).toContain('sticky')
+    expect(chat.className).toContain('self-start')
+    // The transcript fills the column, so its rows scroll inside it with the composer seated under them.
+    expect(chat.querySelector('[data-authoring-transcript] [data-bounded]')).not.toBeNull()
+
+    // Under the session header, the column is shorter: it ends 20px above the window's bottom.
+    let top = 300
+    chat.getBoundingClientRect = () => ({ top }) as DOMRect
+    window.dispatchEvent(new Event('resize'))
+    expect(chat.style.height).toBe(`${window.innerHeight - 300 - 20}px`)
+    // Scrolled down, its top edge rises and it grows with it.
+    top = 120
+    window.dispatchEvent(new Event('scroll'))
+    expect(chat.style.height).toBe(`${window.innerHeight - 120 - 20}px`)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('with a round open the agent’s column is back in the flow, at its own height', async () => {
+  wideWindow()
+  try {
+    const client = double({ session: record({ status: 'awaiting_answers', round: 1 }), roundOpen: true })
+    const page = render(<AuthoringView authoring={client} sessionId="spec-20261129-abcdef" />)
+    await waitFor(() => expect(page.container.querySelector('[data-decision="A1"]')).not.toBeNull())
+    const chat = page.container.querySelector<HTMLElement>('[data-authoring-chat]')
+    expect(chat?.getAttribute('data-authoring-chat')).toBe('flow')
+    expect(chat?.style.height).toBe('')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('a stalled session says why, lists out-of-scope writes, and offers Retry', async () => {
