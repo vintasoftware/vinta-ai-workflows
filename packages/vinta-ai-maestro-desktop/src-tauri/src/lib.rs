@@ -343,11 +343,6 @@ async fn open_in_browser(app: AppHandle, id: String) -> Result<(), String> {
     })
     .await
     .map_err(|error| error.to_string())??;
-    #[cfg(feature = "e2e")]
-    if let Some(driver) = app.try_state::<Arc<e2e::Driver>>() {
-        driver.hand_over(link);
-        return Ok(());
-    }
     app.opener().open_url(link, None::<&str>).map_err(|error| error.to_string())
 }
 
@@ -921,36 +916,26 @@ pub fn run() {
                 }
             }
         });
-    // One list of commands; an e2e build adds the driver's reply to it.
-    macro_rules! commands {
-        ($($extra:path),* $(,)?) => {
-            tauri::generate_handler![
-                app_info,
-                list_projects,
-                add_project,
-                remove_project,
-                open_project,
-                add_remote_project,
-                connect_remote,
-                add_wsl_project,
-                list_wsl_distros,
-                open_in_browser,
-                close_warning,
-                close_project,
-                show_project,
-                waiting,
-                set_notification_detail,
-                check_project,
-                check_update,
-                install_update,
-                $($extra),*
-            ]
-        };
-    }
-    #[cfg(feature = "e2e")]
-    let builder = builder.invoke_handler(commands![e2e::e2e_reply]);
-    #[cfg(not(feature = "e2e"))]
-    let builder = builder.invoke_handler(commands![]);
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        app_info,
+        list_projects,
+        add_project,
+        remove_project,
+        open_project,
+        add_remote_project,
+        connect_remote,
+        add_wsl_project,
+        list_wsl_distros,
+        open_in_browser,
+        close_warning,
+        close_project,
+        show_project,
+        waiting,
+        set_notification_detail,
+        check_project,
+        check_update,
+        install_update,
+    ]);
     let app = builder
         .build(tauri::generate_context!())
         .expect("Maestro Desktop could not start");

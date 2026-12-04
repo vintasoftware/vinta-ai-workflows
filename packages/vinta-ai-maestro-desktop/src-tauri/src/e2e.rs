@@ -9,37 +9,40 @@
 //! token written to that file, which only its owner can read.
 //!
 //! Requests are HTTP/1.1, one per connection, with JSON bodies:
-//! - `POST /eval` `{"script"}` runs the script as the body of an async function
-//!   in the main window and answers `{"ok", "value"}`: what it returned, or the
-//!   error it threw.
-//! - `GET /window` answers the main window's outer rectangle and its monitor's,
-//!   in physical pixels; `POST /window` `{"width", "height", "x", "y"}` moves
-//!   and sizes it, in logical pixels, and keeps it on top for the recording.
-//! - `GET /opened` answers the links Open in browser handed over since the last
-//!   call, and forgets them.
+//! Every route that acts on a window takes its `label`: `main`, a project's
+//! `project-<id>` or `prototype-<id>`. It defaults to `main`.
+//! - `POST /eval` `{"script", "label"}` runs the script as the body of an async
+//!   function in that window and answers `{"ok", "value"}`: what it returned,
+//!   or the error it threw. Project and prototype windows have no IPC, so the
+//!   outcome waits in the page until the driver reads it.
+//! - `GET /windows` answers the app's windows: label, title, whether shown and
+//!   focused.
+//! - `GET /window?label=` answers a window's outer rectangle and its monitor's,
+//!   in physical pixels; `POST /window` `{"label", "width", "height", "x", "y"}`
+//!   moves and sizes it, in logical pixels, brings it to the front and keeps it
+//!   on top for the recording, the only window that is.
+//! - `POST /navigate` `{"label", "url"}` loads a URL in a window, through its
+//!   own navigation rules.
 //! - `POST /pick` `{"path"}` is the folder the next folder picker answers, or
 //!   `null` to answer as if the person cancelled.
 //! - `POST /quit` quits the app, which stops every `ui` it supervises.
 //!
 //! While the driver is active, the app keeps its project list in
 //! `VINTA_AI_MAESTRO_DESKTOP_DATA_DIR`, so a run never touches the person's own,
-//! Open in browser hands its one-time link to the driver instead of the system
-//! browser, and the folder picker is [`dialog`]: a native panel cannot be
-//! driven from here.
+//! and the folder picker is [`dialog`]: a native panel cannot be driven from here.
 
-use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, State, Wry};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, State, Url, WebviewWindow, Wry};
 
 #[cfg(not(debug_assertions))]
 compile_error!("the e2e driver is for debug builds only: build with `--debug`, or without the `e2e` feature");
@@ -51,6 +54,7 @@ const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_EVAL_TIMEOUT: Duration = Duration::from_secs(60);
+const POLL: Duration = Duration::from_millis(25);
 
 fn var(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from)
@@ -70,16 +74,7 @@ pub fn data_dir() -> Option<PathBuf> {
 pub struct Driver {
     token: String,
     next: AtomicU64,
-    replies: Mutex<HashMap<u64, Sender<(bool, Value)>>>,
-    opened: Mutex<Vec<String>>,
     pick: Mutex<Option<String>>,
-}
-
-impl Driver {
-    /// Keeps a link Open in browser made, for the e2e to open in its own browser.
-    pub fn hand_over(&self, link: String) {
-        lock(&self.opened).push(link);
-    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -96,8 +91,6 @@ pub fn start(app: &AppHandle, file: &Path) -> io::Result<()> {
     let driver = Arc::new(Driver {
         token,
         next: AtomicU64::new(1),
-        replies: Mutex::new(HashMap::new()),
-        opened: Mutex::new(Vec::new()),
         pick: Mutex::new(None),
     });
     app.manage(Arc::clone(&driver));
@@ -210,11 +203,13 @@ fn serve(mut stream: TcpStream, app: &AppHandle, driver: &Driver) {
     if !authorized(&request, &driver.token) {
         return respond(&mut stream, "401 Unauthorized", &json!({ "error": "the driver's token is missing or wrong" }));
     }
-    let answer = match (request.method.as_str(), request.path.as_str()) {
+    let (route, query) = request.path.split_once('?').unwrap_or((request.path.as_str(), ""));
+    let answer = match (request.method.as_str(), route) {
         ("POST", "/eval") => eval(app, driver, &request.body),
-        ("GET", "/window") => window_rect(app),
+        ("GET", "/windows") => Ok(windows(app)),
+        ("GET", "/window") => window(app, &label_in(query)).and_then(|window| window_rect(&window)),
         ("POST", "/window") => place_window(app, &request.body),
-        ("GET", "/opened") => Ok(json!({ "links": std::mem::take(&mut *lock(&driver.opened)) })),
+        ("POST", "/navigate") => navigate(app, &request.body),
         ("POST", "/pick") => queue_pick(driver, &request.body),
         ("POST", "/quit") => {
             respond(&mut stream, "200 OK", &json!({ "ok": true }));
@@ -259,46 +254,105 @@ fn open(driver: State<'_, Arc<Driver>>) -> Option<String> {
 struct Eval {
     script: String,
     timeout_ms: Option<u64>,
+    label: Option<String>,
 }
 
-/// Wraps `script` so its outcome comes back through `e2e_reply`.
+const MAIN: &str = "main";
+
+/// The `label` of a query string, or `main`. Labels are plain, so there is nothing to decode.
+fn label_in(query: &str) -> String {
+    query.split('&').find_map(|pair| pair.strip_prefix("label=")).filter(|label| !label.is_empty()).unwrap_or(MAIN).to_string()
+}
+
+fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    app.get_webview_window(label).ok_or_else(|| format!("the app has no window `{label}`"))
+}
+
+/// Starts `script` so its outcome lands in the page, under `id`, for [`take`] to read.
 fn wrap(id: u64, script: &str) -> String {
     format!(
-        "(async () => {{ const reply = (ok, value) => window.__TAURI_INTERNALS__.invoke('e2e_reply', \
-         {{ id: {id}, ok, value: value === undefined ? null : value }}); \
-         try {{ reply(true, await (async () => {{\n{script}\n}})()); }} \
-         catch (error) {{ reply(false, [String(error), error && error.stack].filter(Boolean).join('\\n')); }} }})();"
+        "(() => {{ const box = (window.__vintaE2e = window.__vintaE2e || {{}}); \
+         (async () => {{ try {{ const value = await (async () => {{\n{script}\n}})(); \
+         box[{id}] = {{ ok: true, value: value === undefined ? null : value }}; }} \
+         catch (error) {{ box[{id}] = {{ ok: false, value: [String(error), error && error.stack].filter(Boolean).join('\\n') }}; }} }})(); }})();"
     )
+}
+
+/// Reads and forgets the outcome under `id`, as JSON text, or `null` while it runs.
+fn take(id: u64) -> String {
+    format!(
+        "(() => {{ const box = window.__vintaE2e; const outcome = box && box[{id}]; \
+         if (!outcome) return 'null'; delete box[{id}]; return JSON.stringify(outcome); }})()"
+    )
+}
+
+/// What `take` answered: the webview hands back its result as JSON, so the
+/// string the script returned arrives quoted once more.
+fn outcome(answer: &str) -> Option<(bool, Value)> {
+    let mut value: Value = serde_json::from_str(answer).ok()?;
+    if let Value::String(inner) = &value {
+        value = serde_json::from_str(inner).ok()?;
+    }
+    let ok = value.get("ok")?.as_bool()?;
+    Some((ok, value.get("value").cloned().unwrap_or(Value::Null)))
 }
 
 fn eval(app: &AppHandle, driver: &Driver, body: &[u8]) -> Result<Value, String> {
     let request: Eval = serde_json::from_slice(body).map_err(|error| error.to_string())?;
-    let window = app.get_webview_window("main").ok_or("the app has no main window")?;
+    let window = window(app, request.label.as_deref().unwrap_or(MAIN))?;
     let id = driver.next.fetch_add(1, Ordering::SeqCst);
-    let (sender, receiver) = mpsc::channel();
-    lock(&driver.replies).insert(id, sender);
-    let outcome = window
-        .eval(wrap(id, &request.script))
-        .map_err(|error| error.to_string())
-        .and_then(|()| {
-            let timeout = request.timeout_ms.map_or(DEFAULT_EVAL_TIMEOUT, Duration::from_millis);
-            receiver.recv_timeout(timeout).map_err(|_| "the script did not finish in time".to_owned())
-        });
-    lock(&driver.replies).remove(&id);
-    let (ok, value) = outcome?;
-    Ok(json!({ "ok": ok, "value": value }))
-}
-
-/// Delivers a script's outcome to the request waiting on it.
-#[tauri::command]
-pub fn e2e_reply(driver: tauri::State<'_, Arc<Driver>>, id: u64, ok: bool, value: Value) {
-    if let Some(sender) = lock(&driver.replies).remove(&id) {
-        let _ = sender.send((ok, value));
+    window.eval(wrap(id, &request.script)).map_err(|error| error.to_string())?;
+    let deadline = Instant::now() + request.timeout_ms.map_or(DEFAULT_EVAL_TIMEOUT, Duration::from_millis);
+    loop {
+        let (sender, receiver) = mpsc::channel();
+        window
+            .eval_with_callback(take(id), move |answer| {
+                let _ = sender.send(answer);
+            })
+            .map_err(|error| error.to_string())?;
+        let answer = receiver.recv_timeout(READ_TIMEOUT).map_err(|_| "the window stopped answering".to_owned())?;
+        if let Some((ok, value)) = outcome(&answer) {
+            return Ok(json!({ "ok": ok, "value": value }));
+        }
+        if Instant::now() >= deadline {
+            return Err("the script did not finish in time".into());
+        }
+        std::thread::sleep(POLL);
     }
 }
 
-fn window_rect(app: &AppHandle) -> Result<Value, String> {
-    let window = app.get_webview_window("main").ok_or("the app has no main window")?;
+fn windows(app: &AppHandle) -> Value {
+    let mut listed: Vec<Value> = app
+        .webview_windows()
+        .into_iter()
+        .map(|(label, window)| {
+            json!({
+                "label": label,
+                "title": window.title().unwrap_or_default(),
+                "visible": window.is_visible().unwrap_or(false),
+                "focused": window.is_focused().unwrap_or(false),
+            })
+        })
+        .collect();
+    listed.sort_by(|a, b| a["label"].as_str().cmp(&b["label"].as_str()));
+    json!({ "windows": listed })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Navigation {
+    label: String,
+    url: String,
+}
+
+fn navigate(app: &AppHandle, body: &[u8]) -> Result<Value, String> {
+    let navigation: Navigation = serde_json::from_slice(body).map_err(|error| format!("expected {{\"label\", \"url\"}}: {error}"))?;
+    let url = Url::parse(&navigation.url).map_err(|error| error.to_string())?;
+    window(app, &navigation.label)?.navigate(url).map_err(|error| error.to_string())?;
+    Ok(json!({ "ok": true }))
+}
+
+fn window_rect(window: &WebviewWindow) -> Result<Value, String> {
     let text = |error: tauri::Error| error.to_string();
     let position = window.outer_position().map_err(text)?;
     let size = window.outer_size().map_err(text)?;
@@ -323,6 +377,7 @@ fn window_rect(app: &AppHandle) -> Result<Value, String> {
 
 #[derive(Deserialize)]
 struct Placement {
+    label: Option<String>,
     width: f64,
     height: f64,
     x: f64,
@@ -331,15 +386,21 @@ struct Placement {
 
 fn place_window(app: &AppHandle, body: &[u8]) -> Result<Value, String> {
     let placement: Placement = serde_json::from_slice(body).map_err(|error| error.to_string())?;
-    let window = app.get_webview_window("main").ok_or("the app has no main window")?;
+    let window = window(app, placement.label.as_deref().unwrap_or(MAIN))?;
     let text = |error: tauri::Error| error.to_string();
     window.show().map_err(text)?;
     window.set_size(LogicalSize::new(placement.width, placement.height)).map_err(text)?;
     window.set_position(LogicalPosition::new(placement.x, placement.y)).map_err(text)?;
-    // Nothing may cover the window while the screen is recorded.
+    // Nothing may cover the window while the screen is recorded, and only the
+    // window the run is on stays above the rest.
+    for (label, other) in app.webview_windows() {
+        if label != window.label() {
+            other.set_always_on_top(false).map_err(text)?;
+        }
+    }
     window.set_always_on_top(true).map_err(text)?;
     window.set_focus().map_err(text)?;
-    window_rect(app)
+    window_rect(&window)
 }
 
 #[cfg(test)]
@@ -383,10 +444,27 @@ mod tests {
     }
 
     #[test]
-    fn wraps_a_script_so_its_outcome_is_replied() {
+    fn wraps_a_script_so_its_outcome_waits_in_the_page() {
         let wrapped = wrap(7, "return 1 + 1");
-        assert!(wrapped.contains("invoke('e2e_reply', { id: 7, ok"));
+        assert!(wrapped.contains("box[7] = { ok: true"));
         assert!(wrapped.contains("\nreturn 1 + 1\n"));
+        assert!(take(7).contains("delete box[7]"));
+    }
+
+    #[test]
+    fn reads_an_outcome_quoted_once_or_twice() {
+        assert_eq!(outcome(r#""{\"ok\":true,\"value\":2}""#), Some((true, json!(2))));
+        assert_eq!(outcome(r#"{"ok":false,"value":"boom"}"#), Some((false, json!("boom"))));
+        assert_eq!(outcome(r#""null""#), None);
+        assert_eq!(outcome("null"), None);
+    }
+
+    #[test]
+    fn takes_the_label_from_the_query() {
+        assert_eq!(label_in("label=project-p1"), "project-p1");
+        assert_eq!(label_in("x=1&label=prototype-p1"), "prototype-p1");
+        assert_eq!(label_in(""), "main");
+        assert_eq!(label_in("label="), "main");
     }
 
     #[test]

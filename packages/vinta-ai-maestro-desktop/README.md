@@ -116,10 +116,11 @@ pnpm tauri build --debug --no-bundle --features e2e
 Such a build serves a driver only when `VINTA_AI_MAESTRO_DESKTOP_E2E` names a
 file. It listens on `127.0.0.1` at a free port and writes `{port, token, pid}`
 there, readable by the owner only. Every request carries the token as a bearer
-token. It can run a script in the window and return its result, read and place
-the window, quit the app, answer the next folder picker in place of the native
-panel, and list the links **Open in browser** handed it instead of opening the
-system browser. With it on:
+token. It can list the app's windows (the main one, `project-<id>`,
+`prototype-<id>`), run a script in any of them and return its result, load a
+URL in one through its own navigation rules, read and place one (the placed
+window is the only one kept on top, for the screen recording), quit the app,
+and answer the next folder picker in place of the native panel. With it on:
 
 - `VINTA_AI_MAESTRO_DESKTOP_DATA_DIR` moves the app's project list and settings
   out of the user's own.
