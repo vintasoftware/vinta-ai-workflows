@@ -24,6 +24,21 @@ describe('scenarios', () => {
     )
   })
 
+  it('reads the bootstrap interview’s rules, and defaults them when absent', () => {
+    const scenario = loadScenario('todos-lists-tags-due')
+    expect(scenario.bootstrap.answers.some((rule) => rule.pick?.includes('Claude Code'))).toBe(true)
+    const { answers: _, defaultText: __, ...plain } = scenario.bootstrap
+    const parsed = parseScenario({ ...scenario, bootstrap: plain })
+    expect(parsed.bootstrap.answers).toEqual([])
+    expect(parsed.bootstrap.defaultText).toBe(scenario.defaultText)
+    expect(() =>
+      parseScenario({
+        ...scenario,
+        bootstrap: { ...plain, answers: [{ match: '(', pick: ['x'] }] },
+      }),
+    ).toThrow(/bootstrap\.answers\[0\]\.match/)
+  })
+
   it('refuses a rule with neither pick nor text', () => {
     const scenario = loadScenario('todos-lists-tags-due')
     expect(() => parseScenario({ ...scenario, answers: [{ match: 'x' }] })).toThrow(

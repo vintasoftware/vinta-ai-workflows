@@ -1,6 +1,6 @@
 /**
- * The recorded flow, one stage per step of the product: spec, prototype,
- * architecture, plan and run. Each drives maestro's page the way a person
+ * The recorded flow, one stage per step of the product: the hosted setup (with
+ * Maestro Desktop), spec, prototype, architecture, plan and run. Each drives maestro's page the way a person
  * would — typing the feature, answering rounds, sending prototype feedback
  * from prototype-lab's Maestro tab, commenting on the architecture, approving,
  * starting the run — and reads the API only to know when an agent's turn is
@@ -10,18 +10,22 @@
  * a reworded button does not fail the run; the interview's options by their
  * `data-option` value.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-
-import type { Locator } from 'playwright'
 
 import type { Maestro, Session } from './maestro.ts'
 import { type Answer, answerRound, decisionsOf, type Round } from './policy.ts'
-import type { Recorder } from './recorder.ts'
-import type { Scenario } from './scenario.ts'
-import { commitAll, git } from './setup.ts'
+import type { AnswerRule, Scenario } from './scenario.ts'
+import {
+  addPrototypeLabTab,
+  checkBootstrap,
+  commitAll,
+  git,
+  installPrototypeLabSkills,
+} from './setup.ts'
 import { type Log, sleep, waitUntil } from './shell.ts'
 import type { State, WaveRecord } from './state.ts'
+import type { LocatorLike, Surface } from './surface.ts'
 
 /** Longest one agent turn may take before the run gives up on it. */
 const TURN_MS = 40 * 60_000
@@ -32,7 +36,8 @@ export interface FlowContext {
   project: string
   log: Log
   maestro: Maestro
-  recorder: Recorder
+  /** The browser's page, or Maestro Desktop's windows. */
+  recorder: Surface
   save(): void
 }
 
@@ -40,7 +45,7 @@ const action = (name: string): string => `[data-action="${name}"]`
 const cssString = (value: string): string => value.replace(/["\\]/g, '\\$&')
 
 /** The page's live control for `selector`: the visible one, when a dialog duplicates it. */
-function visible(ctx: FlowContext, selector: string): Locator {
+function visible(ctx: FlowContext, selector: string): LocatorLike {
   return ctx.recorder.page.locator(selector).filter({ visible: true }).first()
 }
 
@@ -74,9 +79,9 @@ async function fillModel(ctx: FlowContext): Promise<void> {
 async function newSessionId(ctx: FlowContext, before: string): Promise<string> {
   return waitUntil(
     'the page to open the new session',
-    () => {
-      const match = /#\/authoring\/((?:spec|arch|plan|proto)-\d{8}-[0-9a-f]{6})/.exec(
-        ctx.recorder.page.url(),
+    async () => {
+      const match = /#\/authoring\/((?:spec|arch|plan|proto|boot)-\d{8}-[0-9a-f]{6})/.exec(
+        await ctx.recorder.page.url(),
       )
       return match !== null && match[1] !== before ? match[1] : undefined
     },
@@ -122,9 +127,19 @@ async function answerOne(ctx: FlowContext, answer: Answer): Promise<void> {
   }
 }
 
+/** How the scripted person answers one session's interview. */
+interface Answers {
+  answers: AnswerRule[]
+  defaultText: string
+}
+
 /** Answers the open round on the page and submits it. */
-async function answerRoundOnPage(ctx: FlowContext, session: Session): Promise<void> {
-  const { recorder, scenario } = ctx
+async function answerRoundOnPage(
+  ctx: FlowContext,
+  session: Session,
+  rules: Answers,
+): Promise<void> {
+  const { recorder } = ctx
   const number = session.round ?? 1
   const round = readRound(ctx, session, number)
   const submit = recorder.page.getByRole('button', { name: `Submit round ${number}` })
@@ -148,7 +163,7 @@ async function answerRoundOnPage(ctx: FlowContext, session: Session): Promise<vo
       await sleep(1600)
     }
   }
-  const answers = answerRound(round, scenario.answers, scenario.defaultText)
+  const answers = answerRound(round, rules.answers, rules.defaultText)
   for (const [at, answer] of answers.entries()) {
     await answerOne(ctx, answer)
     if (at < answers.length - 1) {
@@ -171,6 +186,7 @@ async function interview(
   ctx: FlowContext,
   id: string,
   since?: string,
+  rules: Answers = ctx.scenario,
 ): Promise<{ session: Session; rounds: number }> {
   let rounds = 0
   let mark = since
@@ -180,7 +196,7 @@ async function interview(
     if (session.status !== 'awaiting_answers') return { session, rounds }
     ctx.log.info(`${id}: answering round ${session.round}`)
     mark = session.updated_at
-    await answerRoundOnPage(ctx, session)
+    await answerRoundOnPage(ctx, session, rules)
     rounds++
   }
 }
@@ -215,6 +231,75 @@ async function startOrResume(
     }
   }
   return { id: await start(), resumed: false }
+}
+
+/**
+ * Sets the project up from its page, as Maestro Desktop leaves a person to:
+ * installs the bootstrap skills (the dry run, then the confirmed copy), starts
+ * **Set up this project**, and answers the bootstrap's interview. Then does
+ * what the install step printed and left to the person: adds the prototype
+ * viewer's config with its Maestro tab.
+ */
+export async function setupStage(ctx: FlowContext): Promise<void> {
+  const { recorder, scenario, log, maestro } = ctx
+  const { id } = await startOrResume(ctx, ctx.state.setup?.session, async () => {
+    await recorder.goto(maestro.page('#/authoring'))
+    await sleep(1500)
+    await recorder.card(
+      'Setting the project up',
+      'The page installs the bootstrap skills, then an agent sets the project up and interviews you there',
+    )
+    if ((await visible(ctx, '[data-authoring="install"]').count()) > 0) {
+      await recorder.caption('First the bootstrap skills: the page shows what it would copy')
+      await visible(ctx, '[data-field="install-tool"]').selectOption('claude-code')
+      await recorder.click(visible(ctx, action('plan-install')))
+      await visible(ctx, '[data-authoring="install-plan"]').waitFor({
+        state: 'visible',
+        timeout: 120_000,
+      })
+      await sleep(3500)
+      await recorder.caption('…and copies them only once you confirm')
+      await recorder.click(visible(ctx, action('confirm-install')))
+    }
+    await visible(ctx, '[data-authoring="setup"]').waitFor({ state: 'visible', timeout: 120_000 })
+    await recorder.caption(
+      'Set up this project: the paths it may write are listed before it starts',
+    )
+    await sleep(3000)
+    await fillModel(ctx)
+    await recorder.caption('')
+    await recorder.click(visible(ctx, action('start-setup')))
+    const created = await newSessionId(ctx, '')
+    log.info(`setup session ${created}`)
+    ctx.state.setup = { session: created, rounds: 0 }
+    ctx.save()
+    return created
+  })
+
+  const { session, rounds } = await interview(ctx, id, undefined, scenario.bootstrap)
+  if (session.status !== 'done')
+    throw new Error(`setup session ${id} stopped at ${session.status}, not done`)
+  ctx.state.setup = { session: id, rounds: (ctx.state.setup?.rounds ?? 0) + rounds }
+  ctx.save()
+
+  await recorder.caption(
+    'It ends with what is left for you: the prototype viewer’s skills and its Maestro tab',
+  )
+  if (scenario.prototype !== null) {
+    await installPrototypeLabSkills(ctx.project, log)
+    log.info('ran the printed npx prototype-lab install-skill')
+  }
+  const added = addPrototypeLabTab(scenario, ctx.project)
+  if (added.length > 0) log.info(`added what the setup printed: ${added.join(', ')}`)
+  await sleep(3000)
+  await recorder.caption('')
+  if (await commitAll(ctx.project, 'chore: files the setup left uncommitted', log)) {
+    ctx.state.notes.push(
+      'The setup left files uncommitted (the prototype viewer’s config among them); the e2e committed them so lanes see them.',
+    )
+  }
+  const problems = checkBootstrap(scenario, ctx.project)
+  if (problems.length > 0) throw new Error(problems.join('; '))
 }
 
 export async function specStage(ctx: FlowContext): Promise<void> {
@@ -336,19 +421,19 @@ export async function walkPrototype(ctx: FlowContext, depth: 'full' | 'states'):
         const candidates = page
           .locator('button[data-proto-id], a[data-proto-id]')
           .filter({ visible: true })
-        const ids = await candidates.evaluateAll((nodes) =>
-          nodes.map((node) => node.getAttribute('data-proto-id') ?? ''),
-        )
+        const ids: string[] = []
+        for (let k = 0, n = await candidates.count(); k < n; k += 1)
+          ids.push((await candidates.nth(k).getAttribute('data-proto-id')) ?? '')
         const next = ids.find((id) => id !== '' && !tried.has(id))
         if (next === undefined) break
         tried.add(next)
-        const before = await page.evaluate(() => location.hash)
+        const before = new URL(await page.url()).hash
         await recorder.click(
           candidates.and(page.locator(`[data-proto-id="${cssString(next)}"]`)).first(),
           5000,
         )
         await sleep(1500)
-        if ((await page.evaluate(() => location.hash)) !== before) {
+        if (new URL(await page.url()).hash !== before) {
           moved += 1
           await sleep(1200)
         }
@@ -697,6 +782,48 @@ const ENDED = new Set(['done', 'failed', 'cancelled', 'stopped', 'interrupted', 
 /** How long a run may sit on a person's answer before the e2e stops and says so. */
 const ASKING_GRACE_MS = 60_000
 
+const runsDir = (project: string): string => join(project, '.vinta-ai-maestro', 'runs')
+
+/** The project's run directories: one per run maestro was asked for, started or refused. */
+export function runDirectories(project: string): Set<string> {
+  const runs = runsDir(project)
+  return new Set(existsSync(runs) ? readdirSync(runs) : [])
+}
+
+/**
+ * Whether a run asked for since `before` was refused: maestro checks the
+ * environment first and writes the refusal at the end of the run's job log.
+ * The page shows it too, but this reads the same on every surface.
+ */
+export function refusedSince(project: string, before: ReadonlySet<string>): boolean {
+  return [...runDirectories(project)]
+    .filter((name) => !before.has(name))
+    .some((name) => {
+      const job = join(runsDir(project), name, 'job.log')
+      return existsSync(job) && readFileSync(job, 'utf8').includes('refusing to start')
+    })
+}
+
+/**
+ * Why maestro refused a run: the failed checks of the newest run's job log,
+ * which is where its environment check writes them.
+ */
+export function refusalReasons(project: string): string {
+  const runs = runsDir(project)
+  const newest = existsSync(runs)
+    ? readdirSync(runs)
+        .map((name) => ({ name, at: statSync(join(runs, name)).mtimeMs }))
+        .sort((a, b) => b.at - a.at)[0]?.name
+    : undefined
+  const job = newest === undefined ? '' : join(runs, newest, 'job.log')
+  if (job === '' || !existsSync(job)) return 'see logs/desktop.log or maestro’s log'
+  const failed = readFileSync(job, 'utf8')
+    .split('\n')
+    .filter((line) => /^\s*(FAIL|fix:)/.test(line))
+    .map((line) => line.trim())
+  return failed.length > 0 ? failed.join('; ') : `see ${job}`
+}
+
 export async function runStage(ctx: FlowContext): Promise<void> {
   const { recorder, scenario, log, maestro } = ctx
   const plan = ctx.state.plan
@@ -714,10 +841,17 @@ export async function runStage(ctx: FlowContext): Promise<void> {
     await recorder.caption('Start the run from the approved plan')
     await recorder.click(visible(ctx, action('start-run')))
     await sleep(1000)
+    const before = runDirectories(ctx.project)
     await recorder.click(visible(ctx, action('start-run-confirm')))
     runId = await waitUntil(
       'the page to open the run monitor',
-      () => /#\/runs\/([^/?#]+)/.exec(recorder.page.url())?.[1],
+      async () => {
+        const opened = /#\/runs\/([^/?#]+)/.exec(await recorder.page.url())?.[1]
+        if (opened !== undefined) return opened
+        if (refusedSince(ctx.project, before))
+          throw new Error(`maestro refused the run: ${refusalReasons(ctx.project)}`)
+        return undefined
+      },
       { timeoutMs: 120_000, intervalMs: 500 },
     )
     runId = decodeURIComponent(runId)

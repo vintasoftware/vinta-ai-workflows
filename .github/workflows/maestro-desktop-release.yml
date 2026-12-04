@@ -1,0 +1,220 @@
+name: maestro-desktop-release
+
+# Maestro Desktop's installers.
+#
+# It runs from the same release tag that `publish.yml` publishes the
+# npm packages from (desktop plan §3.6: the app, maestro and the skills installer
+# share one version). Per platform it stages Node 22 and maestro into `runtime/`,
+# signs what it can, and builds the installers into a draft GitHub release named
+# after the tag, for a person to read and publish. Everything that needs an
+# account is optional and turns itself off when its secrets are absent; the build
+# then still produces unsigned installers, as workflow artifacts:
+#
+# | Secret / variable | Turns on |
+# |---|---|
+# | `APPLE_CERTIFICATE` (base64 .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` | macOS signing, hardened runtime, the runtime's nested code signed one by one |
+# | `APPLE_ID`, `APPLE_PASSWORD` (app-specific), `APPLE_TEAM_ID` | Notarization and stapling |
+# | `WINDOWS_SIGN_COMMAND` (variable) + whatever it needs (e.g. `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`) | Windows signing through Artifact Signing, for the installer, the app, `node.exe` and the `.node` files |
+# | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `TAURI_UPDATER_PUBKEY` (variable), `MAESTRO_DESKTOP_UPDATE_ENDPOINT` (variable) | Self-update: signed update archives (`.sig` beside each), and the `updater` feature in the app |
+#
+# The Windows installer also carries the linux-x64 runtime (`runtime-linux/`),
+# staged by the `linux-runtime` job, so WSL projects run maestro inside their
+# distro (desktop plan §3.7). It is copied into the distro from the signed app on
+# first use; nothing is downloaded there.
+#
+# The update endpoint must be reachable without credentials. This repository is
+# private, so its release downloads are not; the endpoint has to be a host the
+# app can read anonymously (`{channel}` becomes `alpha` or `stable`).
+
+on:
+  push:
+    tags: ['[0-9]*']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Like publish.yml: a release is not cancellable in any useful sense.
+concurrency:
+  group: maestro-desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Node 22 for linux-x64 and maestro, as a tarball (an artifact keeps no file modes).
+  linux-runtime:
+    name: linux runtime for WSL
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/vinta-ai-maestro-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - name: Stage Node 22 and maestro
+        run: node scripts/stage-runtime.mjs --node "$(node -p process.execPath)"
+      - run: tar -czf "$RUNNER_TEMP/runtime-linux.tar.gz" -C runtime --exclude README.md .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-linux
+          path: ${{ runner.temp }}/runtime-linux.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: release (${{ matrix.platform }})
+    needs: linux-runtime
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-arm64, os: macos-latest, bundles: 'app,dmg' }
+          - { platform: macos-x64, os: macos-13, bundles: 'app,dmg' }
+          - { platform: windows-x64, os: windows-latest, bundles: 'nsis' }
+          - { platform: linux-x64, os: ubuntu-22.04, bundles: 'appimage,deb' }
+    defaults:
+      run:
+        working-directory: packages/vinta-ai-maestro-desktop
+    env:
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      WINDOWS_SIGN_COMMAND: ${{ vars.WINDOWS_SIGN_COMMAND }}
+      TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+      MAESTRO_DESKTOP_UPDATE_ENDPOINT: ${{ vars.MAESTRO_DESKTOP_UPDATE_ENDPOINT }}
+    steps:
+      - name: Check out with the bytes that were committed
+        run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/vinta-ai-maestro-desktop/src-tauri
+      - name: WebKitGTK and friends (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      # The tag is the version; every manifest must carry it (desktop plan: lockstep).
+      - name: The tag and every manifest agree
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/lockstep.mjs check --tag "$TAG"
+        working-directory: .
+
+      - name: Stage Node 22 and maestro
+        shell: bash
+        run: node scripts/stage-runtime.mjs --node "$(node -p process.execPath)"
+
+      - name: Fetch the Linux runtime for WSL projects (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: runtime-linux
+          path: ${{ runner.temp }}
+      - name: Unpack the Linux runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mkdir -p runtime-linux && tar -xzf "$(cygpath -u "$RUNNER_TEMP")/runtime-linux.tar.gz" -C runtime-linux
+
+      - name: Import the Developer ID certificate (macOS)
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+
+      - name: Sign the runtime's nested code
+        if: (runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != '') || (runner.os == 'Windows' && env.WINDOWS_SIGN_COMMAND != '')
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: node scripts/sign-runtime.mjs
+
+      - name: Release config
+        id: config
+        run: node scripts/release-config.mjs
+
+      - name: Build
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          FEATURES: ${{ steps.config.outputs.features }}
+          BUNDLES: ${{ matrix.bundles }}
+        run: |
+          args=(build --bundles "$BUNDLES" --config src-tauri/tauri.release.json)
+          if [ -n "$FEATURES" ]; then args+=(--features "$FEATURES"); fi
+          pnpm tauri "${args[@]}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maestro-desktop-${{ matrix.platform }}
+          path: |
+            packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.dmg
+            packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.app.tar.gz*
+            packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*-setup.exe*
+            packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.AppImage*
+            packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.deb
+          if-no-files-found: error
+
+  # A draft, so a person reads it before anyone can download it. With the
+  # updater key the uploads include the signed update archives (`.sig` beside
+  # each); writing `latest.json` to the update host is left for when that host
+  # is chosen (see the header).
+  draft:
+    name: draft release
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          pattern: maestro-desktop-*
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release view "maestro-desktop-$TAG" > /dev/null 2>&1 || \
+            gh release create "maestro-desktop-$TAG" --draft $prerelease --verify-tag=false --target "$GITHUB_SHA" \
+              --title "Maestro Desktop $TAG" --notes "Maestro Desktop $TAG, built from the $TAG release. Same version as vinta-ai-workflows and vinta-ai-maestro."
+          find installers -type f -print0 | xargs -0 gh release upload "maestro-desktop-$TAG" --clobber

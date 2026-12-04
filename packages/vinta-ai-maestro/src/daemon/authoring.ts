@@ -16,6 +16,7 @@
  * the person wrote or the agent wrote for them; what a refusal or a log line
  * carries is a code.
  */
+import { bootstrapScope, bootstrapSkillFile } from '../authoring/bootstrap.ts'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { Context, Hono, MiddlewareHandler } from 'hono'
@@ -29,8 +30,11 @@ import {
   type AuthoringIndex,
   CreateSessionRequestSchema,
   HostReviewRequestSchema,
+  type InstallResult,
+  InstallRequestSchema,
   MessageRequestSchema,
 } from '../authoring/wire.ts'
+import { runInstall } from '../authoring/install.ts'
 import { PROTOCOL_HEADER, PROTOTYPE_PROTOCOL, PrototypeMessageRequestSchema, TAB_PACKAGE } from '../authoring/prototype-wire.ts'
 import { type ShareRefusal, StageShares } from '../authoring/share.ts'
 import { ShareBranchRequestSchema, ShareCommitRequestSchema, SharePullRequestSchema } from '../authoring/share-wire.ts'
@@ -95,11 +99,15 @@ export function prototypeCors(host: AuthoringHost): MiddlewareHandler {
 /** What a project without the skills runs, printed instead of a session that would improvise them. */
 export const BOOTSTRAP_COMMAND = 'npx vinta-ai-workflows install, then run the vinta-bootstrap-ai-tools skill'
 
+/** What puts the bootstrap skills where a hosted bootstrap (§21.6) finds them. Never run for the person. */
+export const BOOTSTRAP_INSTALL = 'npx vinta-ai-workflows install'
+
 /** Largest artifact served to the page. A spec or a plan, not a dump. */
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 
 const REFUSAL_STATUS: Record<HostRefusal, 404 | 409> = {
   skill_missing: 409,
+  bootstrap_missing: 409,
   spec_missing: 404,
   unknown_session: 404,
   session_closed: 409,
@@ -180,6 +188,12 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
         'build-prototype': host.hasPrototypeSkill(),
       },
       bootstrap: BOOTSTRAP_COMMAND,
+      setup: {
+        skill: bootstrapSkillFile(repoDir),
+        install: BOOTSTRAP_INSTALL,
+        installer: host.workflowsCli !== null,
+        scope: [...bootstrapScope(host.plansDir())],
+      },
       permission: host.permission,
       prototyping: {
         enabled: host.prototypingEnabled(),
@@ -187,6 +201,23 @@ export function registerAuthoringRoutes(app: Hono, options: AuthoringRoutesOptio
         prototypesDir: host.prototypesDir(),
       },
     } satisfies AuthoringIndex)
+  })
+
+  /**
+   * §21.6's install step, when this `ui` has the CLI: a dry run, then the
+   * install the person confirmed after reading it. Refused once the skill is
+   * found, so nothing is installed over a project that already has it.
+   */
+  app.post('/api/authoring/setup/install', async (c) => {
+    const parsed = InstallRequestSchema.safeParse(await readJson(c))
+    if (!parsed.success) return fail(c, 400, 'invalid_request')
+    const cli = host.workflowsCli
+    if (cli === null) return fail(c, 409, 'installer_missing')
+    if (bootstrapSkillFile(repoDir) !== null) return fail(c, 409, 'bootstrap_installed')
+    const { tool, apply } = parsed.data
+    const done = await runInstall({ cli, repoDir, tool, apply })
+    options.logger?.info('authoring.setup_install', { tool, apply, ok: done.ok })
+    return c.json({ ok: done.ok, applied: apply && done.ok, output: done.output } satisfies InstallResult)
   })
 
   app.post('/api/authoring', async (c) => {

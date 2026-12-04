@@ -1,0 +1,52 @@
+{
+  "name": "vinta-ai-maestro-tab",
+  "version": "0.11.0-alpha001",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vintasoftware/vinta-ai-workflows.git",
+    "directory": "packages/vinta-ai-maestro-tab"
+  },
+  "private": false,
+  "description": "The Maestro tab for vinta-prototype-lab's viewer: talks to maestro's prototype session. React and prototype-lab only, no native code, so a project can prototype without installing maestro.",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "vinta-prototype-lab": ">=0.6.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "jsdom": "^30.0.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
+    "vinta-prototype-lab": "^0.6.1",
+    "vite": "^8.2.2",
+    "vitest": "^5.0.0",
+    "zod": "^4.6.7"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "license": "MIT"
+}

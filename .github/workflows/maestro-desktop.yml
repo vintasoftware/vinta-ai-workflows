@@ -1,0 +1,78 @@
+name: maestro-desktop
+
+# Maestro Desktop (`packages/vinta-ai-maestro-desktop`): its checks on every
+# platform it ships for, on pushes and PRs that touch the app or what it talks
+# to in maestro: the window's typecheck and tests, clippy (with and without the
+# updater) and the Rust tests, the smoke test that starts a real `ui` from the
+# workspace source, and the release scripts' dry runs. The installers are built
+# by `maestro-desktop-release.yml`.
+
+on:
+  push:
+    branches: [main, alpha]
+    paths:
+      - 'packages/vinta-ai-maestro-desktop/**'
+      - 'packages/vinta-ai-maestro/**'
+      - 'packages/design-system/**'
+      - '.github/workflows/maestro-desktop.yml'
+      - 'pnpm-lock.yaml'
+  pull_request:
+    paths:
+      - 'packages/vinta-ai-maestro-desktop/**'
+      - 'packages/vinta-ai-maestro/src/cli/serve.ts'
+      - 'packages/vinta-ai-maestro/src/doctor/**'
+      - 'packages/vinta-ai-maestro/src/attention/**'
+      - 'packages/vinta-ai-maestro/src/daemon/attention.ts'
+      - '.github/workflows/maestro-desktop.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maestro-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: packages/vinta-ai-maestro-desktop
+    steps:
+      - name: Check out with the bytes that were committed
+        run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/vinta-ai-maestro-desktop/src-tauri
+      - name: WebKitGTK and friends (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm run typecheck
+      - run: pnpm test
+      - run: pnpm run build
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --features updater -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored
+      - name: The release scripts' dry runs
+        run: |
+          node scripts/release-config.mjs --dry-run
+          node scripts/stage-runtime.mjs --dry-run

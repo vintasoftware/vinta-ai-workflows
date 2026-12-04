@@ -11,6 +11,127 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Maestro notifies you for everything that needs you, on every OS.** One
+  attention model now decides what deserves a notification, and the OS
+  channel and the browser inbox both read it, so they no longer disagree.
+  The OS channel now covers an agent's question, failure questions, refused
+  merges, a failed run, a run waiting on harness capacity, and every
+  authoring step: an interview round, a spec, plan, architecture or prototype
+  waiting for review or feedback, and a session that stalled or failed. Until
+  now it fired only for a pipeline pause and a failed phase. Windows now gets
+  notifications too, as a Windows PowerShell toast. An agent's question goes
+  to the run coordinator first: you are notified when the coordinator leaves
+  it to you with the new `vinta-ai-maestro node defer`, when its turn ends
+  without an answer, when the run has no coordinator, or after ten minutes.
+  The browser inbox stops announcing failed gates, which the fix loop
+  handles, and starts announcing failed phases. Notification text is still a
+  kind plus run, phase or session ids; `VINTA_AI_MAESTRO_NOTIFY_DETAIL=minimal`
+  leaves the ids out.
+
+- **`vinta-ai-maestro notify --test`.** Sends one test notification and says
+  what it looks like on this OS. On macOS the notifications are shown as
+  "Script Editor", and stay silent until Script Editor is allowed to notify
+  in System Settings; `notify --test` and `doctor` now say so.
+
+- **`vinta-ai-maestro ui` comes back on the same port.** The default port is
+  now derived from the project's path, so a browser keeps its notification
+  permission and inbox across restarts. A taken port moves on to the next
+  few, then to an OS-assigned one. `--port 0` keeps the old behaviour, and
+  `VINTA_AI_MAESTRO_UI_PORT` sets one port for every project.
+
+- **Maestro's page can be installed as an app, and its inbox hears every
+  run and authoring session.** `vinta-ai-maestro ui` now serves
+  `GET /api/attention` (everything waiting on you, across the project) and
+  `GET /api/attention/events`, a server-sent event stream of what opened and
+  closed. The page's inbox reads that stream instead of opening a socket per
+  running run, so it now also hears authoring sessions, and it lists what was
+  already waiting when you opened the page. In Chrome or Edge you can install
+  the page as an app (Safari: Add to Dock): notifications then carry the
+  app's own name on macOS (Chrome 152+), clicking one opens the run or
+  session, and the app icon shows the unread count. `ui` also mints a
+  read-only attention token for those two routes, refused everywhere else;
+  it is not printed, and only `ui --handshake-fd` hands it out.
+
+- **Maestro Desktop, a first build.** A new app (`packages/vinta-ai-maestro-desktop`,
+  Tauri, not yet signed or published) that keeps your projects in one list, starts one
+  `vinta-ai-maestro ui` per open project on the Node it bundles, and opens each project's
+  page in a window of its own. "Waiting on you" lists everything that has stopped for a
+  person across open projects, the tray shows the count, and native notifications say
+  the project, the kind and ids (or only the kind and a count, from Settings). It reads
+  your login shell's environment, so agents' CLIs and version managers work as they do
+  in a terminal, and checks each project before opening it. Closing a project or
+  quitting leaves runs going; a closed project's runs notify by themselves.
+
+- **Set up a project from maestro's page.** A project with no foundation skills is
+  offered **Set up this project** on the New feature page, in maestro's `ui` and in
+  Maestro Desktop. An agent runs `vinta-bootstrap-ai-tools` as a hosted session: it
+  interviews you on the page, round by round, and writes `AGENTS.md`, the config,
+  `ai-tools/` and the vendor links. Before it starts, the page lists every path it may
+  write; anything else a turn changes is listed on the session's page. It needs the
+  bootstrap skills installed first. In Maestro Desktop the page installs them: it shows
+  what `vinta-ai-workflows install --copy` would write and writes only once you confirm.
+  A `ui` started from a terminal prints `npx vinta-ai-workflows install` instead, and
+  never runs it. The bootstrap skill gained a *Hosted by maestro* section.
+
+- **The bootstrap interview runs in rounds, like the spec, architecture and plan
+  interviews.** `vinta-bootstrap-ai-tools` now asks where to hold it (in the browser,
+  through `vinta-ai-maestro interview`, or in chat; always the browser when maestro hosts
+  it) and asks in six named rounds: scope; what the analysis found and how the team works;
+  what is already here; policies; skills and integrations; and their follow-ups. Each
+  question says why it matters, each option what it does to the project, and anything the
+  repo settles is quoted instead of asked. It ends with a read-back of the whole setup,
+  including every file it will touch outside the AI tooling, and writes
+  `.vinta-ai-workflows.yaml` only after you confirm it. The skill ships an example round
+  and an example read-back.
+
+- **Maestro Desktop: WSL and remote projects.** On Windows, a folder added through
+  `\\wsl.localhost\<distro>\…` runs maestro inside that distro, on a Linux runtime the
+  installer carries, so its git, toolchain and agent CLIs are the distro's. A project
+  on another machine can be added too: start `vinta-ai-maestro ui` there, forward its
+  port over SSH, and paste the line it printed into **Add remote project**. The app
+  accepts only a loopback address and keeps the token in memory only, so after a
+  restart you paste the address again. **Add WSL project** lists your distros and
+  takes the project's Linux path. Closing a WSL project that still has runs going
+  warns that WSL may stop the idle distro and those runs with it, unless
+  `.wslconfig` turns idle shutdown off.
+
+- **Open a project in your browser, without the token in the URL.** Maestro Desktop's
+  **Open in browser** asks the project's `ui` for a one-time link (`/open/<ticket>`,
+  good once and for a minute), so the address that reaches the browser and its
+  history carries no token. The tab keeps the token in its own `sessionStorage`.
+
+- **Prototypes open in Maestro Desktop.** **Open prototype** on a session page now
+  opens prototype-lab's viewer in a window of the app, one per project, instead of
+  the browser. The app keeps a link in the app only when the project's `ui` reports
+  it as the loopback server of a prototype session still going; every other link
+  out of the page or the viewer still opens in the browser. The viewer's window
+  gets no token and no app commands.
+
+- **`vinta-ai-maestro-tab`, the Maestro tab as its own package.** A project that
+  prototypes now installs `vinta-prototype-lab` and `vinta-ai-maestro-tab`, a small
+  React package with no native modules, instead of `vinta-ai-maestro`:
+  `import { maestroTabs } from 'vinta-ai-maestro-tab'`. It is released with
+  maestro, at the same version. The bootstrap and setup skills now ask for it.
+
+- **Maestro Desktop installers from every release.** The release tag that
+  publishes the npm packages also builds Maestro Desktop for macOS (Apple
+  silicon and Intel), Windows and Linux, at the same version, into a draft
+  GitHub release. Signing, notarization and self-update switch on as their
+  accounts and keys are added; until then the installers are unsigned and for
+  testing. A build with updates installs one only when you choose to restart
+  into it, from Settings.
+
+- **What maestro gives Maestro Desktop.** `ui --handshake-fd <n>` hands the page's URL
+  and both tokens to the process that started `ui`, as one JSON line, and prints the URL
+  without its token; `n` may be 1 when stdout is a pipe. `ui --notify off` turns off
+  `ui`'s own OS notifications. `doctor --project [--json]` checks a folder without a
+  workflow: git, the project config and its schema version, the foundation skills, the
+  plan-execution unit stamp and a harness CLI. `vinta-derive-skills` now stamps every
+  rendered plan-execution skill with `<!-- vinta-ai-workflows plan-execution-unit: 1 -->`;
+  a project rendered before this warns until its skills are re-rendered. A run job stays
+  quiet while Maestro Desktop has its project open (`~/.vinta-ai-maestro/notifier.json`,
+  pid and paths only).
+
 - **Maestro checks that every Mermaid diagram an agent writes will draw.**
   When a hosted session claims an interview round, a spec, a plan or an
   architecture is ready, maestro parses each diagram in it with the same
@@ -253,7 +374,21 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   GitHub compare link. The panel also shows on the plan's and the
   architecture's review pages. See `SPEC.md` §24.
 
+### Deprecated
+
+- **`vinta-ai-maestro/prototype-lab`.** The export re-exports `vinta-ai-maestro-tab`
+  for one release cycle and is then removed. Change the import in your
+  `prototype-lab.tabs.tsx` to `vinta-ai-maestro-tab`, add that package, and drop
+  `vinta-ai-maestro` from the project's devDependencies if the tab was its only
+  use. Maestro's prototype session accepts either import until then.
+
 ### Fixed
+
+- **A plan may cite any part of its architecture.** A plan session built from
+  an architecture failed its check when a phase's **Architecture** line named
+  a risk or a diagram, reporting an id "the architecture does not have" when it
+  did. Any id the architecture defines is now accepted, and an id it does not
+  define still fails.
 
 - **A second `vinta-ai-maestro ui` no longer cuts the first one's sessions
   short.** A `ui` hosts the project's authoring sessions, and on startup it

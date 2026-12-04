@@ -173,6 +173,14 @@ describe('a stage shared through git', () => {
     })
   })
 
+  it('gives project setup no share: it is not a stage', async () => {
+    const p = project()
+    const setup = record({ id: 'boot-20261129-abcdef', skill: 'vinta-bootstrap-ai-tools' })
+    const s = shares(p, [setup])
+    expect(await s.view(setup.id)).toEqual({ ok: false, code: 'unknown_session' })
+    expect(await s.createBranch(setup.id, { branch: 'setup/x', base: 'main' })).toEqual({ ok: false, code: 'unknown_session' })
+  })
+
   it('branches, commits only the stage, and never touches the checkout', async () => {
     const p = project()
     // The person's own work in progress, on their own branch.

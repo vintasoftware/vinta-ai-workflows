@@ -18,11 +18,14 @@ export const PROTOTYPE_PROTOCOL = 1
 /** The header the tab declares its protocol in. */
 export const PROTOCOL_HEADER = 'x-maestro-prototype-protocol'
 
-/** The package the tab ships in, named in a `protocol_mismatch`: maestro itself. */
-export const TAB_PACKAGE = 'vinta-ai-maestro'
+/** The package the tab ships in, named in a `protocol_mismatch`. */
+export const TAB_PACKAGE = 'vinta-ai-maestro-tab'
 
 /** What a project's tabs module imports the tab from; `prototype_tab_missing` looks for it. */
-export const TAB_IMPORT = 'vinta-ai-maestro/prototype-lab'
+export const TAB_IMPORT = 'vinta-ai-maestro-tab'
+
+/** Where the tab lived until 0.11, a re-export of `vinta-ai-maestro-tab` for one release cycle. Still accepted. */
+export const LEGACY_TAB_IMPORT = 'vinta-ai-maestro/prototype-lab'
 
 const MAX_REFERENCES = 20
 const MAX_PROBLEMS = 50

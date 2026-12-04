@@ -48,6 +48,19 @@ const CODEX_POLICY_FILE = join('agents', 'openai.yaml');
 const CANVAS_PARAGRAPH = /^\s*\{If integrations\.pr-review-canvas = enabled\b/;
 const SKILL_LINK = /\[([^\]]+)\]\(\.\.\/([a-z0-9-]+)\/SKILL\.md(?:#[^)\s]*)?\)/g;
 const PLACEHOLDER = /\{\{([A-Z0-9_]+)\}\}/g;
+// The plan-execution unit's contract version. Bump it when a change to the unit needs a matching
+// maestro (a new journal hook, a renamed command): maestro's `doctor --project` reads the stamp
+// below from the rendered skills and refuses a project rendered against a unit it does not speak.
+const PLAN_EXECUTION_UNIT = 1;
+const STAMP = `<!-- vinta-ai-workflows plan-execution-unit: ${PLAN_EXECUTION_UNIT} -->`;
+
+// The stamp goes right after the frontmatter, where a renderer shows nothing.
+function stamp(text) {
+  const end = text.startsWith('---\n') ? text.indexOf('\n---\n', 4) : -1;
+  if (end === -1) return `${STAMP}\n${text}`;
+  const after = end + '\n---\n'.length;
+  return `${text.slice(0, after)}${STAMP}\n${text.slice(after)}`;
+}
 const INCLUDE = /^<!-- include: partials\/([^#\s]+\.md)(?:#([A-Z0-9_]+))? -->$/;
 
 // The documented no-linter rewrites (vinta-derive-skills, "No linter"). `null` drops the line.
@@ -403,7 +416,7 @@ function main(argv) {
         continue;
       }
       mkdirSync(dirname(policy), { recursive: true });
-      writeFileSync(file, text);
+      writeFileSync(file, stamp(text));
       writeFileSync(policy, CODEX_POLICY);
       say(`wrote ${file} and ${policy}`);
     }

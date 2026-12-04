@@ -343,7 +343,40 @@ export class Journal {
 
   /** Appends one event and advances the projections in the same transaction. */
   append(event: NewEvent): number {
-    return this.db.transaction(() => this.write(event))()
+    const id = this.db.transaction(() => this.write(event))()
+    if (this.#listeners.size > 0) this.#announce(id)
+    return id
+  }
+
+  /**
+   * Calls `listener` with each event this process appends, after it commits.
+   *
+   * In-process only, and only for `append`: this is how the run's attention
+   * watcher hears an event at the moment it is born (§9.1), so a notification
+   * follows the row that caused it. A replay, a rebuild or another process's
+   * append is not announced — which is the point: a restarted daemon appends
+   * nothing for a pause it already journalled, so nothing fires twice.
+   *
+   * A listener that throws is dropped from the call, never from the append.
+   */
+  onAppend(listener: (event: StoredEvent) => void): () => void {
+    this.#listeners.add(listener)
+    return () => this.#listeners.delete(listener)
+  }
+
+  readonly #listeners = new Set<(event: StoredEvent) => void>()
+
+  #announce(id: number): void {
+    const row = this.db.prepare('SELECT * FROM events WHERE id = ?').get(id) as EventRow | undefined
+    if (row === undefined) return
+    const event = toStoredEvent(row)
+    for (const listener of this.#listeners) {
+      try {
+        listener(event)
+      } catch {
+        // A listener's failure is its own; the event is committed either way.
+      }
+    }
   }
 
   /** Events for a run in commit order. `sinceId` is exclusive, for tailing. */
@@ -1133,6 +1166,7 @@ export class Journal {
       case 'branches_moved':
       case 'integration_reclaimed':
       case 'coordinator_woke':
+      case 'question_deferred':
       case 'bare_gate_blocked':
       case 'bare_gate_detected':
       case 'tool_calls_unfinished':

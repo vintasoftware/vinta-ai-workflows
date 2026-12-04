@@ -158,7 +158,7 @@ export const UnattendedDecisionsSchema = z
         z.strictObject({
           at_ms: z.number().int(),
           node: Id.optional(),
-          action: z.enum(['add_context', 'redirect', 'pause', 'abort', 'fresh', 'amend', 'exec', 'gate_cache_invalidate', 'interrupt', 'reassign', 'retry', 'step']),
+          action: z.enum(['add_context', 'redirect', 'pause', 'abort', 'fresh', 'amend', 'exec', 'gate_cache_invalidate', 'interrupt', 'reassign', 'retry', 'step', 'defer']),
           target: z
             .string()
             .max(500)

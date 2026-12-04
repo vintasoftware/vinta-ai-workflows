@@ -60,6 +60,13 @@ const JobRecordSchema = z.object({
   /** `starting` while lanes are provisioned; `running` once the scheduler is. */
   state: z.enum(['starting', 'running']),
   startedAt: z.number(),
+  /**
+   * Whether the run has a coordinator (§9.2). `ui`'s attention feed reads it:
+   * an agent's question goes to the coordinator first, and to a person at once
+   * when there is none. Absent in a record from before it existed: the default,
+   * a coordinator.
+   */
+  coordinator: z.boolean().optional(),
 })
 
 export type JobRecord = z.infer<typeof JobRecordSchema>

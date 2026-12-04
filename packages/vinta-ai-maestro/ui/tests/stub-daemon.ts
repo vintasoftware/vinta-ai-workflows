@@ -61,6 +61,8 @@ import {
   type RunSummary,
 } from '../../src/daemon/schemas.ts'
 import { parseWorkflow } from '../../src/validate.ts'
+import { AttentionFeed } from '../../src/attention/feed.ts'
+import type { AttentionSource } from '../src/attention-client.ts'
 
 type StoredEvent = EventFrame['events'][number]
 
@@ -184,6 +186,15 @@ export interface StubDaemon {
   /** What the stub holds for a workflow id right now. */
   readonly workflow: (id: string) => unknown
   readonly emit: (...events: NewEvent[]) => void
+  /**
+   * `/api/attention/events`, in process: jsdom has no `EventSource`, so the
+   * page is handed this source instead (`render-app.tsx`). The feed is the
+   * daemon's own, folded over what `emit` journalled; the SSE route around it
+   * is tested beside the daemon.
+   */
+  readonly attention: AttentionSource
+  /** How many pages hold the attention stream open right now. */
+  readonly attentionSubscribers: () => number
   readonly setSnapshot: (runId: string, snapshot: RunSnapshot) => void
   readonly setNodeDetail: (runId: string, nodeId: string, detail: NodeDetail) => void
   readonly setNodeChanges: (runId: string, nodeId: string, changes: NodeChanges) => void
@@ -229,6 +240,23 @@ export async function startStubDaemon(options: StubOptions): Promise<StubDaemon>
   const conversations = new Map<string, { entries: unknown[]; pending: boolean }>()
   const ptyFrames: PtyClientFrame[] = []
   const attached = new Map<WebSocket, { runId: string; cursor: number; record: Connection }>()
+  let attentionSubscribers = 0
+  // No coordinator: the stub has none to hold an agent's question.
+  const feed = new AttentionFeed({
+    journal: {
+      runs: () =>
+        options.runs.map((run) => ({
+          id: run.runId,
+          workflow_id: 'stub',
+          status: 'running',
+          base_branch: 'main',
+          started_at: 0,
+          ended_at: null,
+        })),
+      events: (runId: string, since = 0) => log.filter((event) => event.runId === runId && event.id > since),
+    } as never,
+    coordinatorOf: () => false,
+  })
 
   const conversation = (runId: string): { entries: unknown[]; pending: boolean } => {
     const held = conversations.get(runId) ?? { entries: [], pending: false }
@@ -560,7 +588,19 @@ export async function startStubDaemon(options: StubOptions): Promise<StubDaemon>
     emit(...events) {
       for (const event of events) append(event)
       for (const ws of attached.keys()) flush(ws)
+      feed.refresh()
     },
+    attention(handlers) {
+      feed.refresh()
+      handlers.onSnapshot(feed.snapshot().items)
+      const unsubscribe = feed.subscribe((changes) => handlers.onChanges(changes))
+      attentionSubscribers += 1
+      return () => {
+        attentionSubscribers -= 1
+        unsubscribe()
+      }
+    },
+    attentionSubscribers: () => attentionSubscribers,
     setSnapshot(runId, snapshot) {
       snapshots.set(runId, snapshot)
     },

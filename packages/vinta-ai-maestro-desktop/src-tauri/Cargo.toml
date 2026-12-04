@@ -1,0 +1,39 @@
+[package]
+name = "vinta-ai-maestro-desktop"
+version = "0.11.0-alpha001"
+description = "Maestro Desktop: one app for many projects, each served by its own vinta-ai-maestro ui."
+edition = "2021"
+publish = false
+license = "MIT"
+
+[lib]
+name = "maestro_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Plain HTTP to a loopback `ui` only: no TLS stack.
+ureq = { version = "2", default-features = false }
+url = "2"
+tauri-plugin-updater = { version = "2", optional = true }
+
+[features]
+# Self-update from the release channel. Off by default: a build gets it only
+# when the release pipeline has an updater key (scripts/release-config.mjs).
+updater = ["dep:tauri-plugin-updater"]
+# The driver vinta-e2e uses to drive the window (src/e2e.rs). Debug builds only:
+# a release build with it does not compile.
+e2e = []
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

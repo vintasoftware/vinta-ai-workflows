@@ -68,6 +68,10 @@ export const NODE_USAGE = `usage: vinta-ai-maestro node <op> <runId> <phase> [te
                                           starts cold, with the whole brief.
                                           The current turn is not stopped; use
                                           redirect for that.
+  defer    <runId> <phase>                Leave the question it is parked on to
+                                          a person: they are notified, and the
+                                          question stays open. The coordinator's
+                                          verb, with --reason.
   answer   <runId> <phase> <choice>       Answer the question it is parked on.
            [--answers <json>]             An agent's questions take one JSON
                                           array of answers instead.
@@ -175,6 +179,7 @@ const NODE_OPS = {
   abort: { path: 'abort', field: null },
   retry: { path: 'retry', field: null },
   fresh: { path: 'fresh', field: null },
+  defer: { path: 'defer', field: null },
   answer: { path: 'answer', field: 'answer' },
   interrupt: { path: 'interrupt', field: null },
   step: { path: 'step', field: 'to' },

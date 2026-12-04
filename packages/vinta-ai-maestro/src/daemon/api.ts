@@ -77,6 +77,7 @@ import {
 } from './control.ts'
 import { harnessCapabilities } from './harnesses.ts'
 import { createStaticHandler, DEFAULT_UI_DIR } from './static.ts'
+import { createOpenLinks, OPEN_LINK_PREFIX } from './open-link.ts'
 import {
   AddContextRequestSchema,
   FixerReassignRequestSchema,
@@ -134,6 +135,8 @@ import { registerPlanRoutes } from './plans.ts'
 import type { AuthoringHost } from '../authoring/host.ts'
 import { prototypeCors, prototypeTokenMayReach, registerAuthoringRoutes } from './authoring.ts'
 import { registerSettingsRoutes } from './settings.ts'
+import { attentionTokenMayReach, registerAttentionRoutes } from './attention.ts'
+import type { AttentionFeed } from '../attention/feed.ts'
 import { createWorkflowStore, isWorkflowId, plansDirFor } from './workflows.ts'
 
 /**
@@ -339,6 +342,17 @@ export interface ApiOptions {
    * passes none, and the routes are then absent.
    */
   readonly authoring?: AuthoringHost
+  /**
+   * §9.1's attention projection over the whole project, for `ui`. Absent on a
+   * run's own job, and `GET /api/attention` is then not a route.
+   */
+  readonly attention?: AttentionFeed
+  /**
+   * The read-only attention token. It reaches `GET /api/attention` and its
+   * stream and is answered `403 attention_forbidden` everywhere else. For a
+   * reader that should know something is waiting and nothing more.
+   */
+  readonly attentionToken?: string
 }
 
 export function createApi(options: ApiOptions): Hono {
@@ -352,6 +366,8 @@ export function createApi(options: ApiOptions): Hono {
   // disagree about which project is being served.
   const store = createWorkflowStore(options.workflowsDir ?? plansDirFor(dirname(journal.root)))
   const ui = createStaticHandler(options.uiDir ?? DEFAULT_UI_DIR)
+  /** §10: one-time links that open the page in a browser without the token in a URL. */
+  const openLinks = options.serveUi === false ? null : createOpenLinks(options.token)
   const log = options.logger ?? nullLogger()
   const logDir = options.logDir ?? logDirFor(journal.root)
   /** `exec` commands that have not ended, by id, across runs (`GET`/`DELETE …/exec`). */
@@ -403,6 +419,11 @@ export function createApi(options: ApiOptions): Hono {
     if (path === '/api' || path.startsWith('/api/') || path === '/ws') return await next()
     const method = c.req.method
     if (method !== 'GET' && method !== 'HEAD') return await next()
+    if (path.startsWith(OPEN_LINK_PREFIX) && openLinks !== null) {
+      const page = method === 'GET' ? openLinks.redeem(path.slice(OPEN_LINK_PREFIX.length)) : null
+      if (page === null) return c.text('This link has been used or has expired. Open it again from Maestro Desktop.', 404)
+      return c.html(page, 200, { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+    }
     return ui(path, method)
   })
 
@@ -469,6 +490,8 @@ export function createApi(options: ApiOptions): Hono {
       actors.set(c.req.raw, 'coordinator')
     } else if (options.agentToken !== undefined && tokenMatches(options.agentToken, presented)) {
       if (!agentMayReach(c.req.method, c.req.path)) return fail(c, 403, 'agent_forbidden')
+    } else if (options.attentionToken !== undefined && tokenMatches(options.attentionToken, presented)) {
+      if (!attentionTokenMayReach(c.req.method, c.req.path)) return fail(c, 403, 'attention_forbidden')
     } else if (!tokenMatches(options.token, presented)) {
       // §22.4: a prototype server's token reaches its own session's tab routes and nothing else.
       const session = options.authoring?.prototypeTokenSession(presented) ?? null
@@ -1762,6 +1785,17 @@ export function createApi(options: ApiOptions): Hono {
     }),
   )
 
+  /**
+   * The coordinator leaves the phase's question to a person (§9.1): the
+   * question stays open, and `question_deferred` is what notifies someone.
+   */
+  app.post('/api/runs/:runId/nodes/:nodeId/defer', (c) =>
+    operate(c, NoArgsRequestSchema, (run, nodeId, _body, actor, reason) => {
+      if (run.control.deferQuestion === undefined) throw new UnsupportedOperation('defer')
+      return run.control.deferQuestion(nodeId, actor, reason)
+    }),
+  )
+
   app.post('/api/runs/:runId/nodes/:nodeId/answer', (c) =>
     operate(c, AnswerRequestSchema, (run, nodeId, body, actor, reason) =>
       run.control.answer(
@@ -2058,6 +2092,24 @@ export function createApi(options: ApiOptions): Hono {
 
   // §18.6: the project's `.vinta-ai-workflows.yaml`, the operator's alone.
   registerSettingsRoutes(app, { repoDir, isOperator: (c) => actorOf(c) === 'operator' })
+  if (options.attention !== undefined) registerAttentionRoutes(app, options.attention)
+
+  /**
+   * §10: a one-time link to the page, for "Open in browser". The operator's
+   * alone: a ticket redeems to the operator token, so a narrower token asking
+   * for one would be asking for a wider one.
+   */
+  app.post('/api/open-link', async (c) => {
+    if (actorOf(c) !== 'operator' || scoped.has(c.req.raw)) return fail(c, 403, 'operator_only')
+    if (openLinks === null) return fail(c, 404, 'not_found')
+    const body: unknown = await c.req.json().catch(() => ({}))
+    const route = typeof body === 'object' && body !== null && 'route' in body ? body.route : null
+    const ticket = route === null || typeof route === 'string' ? openLinks.mint(route) : null
+    if (ticket === null) {
+      return fail(c, 400, 'invalid_route', [{ path: 'route', code: 'invalid_route', message: 'route must be a hash route such as #/runs' }])
+    }
+    return c.json({ path: `${OPEN_LINK_PREFIX}${ticket}` })
+  })
 
   // §21: hosted create-spec and plan-feature sessions, the operator's alone.
   if (options.authoring !== undefined) {

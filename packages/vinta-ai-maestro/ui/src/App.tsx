@@ -48,7 +48,7 @@ import { Runs } from './Runs.tsx'
 import { SettingsView } from './Settings.tsx'
 import { pageSettingsClient, type SettingsClient } from './settings-client.ts'
 import { ThemeProvider, ThemeToggle } from './theme.tsx'
-import { useRunWatch } from './watch.ts'
+import { useAttention } from './attention-client.ts'
 
 // A run id is one segment — `encodeURIComponent` guarantees it — so the node
 // route cannot be swallowed by the run route.
@@ -142,8 +142,8 @@ export function App({
   const architecturesClient = useMemo(() => architectures ?? pageArchitecturesClient(), [architectures])
   const settingsClient = useMemo(() => settings ?? pageSettingsClient(), [settings])
   const authoringClient = useMemo(() => authoring ?? pageAuthoringClient(), [authoring])
-  // §9.1: a pause is announced whatever is on screen, not only on its run.
-  useRunWatch(client)
+  // §9.1: what is waiting is announced whatever is on screen, not only on its run.
+  useAttention(client.attention)
 
   useEffect(() => {
     const onHashChange = (): void => setRoute(routeOf(location.hash))

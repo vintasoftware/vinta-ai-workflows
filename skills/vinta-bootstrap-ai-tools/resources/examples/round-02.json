@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "round": 2,
+  "interview": { "slug": "bootstrap", "title": "Project setup — bootstrap interview", "skill": "vinta-bootstrap-ai-tools" },
+  "kind": "questions",
+  "intro": "I read the repository. What I found:\n\n- **Backend:** Django 5.1 with Django REST Framework, Python 3.12, managed with `uv` (`pyproject.toml:3`, `uv.lock`).\n- **Frontend:** React 19 with Vite under `web/`, `pnpm` (`web/package.json:2`).\n- **Tests:** pytest with `pytest-django` (`pyproject.toml:41`), Vitest in `web/` (`web/package.json:12`).\n- **CI:** GitHub Actions, `.github/workflows/ci.yml` runs `ruff check`, `pytest` and `pnpm --dir web test`.\n- **Deploy:** a `Dockerfile` and `fly.toml`.\n\n**Settled by the repo:** the code host is GitHub (the `origin` remote is `github.com`), so I don't ask about it.",
+  "groups": [
+    {
+      "id": "B",
+      "title": "What the analysis found",
+      "decisions": [
+        {
+          "id": "B1",
+          "title": "Did I miss or misread anything in the summary above?",
+          "short": "Anything missed",
+          "why": "Every later default comes from this inventory, so a missed service or a misread framework spreads into AGENTS.md, the commands and the skills.",
+          "required": false,
+          "waivable": false,
+          "input": { "type": "text", "label": "What I missed, if anything", "placeholder": "There is also a Celery worker under worker/, deployed separately on Fly" }
+        }
+      ]
+    },
+    {
+      "id": "C",
+      "title": "How the team works",
+      "decisions": [
+        {
+          "id": "C1",
+          "title": "Which command do agents run to lint?",
+          "short": "Lint command",
+          "why": "Agents run the lint command in every gate, so a wrong one fails every phase, and a stand-in for a missing linter runs the same check twice.",
+          "context": "`pyproject.toml:58` configures ruff, and CI runs `ruff check` (`.github/workflows/ci.yml:31`). `web/package.json:9` has a `lint` script running `eslint .`. There is no root script that runs both.",
+          "input": {
+            "type": "single",
+            "options": [
+              { "value": "both", "label": "uv run ruff check . && pnpm --dir web lint", "description": "Both linters CI runs, in one line. Recommended: it matches what CI fails on.", "consequences": "`commands.lint` runs both. Every gate lints the whole repo, Python and frontend.", "recommended": true },
+              { "value": "ruff", "label": "uv run ruff check .", "description": "Python only.", "consequences": "Frontend lint errors reach CI without an agent seeing them first." },
+              { "value": "none", "label": "No linter — leave commands.lint unset", "description": "Agents skip their lint step.", "consequences": "No `commands.lint` line. Maestro's gate question offers no `lint`.", "tags": [{ "label": "CI lints anyway", "tone": "warn" }] }
+            ],
+            "allow_other": true
+          }
+        },
+        {
+          "id": "C2",
+          "title": "Which test frameworks does the project use?",
+          "short": "Test frameworks",
+          "why": "It decides whether `write-unit-test` ships and which framework pack it carries.",
+          "context": "pytest with `pytest-django` (`pyproject.toml:41`) and Vitest (`web/package.json:12`). Both run in CI.",
+          "input": {
+            "type": "multi",
+            "options": [
+              { "value": "pytest", "label": "pytest", "description": "The Django suite.", "consequences": "`write-unit-test` ships with the pytest pack.", "recommended": true },
+              { "value": "vitest", "label": "Vitest", "description": "The frontend suite under `web/`.", "consequences": "`write-unit-test` also carries the Vitest pack.", "recommended": true }
+            ],
+            "allow_other": true
+          }
+        },
+        {
+          "id": "C4",
+          "title": "Do agents open pull requests, or only push branches?",
+          "short": "PR creation",
+          "why": "With branches only, no agent ever opens a PR, and every PR-shaped feature (canvases, PR context) has nothing to attach to.",
+          "input": {
+            "type": "single",
+            "options": [
+              { "value": "agents-create", "label": "Agents open PRs", "description": "Through `gh`, once a phase passes review.", "consequences": "`policies.pr_creation: agents-create`. Needs a logged-in `gh` on the machine that runs the agents.", "recommended": true },
+              { "value": "branches-only", "label": "Agents push branches; people open PRs", "description": "Agents stop at a pushed branch.", "consequences": "`policies.pr_creation: branches-only`. PR Review Canvas is not offered later." }
+            ]
+          }
+        },
+        {
+          "id": "C8",
+          "title": "How should a plan's work be split into branches and commits?",
+          "short": "Commit strategy",
+          "why": "It decides how many branches and PRs a plan produces, which is what reviewers live with.",
+          "context": "```mermaid\nflowchart LR\n  subgraph Stacked\n    m1[main] --> p1[phase 1 PR] --> p2[phase 2 PR] --> p3[phase 3 PR]\n  end\n  subgraph Modular\n    m2[main] --> pr[one PR: a commit per logical unit]\n  end\n```",
+          "input": {
+            "type": "single",
+            "options": [
+              { "value": "stacked", "label": "Stacked branches", "description": "One branch and one PR per phase, each on top of the last.", "consequences": "Small PRs, reviewed in order. A change to phase 1 is rebased through the stack.", "recommended": true },
+              { "value": "modular", "label": "Modular commits", "description": "One branch and one PR for the whole plan.", "consequences": "One large PR, read commit by commit. Nothing merges until the whole plan does." },
+              { "value": "ask", "label": "Ask me each run", "description": "`implement-plan` asks at its Step 0.", "consequences": "One more question every time a plan runs." }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

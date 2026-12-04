@@ -1,0 +1,19 @@
+@import 'tailwindcss';
+@import 'vinta-design-system/styles/fonts.css';
+@import 'vinta-design-system/styles/tokens.css';
+
+/* Tailwind only emits the classes it scans: this app, and the design system's components. */
+@source '../src';
+@source '../../design-system/src';
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* A desktop app's chrome isn't selectable text; its content is. */
+[data-app-chrome] {
+  -webkit-user-select: none;
+  user-select: none;
+}

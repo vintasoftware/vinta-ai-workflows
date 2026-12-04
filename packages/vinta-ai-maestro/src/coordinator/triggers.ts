@@ -412,7 +412,8 @@ function describeTrigger(trigger: CoordinatorTrigger): string {
         ? `- phase ${trigger.nodeId}'s agent stopped to ask for a decision (${trigger.effectId}). No timer ` +
             'answers it. Read the questions on the phase (`node`), and answer them (`node answer`) only when ' +
             'the plan, the spec or a decision already made settles them; a question the spec leaves open, or ' +
-            'names as somebody\u2019s to decide, is a person\u2019s: leave it, and say so'
+            'names as somebody\u2019s to decide, is a person\u2019s: leave it to them with `node defer` ' +
+            '(give the reason), and say so'
         : `- phase ${trigger.nodeId} has waited ${minutes(trigger.observedMs)} minutes on a question ` +
             `(${trigger.effectId}): "${trigger.question}"` +
             `${trigger.choices.length === 0 ? '' : ` [${trigger.choices.join(' | ')}]`}. ` +

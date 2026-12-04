@@ -56,8 +56,16 @@ export interface Scenario {
   bootstrap: {
     /** The project's directory name, which bootstrap records as `project.name`. */
     project: string
-    /** Interview answers for the bootstrap agent, one per line. */
+    /** Interview answers for the headless bootstrap agent, one per line. */
     decisions: string[]
+    /**
+     * How the scripted person answers the bootstrap's own interview on the
+     * page, when Maestro Desktop sets the project up (`--desktop`). Decisions
+     * no rule matches get the agent's recommendation, as in `answers`.
+     */
+    answers: AnswerRule[]
+    /** What a free-text bootstrap decision no rule covers gets. */
+    defaultText: string
   }
   spec: { prompt: string }
   /** Null skips the prototype: the plan is generated from the spec alone. */
@@ -141,23 +149,24 @@ export function parseScenario(value: unknown, where = 'scenario'): Scenario {
     }
   }
 
-  const answers = Array.isArray(root.answers) ? root.answers : fail('answers', 'must be an array')
-  const rules = answers.map((raw, at): AnswerRule => {
-    const rule = object(raw, `answers[${at}]`)
-    const match = string(rule.match, `answers[${at}].match`)
-    try {
-      new RegExp(match, 'i')
-    } catch {
-      fail(`answers[${at}].match`, 'is not a valid regular expression')
-    }
-    if (rule.pick === undefined && rule.text === undefined)
-      fail(`answers[${at}]`, 'needs pick or text')
-    return {
-      match,
-      ...(rule.pick === undefined ? {} : { pick: strings(rule.pick, `answers[${at}].pick`) }),
-      ...(rule.text === undefined ? {} : { text: string(rule.text, `answers[${at}].text`) }),
-    }
-  })
+  const parseRules = (raw: unknown, path: string): AnswerRule[] =>
+    (Array.isArray(raw) ? raw : fail(path, 'must be an array')).map((item, at): AnswerRule => {
+      const rule = object(item, `${path}[${at}]`)
+      const match = string(rule.match, `${path}[${at}].match`)
+      try {
+        new RegExp(match, 'i')
+      } catch {
+        fail(`${path}[${at}].match`, 'is not a valid regular expression')
+      }
+      if (rule.pick === undefined && rule.text === undefined)
+        fail(`${path}[${at}]`, 'needs pick or text')
+      return {
+        match,
+        ...(rule.pick === undefined ? {} : { pick: strings(rule.pick, `${path}[${at}].pick`) }),
+        ...(rule.text === undefined ? {} : { text: string(rule.text, `${path}[${at}].text`) }),
+      }
+    })
+  const rules = parseRules(root.answers, 'answers')
 
   const demo = Array.isArray(root.demo) ? root.demo : fail('demo', 'must be an array')
   for (const [at, raw] of demo.entries()) {
@@ -180,6 +189,12 @@ export function parseScenario(value: unknown, where = 'scenario'): Scenario {
     bootstrap: {
       project: string(bootstrap.project, 'bootstrap.project'),
       decisions: strings(bootstrap.decisions, 'bootstrap.decisions'),
+      answers:
+        bootstrap.answers === undefined ? [] : parseRules(bootstrap.answers, 'bootstrap.answers'),
+      defaultText:
+        bootstrap.defaultText === undefined
+          ? string(root.defaultText, 'defaultText')
+          : string(bootstrap.defaultText, 'bootstrap.defaultText'),
     },
     spec: { prompt: string(spec.prompt, 'spec.prompt') },
     prototype,

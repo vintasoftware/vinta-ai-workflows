@@ -979,7 +979,8 @@
                       "interrupt",
                       "reassign",
                       "retry",
-                      "step"
+                      "step",
+                      "defer"
                     ]
                   },
                   "target": {

@@ -247,7 +247,7 @@ describe('the plan’s coverage of the architecture', () => {
         '',
         '**Architecture**: `orders-api`, `AD2`, `F1`',
         '',
-        '- **Architecture**: `order-page`',
+        '- **Architecture**: `order-page`, `R1`, `seq-tag`',
       ].join('\n'),
     )
     expect(architectureCoverage(text, example(), 'PLAN.md')).toEqual([])

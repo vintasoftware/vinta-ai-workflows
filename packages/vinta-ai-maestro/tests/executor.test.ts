@@ -2335,7 +2335,7 @@ describe('notify', () => {
 
   it('no-ops rather than throwing on a platform with no notification channel', async () => {
     await expect(
-      createOsNotifier('win32').notify({ scope: 'node', id: 'p1', reason: 'phase failed' }),
+      createOsNotifier('aix').notify({ scope: 'node', id: 'p1', reason: 'phase failed' }),
     ).resolves.toBe(false)
   })
 })

@@ -95,15 +95,19 @@ export function run(
             log.write(`\n[timed out after ${options.timeoutMs} ms]\n`)
             killGroup(child)
           }, options.timeoutMs)
+    // A child that never started emits 'error' and then 'close', so either may end the log.
+    const endLog = (text: string) => {
+      if (!log.writableEnded) log.end(text)
+    }
     child.on('error', (error) => {
       clearTimeout(timer)
-      log.end()
+      endLog(`[${error.message}]\n`)
       reject(error)
     })
     child.on('close', (code, signal) => {
       clearTimeout(timer)
       const exit = code ?? (signal === null ? 1 : 128)
-      log.end(`[exit ${exit}]\n`)
+      endLog(`[exit ${exit}]\n`)
       if (exit !== 0 && options.allowFail !== true) {
         reject(
           new Error(

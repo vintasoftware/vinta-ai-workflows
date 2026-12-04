@@ -48,21 +48,102 @@ The bootstrap orchestrator doesn't need to invoke it directly. It just needs to 
 
 If the repo already has an `AGENTS.md` (at the root, or at the legacy `ai-tools/AGENTS.md` path), **do not overwrite** without explicit confirmation. The orchestrator's first interview question covers this.
 
-## Interview (Step 0 — before any sub-skill runs)
+## Hosted by maestro
 
-Every question goes through `AskUserQuestion` — the harness's structured question tool, which renders clickable options plus a free-text field. On harnesses other than Claude Code, use the equivalent tool listed in [asking-the-human](../vinta-write-agents-md/resources/asking-the-human.md), and follow its shape rules: 2–4 options, recommended first with ` (Recommended)`, no "Other" option, up to 4 questions per call (3 on Codex). For open-ended questions, offer the candidates the analysis found (detected commands, paths, environments, branch names) as options; the free-text field covers the rest. Plain prose only when there is no candidate at all, one question per message.
+Maestro's page (and Maestro Desktop, through it) can run this skill as a hosted session: a person clicks **Set up this project** on a project that has no foundation skills yet, and maestro runs this orchestrator in a headless agent session. You are hosted when your first message says so and `VINTA_AI_MAESTRO_AUTHORING_SESSION` is set in your environment. The whole flow, every sub-skill included, then changes in four ways. *What* each step asks, and in what order, stays as written.
 
-### A. Scope
+- **Every question is a decision in an interview round.** Nobody reads your terminal. Wherever this skill or a sub-skill says `AskUserQuestion` (or its per-vendor equivalent in [asking-the-human.md](../vinta-write-agents-md/resources/asking-the-human.md)), write that question as a decision in `rounds/round-NN.json` in the interview directory the first message names, end the turn with `status: AWAITING_ANSWERS` and `round: NN`, and read the answers file when maestro says the round is answered. The rules are the "Hosted by maestro" section of the interview-ui skill this bundle carries ([interview-ui](../vinta-derive-skills/resources/foundation-skills/interview-ui/SKILL.md)), and the round format is the schema the first message points to. The rounds are the ones [What to ask, round by round](#what-to-ask-round-by-round) lays out, each decision shaped as [How each decision looks](#how-each-decision-looks) says, and the last one is the read-back. Never ask in chat. A sub-skill's per-file approvals (`vinta-migrate-plans-specs`) become one multi-select decision listing the files.
+- **Write only the corridor.** The first message lists the paths you may write: `AGENTS.md`, the config, `ai-tools/`, the vendor directories and their links, `package.json` for the script alias, and the plans directory. Maestro shows that list to the person before the session starts, and lists on its page any other file a turn changes. When a step needs a file outside it (a worktree script directory other than `scripts/worktree/`, a stack pack's test-config edit), say so in the round that leads to it, so the person expects it.
+- **Install nothing yourself.** As in a terminal: print an integration's install command, never run it. Running the project's own `setup:ai-tools` script is part of the install step and stays.
+- **End every turn with a status block.** After the [Verification](#verification), end with `status: DONE` and an `artifacts:` list of the files you wrote, at least `.vinta-ai-workflows.yaml` and `AGENTS.md`. Maestro holds the `DONE` when the config parses, `ai-tools/skills/` exists and every listed file exists inside the corridor. When you cannot go on, end with `status: BLOCKED` and a one-line `reason:`. The install step removes the bootstrap skills, this one included. So finish every round before loading [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md): a cut-off turn after it can no longer reread this file.
+
+## Interview (Step 0 — before any sub-skill writes)
+
+The failure this interview exists to prevent is a setup nobody chose: commands guessed from file names, policies the team never agreed to, skills shipped because they were on by default. Every decision with more than one reasonable answer is asked, with what the analysis found quoted back and each option's consequences stated, before `.vinta-ai-workflows.yaml` is written. The interview runs in rounds, like the `create-spec`, `plan-architecture` and `plan-feature` interviews, and ends with a read-back the person confirms.
+
+Only round 1 runs before any sub-skill. [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md), which only reads, runs right after it, because every later round offers what the analysis found as its options. No sub-skill that writes runs until the read-back is confirmed.
+
+### The surface
+
+**Hosted by maestro.** When your first message says maestro hosts this session (`VINTA_AI_MAESTRO_AUTHORING_SESSION` is set), the surface is the browser, and there is nothing to ask about it. Follow [Hosted by maestro](#hosted-by-maestro) above and the **Hosted by maestro** section of the [interview-ui](../vinta-derive-skills/resources/foundation-skills/interview-ui/SKILL.md) skill this bundle carries: no `interview start|wait|stop`, no chat or `AskUserQuestion` questions, and every turn ends with a status block.
+
+**Otherwise**, ask once, before round 1, via `AskUserQuestion`: *"Where do you want to make the setup decisions?"*, with `In the browser (one decision per screen, with what I found beside each) (Recommended)` and `Here in chat`. The project has no `ai-tools/skills/interview-ui/` yet (this skill writes it), so the browser surface follows the copy this bundle carries, [interview-ui](../vinta-derive-skills/resources/foundation-skills/interview-ui/SKILL.md), with `bootstrap` as the interview slug and `.vinta-ai-workflows/interviews/bootstrap/` as its directory. The browser needs `vinta-ai-maestro` runnable from the project (`npx --no-install vinta-ai-maestro interview --help`, or `npx vinta-ai-maestro interview --help` when the person accepts fetching it), Node ≥ 22, and a browser on this machine. When any of them is in doubt, say so, put `Here in chat` first as the recommendation, and say why. Before the first round on the browser surface, add `.vinta-ai-workflows/` to `.gitignore` when it is missing, so the interview files never show as untracked; [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) adds the same line, so it is not a second change.
+
+**Chat surface.** Every question goes through `AskUserQuestion` — the harness's structured question tool, which renders clickable options plus a free-text field. On harnesses other than Claude Code, use the equivalent tool listed in [asking-the-human](../vinta-write-agents-md/resources/asking-the-human.md), and follow its shape rules: 2–4 options, recommended first with ` (Recommended)`, no "Other" option, up to 4 questions per call (3 on Codex). A round becomes as many calls as it needs, in the order below. For open-ended questions, offer the candidates the analysis found (detected commands, paths, environments, branch names) as options; the free-text field covers the rest. Plain prose only when there is no candidate at all, one question per message. Each question's `*Why:*` line goes in its question text, shortened, and each option's consequence in its description.
+
+### What to ask, round by round
+
+The groups below ([A](#a-scope) to [F](#f-design-system-doc-designmd)) hold every question and its rules: the options, when to skip a question, and which config key the answer lands in. This section says which round asks which question, and why each matters; the `*Why:*` line is the decision's `why`. A question is asked only when the group's rules say so (C.9 only with a test framework, D.8 only for an API-only repo, …). Skip a question the repo **settles**, and quote what settled it in the round's `intro` (or the batch's preamble in chat): "settled by the `origin` remote", "settled by `package.json:14`". Never treat a guess as settled: a `lint` script settles the lint command, a `.prettierrc` alone does not settle whether the team lints.
+
+**Round 1 — Scope.** Before any sub-skill runs.
+
+1. A.1 Existing setup — only when `ai-tools/` or an `AGENTS.md` is already there. *Why: a refresh reads and reconciles what is there; a fresh bootstrap would draft over the team's own edits.*
+2. A.2 Which sub-skills run. *Why: a skipped sub-skill leaves its files as they are, and a later one reads the inventory or files it would have written.*
+3. A.3 Vendor coverage. *Why: only the chosen tools get links and generated agent files, and each extra tool is another copy kept in sync.*
+
+Then run [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md) (or read the prior inventory when A.2 skipped it).
+
+**Round 2 — What the analysis found, and how the team works,** with the inventory summed up in `intro`: languages, frameworks, package manager, test runners, CI, deploy targets, each with the file that shows it.
+
+4. B Anything the analysis missed. A `text` decision, `required: false`, with the inventory in its `context`. *Why: every later default comes from the inventory, so a missed service or a misread framework spreads into AGENTS.md, the commands and the skills.*
+5. C.1 Code style, and the lint command. *Why: agents run the lint command in every gate, so a wrong one fails every phase, and a stand-in for a missing linter runs the same check twice.*
+6. C.2 Test frameworks. *Why: it decides whether `write-unit-test` ships and which framework pack it carries.*
+7. C.3 Code host — settled by the `origin` remote whenever there is one. *Why: it picks how `implement-plan` and `open-pr-from-context` open PRs.*
+8. C.4 PR creation policy. *Why: with `branches-only`, no agent ever opens a PR, and every PR-shaped feature (canvases, PR context) has nothing to attach to.*
+9. C.5 Co-author trailers. *Why: every agent commit carries the answer, and a repo that forbids trailers rejects the commits that have one.*
+10. C.6 Deploy targets. *Why: AGENTS.md tells agents what a change can break in production, and the plans' rollout notes follow it.*
+11. C.8 Commit strategy. *Why: it decides how many branches and PRs a plan produces, which is what reviewers live with.*
+
+**Round 3 — What is already here,** with what the [Existing AI-tooling artifacts](../vinta-analyze-codebase/SKILL.md#11-existing-ai-tooling-artifacts) scan found listed in `intro`.
+
+12. E One decision per artifact, never one for the whole list: a group for the instruction docs, one for the skills and one for the sub-agents, each artifact's path and first lines in its `context`. Integration-owned skills get no decision; say so in the group's first decision. *Why: an artifact nobody asked about is one the bootstrap overwrites or orphans, and a teammate's three skills are exactly what gets lost.*
+13. F `DESIGN.md` disposition, and its globs — only when the file exists. *Why: agents read it before writing UI only when it is wired in, and the file is the team's, so it is never rewritten.*
+14. The per-file moves `vinta-migrate-plans-specs` proposes, as one `multi` decision listing every file, when A.2 kept that sub-skill and the scan found candidates. *Why: a move breaks every link to the old path.*
+
+**Round 4 — Policies,** with rounds 2 and 3 quoted back where they bear on a question.
+
+15. C.7 Dependency license policy: the enforcement, then the forbidden list, the existing overrides and the notes when it is not `Off`. *Why: agents add dependencies on their own, and one viral license in a shipped product is a legal problem, not a code one.*
+16. C.9 Test conventions — only with a test framework, the inferred values as the recommended options. *Why: the rendered `write-unit-test` writes tests in this shape, and a house style that differs from the suite gets rewritten in review.*
+17. C.10 Agent model tiers. *Why: unset roles run on the runtime's default model, often the most expensive one, for mechanical work.*
+
+**Round 5 — Skills and integrations,** with the always-on set listed in `intro` as already included (see [D](#d-optional-foundation-skills)).
+
+18. D.1–D.9 One decision per optional skill the group's rules ask about. *Why: each one ships a skill agents load and a team maintains; a skill nobody uses is noise in every agent's context.*
+19. D.2 One decision per integration whose condition holds. *Why: the tool installs its own skill and asks for its own setup, which the team takes on.*
+20. C.11 Maestro defaults, the opening question only. *Why: without project defaults, every plan's `.workflow.json` repeats the gates, pools and chores, and drifts.*
+
+**Round 6 — Follow-ups,** with each answer that led to a follow-up quoted in its decision's `context`.
+
+21. The follow-ups of every round-5 answer that has them: `add-one-off-script`, `prepare-worktree` (whichever provisioner was picked), the `implement-plan` worktree and parallel-lane defaults, the `systematic-debugging` MCP servers and the `handoff-to-client` config. *Why: each lands in the config the rendered skill reads at runtime, and a default that does not match the project fails on the first run.*
+22. C.11's questions, when the answer was `Set project defaults`: the gates, the type-check command, scoped gates, the test-suite pool, the files git does not carry, the cache ignores, the CI checks, codegen and the registries. *Why: maestro runs these in every lane, and a lane missing an env file or a gate fails in ways that look like code problems.*
+
+A question that depends on an answer in the same round waits for the next round: the clarity loop below asks it (C.11's per-type commands, cold lanes, the fresh database and when the full suite runs all depend on round 6's answers). A round with no question left is not written; renumber the rest.
+
+### How each decision looks
+
+- **`context`** quotes what bears on the decision: what the analysis found with its `path:line` (the `lint` script in `package.json:14`, the `origin` remote, the `.gitignore` lines), what an existing AGENTS.md already says, and earlier answers.
+- **Options are the candidates the analysis found.** The most specific one first and marked `recommended: true`, with why in its `description`. A question with candidates and room for more gets `allow_other: true`. A question with no candidate at all is a `text` input whose `placeholder` is a real example answer. A multi-select question is `input.type: multi`.
+- **`consequences` on every option** says what picking it does to the project: which skills ship or stay out, which config key it writes, which files the next steps create or change, and what an agent does differently on every run.
+- **A diagram only when the decision is a shape.** A.3's vendor links (each tool's directory linked to `ai-tools/`) and C.8's branches and PRs per plan are worth a Mermaid fence in `context`; a command or a yes/no is not.
+- **Files outside the corridor.** When an answer leads to a file this skill does not usually write (a worktree script directory other than `scripts/worktree/`, a stack pack's test-config edit, a `.gitignore` line, a Makefile target), the option's `consequences` names it, so the person expects it.
+
+[resources/examples/round-02.json](resources/examples/round-02.json) is a round 2 written this way, and [resources/examples/readback.json](resources/examples/readback.json) a read-back, both for a made-up Django and React project. Shape your rounds on them; never copy their content.
+
+### The questions
+
+Every question, with its options, when it is skipped and where its answer lands. The rounds above say when each one is asked.
+
+#### A. Scope
 
 1. **Existing setup?** `ai-tools/` already present → confirm: refresh in place, or stop and route to specific sub-skill (e.g. just re-run install-ai-tools-setup). `AskUserQuestion` options: `Fresh bootstrap`, `Refresh in place`, `Stop, run a specific sub-skill instead`.
 2. **Which sub-skills to run?** Default = all six in order. `AskUserQuestion` options: `All six`, `Skip analyze-codebase (use prior inventory)`, `Skip derive-skills (foundation only)`, `Skip migrate-plans-specs (no prior planning docs)`, `Custom selection (ask me)`.
 3. **Vendor coverage.** Which AI tools does the team use? `AskUserQuestion` multi-select: `Claude Code`, `Cursor`, `VS Code Copilot`, `Codex`. Record the answer as the schema's `vendors` values: `Claude Code` → `claude`, `Cursor` → `cursor`, `VS Code Copilot` → `copilot`, `Codex` → `codex`. Never write `claude-code` in `.vinta-ai-workflows.yaml`: the schema rejects it. The install step passes the same values to the setup script's `--only` flag.
 
-### B. Stack detection
+#### B. Stack detection
 
 Don't ask yet — let `vinta-analyze-codebase` do its scan first, then echo back what it found and ask "anything I missed?". The interview for stack details lives inside each sub-skill where the question is most relevant.
 
-### C. Project conventions worth surfacing early
+#### C. Project conventions worth surfacing early
 
 These bleed across sub-skills, so capture once now:
 
@@ -125,7 +206,7 @@ These bleed across sub-skills, so capture once now:
 
    Everything here is a default under every plan. A plan's own `.workflow.json` overrides any of it, and a commit to this file on a running plan's branch (`plan/<workflow-id>/base`) is applied to that run.
 
-### D. Optional foundation skills
+#### D. Optional foundation skills
 
 **Not asked here: the skills that always ship.** `plan-feature`, `create-spec`, `open-pr-from-context`, the plan-execution unit (`implement-plan`, `implement-phase`, `review-phase`, `integrate-phase`, `amend-plan`), `thermo-nuclear-review-loop`, `deslop-comments` and `handoff` ship in every project, and `write-unit-test` ships whenever a unit-test framework was found. The others depend on all but `handoff` and `write-unit-test`, so none of those is an opt-out. `handoff` depends on nothing and nothing depends on it, but it still ships by default and stays `enabled` in the config, even when the user turns down every question below: a "skip the rest" answer covers this list of nine, never the always-on set. When you show the user which skills will ship, list the always-on ones as already included. A team that wants `handoff` gone sets `foundation_skills.handoff: disabled` in `.vinta-ai-workflows.yaml` by hand; `vinta-derive-skills` then leaves it out.
 
@@ -191,7 +272,7 @@ Nine skills are part of the foundation set but aren't always needed. Ask explici
 
 If the user answers "No" to any of the nine, that skill won't ship. If the user answers "Yes" to `add-e2e-test` / `add-env-var` but doesn't have a template, derive-skills drafts one via interview. `systematic-debugging` is always template-rendered — no per-project drafting interview, just the MCP-server inventory above. `add-one-off-script` is copied verbatim from [vinta-derive-skills/resources/foundation-skills/add-one-off-script/](../vinta-derive-skills/resources/foundation-skills/add-one-off-script/) — its body is project-agnostic; the per-project variability lives in the `skills.add-one-off-script.*` config block above and in env vars consumed at runtime. `prepare-worktree` is also copied verbatim from [vinta-derive-skills/resources/foundation-skills/prepare-worktree/](../vinta-derive-skills/resources/foundation-skills/prepare-worktree/) — same pattern: project-agnostic body, per-project defaults under `skills.prepare-worktree.*`. `thermo-nuclear-code-quality-review` is copied verbatim from [vinta-derive-skills/resources/foundation-skills/thermo-nuclear-code-quality-review/](../vinta-derive-skills/resources/foundation-skills/thermo-nuclear-code-quality-review/) with no follow-up config — its body is fully project-agnostic. `interview-ui` is copied verbatim from [vinta-derive-skills/resources/foundation-skills/interview-ui/](../vinta-derive-skills/resources/foundation-skills/interview-ui/) as a whole directory (SKILL.md + `resources/`) with no follow-up config; the server and the page are `vinta-ai-maestro interview`'s, not bundled. `plan-architecture` is copied verbatim from [vinta-derive-skills/resources/foundation-skills/plan-architecture/](../vinta-derive-skills/resources/foundation-skills/plan-architecture/) as a whole directory (SKILL.md + `agents/`) with no follow-up config. `handoff-to-client` is always template-rendered from [vinta-derive-skills/resources/handoff-to-client-template.md](../vinta-derive-skills/resources/handoff-to-client-template.md) — no per-project drafting interview, just the client-handoff config follow-up above.
 
-### D.2 Integrations (external tools)
+#### D.2 Integrations (external tools)
 
 Integrations are external tools that ship their own skill. They are not foundation skills: this package bundles none of their content. When one is enabled, the tool's own CLI installs its skill, and this flow only wires that skill in. Ask once per integration:
 
@@ -203,11 +284,11 @@ Integrations are external tools that ship their own skill. They are not foundati
 
 2. **`prototype-lab`** ([Prototype Lab](https://github.com/vintasoftware/vinta-prototype-lab), CLI `prototype-lab`). Should agents build clickable UI prototypes from this project's own React components before planning a UI feature? A prototype is a folder under `prototypes/<slug>/`: one file per screen state, the links between screens, a document that explains the intent, and the designer's comments pinned to elements. It is shown in a local viewer (`prototype-lab dev`). When enabled, maestro offers **Build prototype** between a finished spec and its plan, and `plan-feature` reads the agreed prototype as the UI the plan builds. Ask **only when** the inventory found `react` at major version 19 or later in the repo root's `package.json` or in a workspace package's. Otherwise set `disabled` without asking: the package's screens are React components and it requires React 19, and a project without a React UI has nothing to prototype with. `AskUserQuestion` options: `Yes — enable`, `No — skip`. Recommend `Yes` when the team designs UI before building it, or hands designs from designers to engineers. Default to `Yes` when [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md) already found the tool in use: `vinta-prototype-lab` in a `package.json`, a `prototypes/` directory with `prototype.md` files, or `build-prototype` / `build-guided-tour` skills classified `integration`.
 
-   Mention the requirements in the question: React 19, Node.js 22 or later, and two project devDependencies, `vinta-prototype-lab` 0.6.1 or later and `vinta-ai-maestro` (its `vinta-ai-maestro/prototype-lab` export is the Maestro tab that lets maestro's prototype session talk to the person from inside the viewer, and it brings maestro's native modules into the install). The project does not need to use Vite: the viewer brings its own. Do **not** install the packages. Adding dependencies to the project is the team's decision. [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) checks for the package and prints the install command when it is missing.
+   Mention the requirements in the question: React 19, Node.js 22 or later, and two project devDependencies, `vinta-prototype-lab` 0.6.1 or later and `vinta-ai-maestro-tab` (the Maestro tab that lets maestro's prototype session talk to the person from inside the viewer; React only, no native modules). The project does not need to use Vite: the viewer brings its own. Do **not** install the packages. Adding dependencies to the project is the team's decision. [vinta-install-ai-tools-setup](../vinta-install-ai-tools-setup/SKILL.md) checks for the package and prints the install command when it is missing.
 
    No follow-up config. The viewer's settings (stylesheets, path aliases, Storybook link, extra panel tabs) live in the project's `prototype-lab.config.ts`, and the team owns that file.
 
-### E. Existing AI artifacts (per-artifact disposition)
+#### E. Existing AI artifacts (per-artifact disposition)
 
 [vinta-analyze-codebase](../vinta-analyze-codebase/SKILL.md#11-existing-ai-tooling-artifacts)'s **Existing AI-tooling artifacts** scan produces an inventory of **every** AI-tooling artifact already in the repo: instruction docs (AGENTS.md / CLAUDE.md / .cursorrules / .github/copilot-instructions.md / ...), skills under `.claude/skills/`, `.cursor/skills/`, `.codex/skills/`, `.github/skills/`, `.agents/skills/`, `ai-tools/skills/`, and sub-agent files under `.claude/agents/`, `.cursor/agents/`, `.codex/agents/`, `.github/agents/`, `ai-tools/agents/`.
 
@@ -242,7 +323,7 @@ For each artifact, read it (frontmatter + body), then ask the user via `AskUserQ
 
 Surface decisions per artifact, **not** as a single batch. The user might want to migrate one custom skill but keep two others where they are.
 
-### F. Design system doc (`DESIGN.md`)
+#### F. Design system doc (`DESIGN.md`)
 
 Scan the repo root for `DESIGN.md` (case-insensitive). Per [Design.md with Cursor](https://designmd.app/blog/design-md-with-cursor/), this file holds the project's design system (colors, typography, spacing, components) in a Markdown format AI agents can consume before generating UI. **Never overwrite or rewrite an existing `DESIGN.md`** — the team owns its contents.
 
@@ -275,7 +356,21 @@ Rules:
 
 Globs may need tuning for the project's actual UI file extensions (Svelte-only projects, RN `.tsx`, etc.). When the analysis surfaced a UI framework not covered by the default glob list, ask once via `AskUserQuestion`: `Add <framework> globs (Recommended)` (name the globs you'd add), `Ship the defaults`. Otherwise ship the defaults.
 
-After Step 0: read back the captured decisions (including every per-artifact disposition), confirm via `AskUserQuestion` (`Looks good (Recommended)`, `Some corrections (I'll list)`, `Stop, rethink`).
+### The clarity loop and the read-back
+
+After each round, look for gaps: contradictions (C.4 `branches-only` with `pr-review-canvas` enabled, `prepare-worktree` off with parallel lanes on), follow-ups one answer surfaces, and decisions another decision depends on. Write the next round for those. `replies[]` answers every question the person asked in the previous answers file. Re-ask any decision an answer could change, under its old id. A `waived` answer means the question does not apply: write the config key's default, or nothing when the key has none. A `skipped` answer goes into the read-back as an open question, with the default you would write.
+
+The last round is a `kind: "readback"` round. `summary` is a short read-back of the setup:
+
+- the vendors, and the sub-skills that will run;
+- the commands (lint, type check, tests, build) and the code host, PR, trailer and commit-strategy policies;
+- every skill that ships, the always-on ones marked as included, and every integration enabled, with its install command;
+- the disposition of every existing artifact and of `DESIGN.md`, and every file `vinta-migrate-plans-specs` will move;
+- the maestro defaults, when set;
+- every file the next steps will write or change outside `AGENTS.md`, `.vinta-ai-workflows.yaml`, `ai-tools/` and the vendor directories;
+- each open question with its default.
+
+It has one `confirm` decision with `Looks good`, `Some corrections (I'll list)`, `More to clarify` and `Stop, rethink`, and `allow_other: true`. Write `.vinta-ai-workflows.yaml` (Step 0.5) only after `Looks good`. On `Some corrections` or `More to clarify`, write the round those answers call for, then a new read-back. On `Stop, rethink`, ask what to rethink and go back to that round. In chat, the read-back is a message followed by an `AskUserQuestion` with the same four options.
 
 The dispositions become inputs to:
 
@@ -289,7 +384,7 @@ Captured interview state lands in **one** YAML file at the repo root: `.vinta-ai
 
 This file is the **only** source of truth for project-wide settings. Every downstream sub-skill (4 → 6 below) reads from it instead of receiving values via in-conversation state. Every meta-skill ([vinta-sync-ai-tools](../vinta-sync-ai-tools/SKILL.md), [vinta-update-project-skills](../vinta-update-project-skills/SKILL.md)) reads + rewrites it.
 
-Write the file now (before any sub-skill runs). Populate from the interview groups **Scope**, **Stack detection**, **Project conventions**, **Optional foundation skills**, **Integrations**, and **Existing AI artifacts**:
+Write the file now, once the read-back is confirmed and before any sub-skill that writes runs. Populate from the interview groups **Scope**, **Stack detection**, **Project conventions**, **Optional foundation skills**, **Integrations**, and **Existing AI artifacts**:
 
 ```yaml
 # yaml-language-server: $schema=https://unpkg.com/vinta-ai-workflows@<pkg version>/schemas/vinta-ai-workflows-config.v1.schema.json

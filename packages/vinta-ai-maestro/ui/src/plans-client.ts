@@ -19,8 +19,8 @@ import {
   type PlanViewResponse,
 } from '../../src/daemon/schemas.ts'
 import type { Anchor, CommentStatus } from '../../src/review/document.ts'
+import { currentToken } from './token.ts'
 
-const TOKEN_QUERY = 'token'
 
 /** A refusal the daemon explained, by code. Never the text that was refused. */
 export class PlanRefused extends Error {
@@ -110,7 +110,7 @@ export function createPlansClient(origin: string, token: string): PlansClient {
 export function pagePlansClient(): PlansClient {
   return createPlansClient(
     location.origin,
-    new URLSearchParams(location.search).get(TOKEN_QUERY) ?? '',
+    currentToken(),
   )
 }
 

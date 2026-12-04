@@ -317,10 +317,10 @@ npm install -g @vintasoftware/pr-review-canvas
 
 When the CLI is present, the bootstrap runs `pr-review install-skill --claude-dir ai-tools/skills --codex-dir ai-tools/skills`, so one copy in `ai-tools/skills/pr-review-canvas/` serves every vendor. Refresh it with `pr-review upgrade`, and check it with `pr-review doctor`. Do not edit the copy: the tool stamps a hash into it and reports an edited copy as stale. Sharing and other settings live in the tool's own `pr-review.config.yml`.
 
-**`prototype-lab`.** The tool is a project devDependency, and so is `vinta-ai-maestro`, whose `vinta-ai-maestro/prototype-lab` export is the Maestro tab that lets maestro's prototype session talk to the person from inside the viewer. The bootstrap never installs them:
+**`prototype-lab`.** The tool is a project devDependency, and so is `vinta-ai-maestro-tab`, the Maestro tab that lets maestro's prototype session talk to the person from inside the viewer. The bootstrap never installs them:
 
 ```bash
-npm install --save-dev vinta-prototype-lab vinta-ai-maestro
+npm install --save-dev vinta-prototype-lab vinta-ai-maestro-tab
 ```
 
 When `vinta-prototype-lab` 0.6.1 or later is installed, the bootstrap runs `npx prototype-lab install-skill --target ai-tools/skills`, so one copy each of `build-prototype` and `build-guided-tour` in `ai-tools/skills/` serves every vendor. The tool writes no marker, so these two skills are recognised by name, and the team may edit them. Refresh them with `npx prototype-lab install-skill --target ai-tools/skills --force`, which overwrites those edits. The bootstrap also prints the `prototype-lab.tabs.tsx` module and the `tabs` option that add the Maestro tab to the viewer; the team adds them to its own `prototype-lab.config.ts`.

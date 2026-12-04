@@ -274,8 +274,8 @@ function Row({
           {notificationBody(entry)}
         </a>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          {/* A run-scoped body already names the run. */}
-          {entry.nodeId !== null && (
+          {/* A run- or session-scoped body already names what it is about. */}
+          {entry.runId !== null && (
             <>
               <span className="max-w-[16rem] truncate font-mono" title={entry.runId}>
                 {entry.runId}
@@ -286,7 +286,7 @@ function Row({
           <time dateTime={new Date(entry.at).toISOString()} title={new Date(entry.at).toLocaleString()}>
             {ago(entry.at, now)}
           </time>
-          {entry.reason === 'waiting for the operator' &&
+          {ANSWERABLE.has(entry.reason) &&
             (entry.waiting ? <Chip tone="attention">Waiting for you</Chip> : <Chip tone="idle">Answered</Chip>)}
         </div>
       </div>
@@ -308,10 +308,19 @@ function Row({
 function BrowserStatus({ channel }: { readonly channel: BrowserChannel }) {
   if (channel === 'granted') {
     return (
-      <p className="flex items-center gap-2 text-[13px]" data-channel={channel}>
-        <ToneDot tone="ok" />
-        Browser notifications are on.
-      </p>
+      <div className="flex flex-col gap-2" data-channel={channel}>
+        <p className="flex items-center gap-2 text-[13px]">
+          <ToneDot tone="ok" />
+          Browser notifications are on.
+        </p>
+        {!installed() && (
+          <p className="text-xs text-muted-foreground" data-hint="install">
+            Install Maestro as an app (the install icon in the address bar, or the browser menu) to get notifications
+            under its own name, with its own Focus setting and a badge. Installed apps’ alerts don’t stay on screen
+            unless you set the app’s alert style to Persistent in the system’s notification settings.
+          </p>
+        )}
+      </div>
     )
   }
   if (channel === 'default') {
@@ -341,8 +350,25 @@ function BrowserStatus({ channel }: { readonly channel: BrowserChannel }) {
   )
 }
 
+/** The reasons that stay open until someone answers, and so earn a waiting / answered chip. */
+const ANSWERABLE: ReadonlySet<string> = new Set([
+  'waiting for the operator',
+  'question waiting',
+  'interview waiting',
+  'review waiting',
+])
+
+/** Running as an installed app window rather than a tab. */
+function installed(): boolean {
+  try {
+    return globalThis.matchMedia?.('(display-mode: standalone)').matches === true
+  } catch {
+    return false
+  }
+}
+
 function toneOf(entry: InboxEntry): Tone {
-  if (entry.reason === 'gate failed') return 'error'
+  if (entry.reason === 'gate failed' || entry.reason === 'phase failed' || entry.reason === 'run failed' || entry.reason === 'session failed') return 'error'
   // Finished is not the same as passed, so a finished run gets no colour of its own.
   if (entry.reason === 'run finished') return 'idle'
   return entry.waiting ? 'attention' : 'idle'

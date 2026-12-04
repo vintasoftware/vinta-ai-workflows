@@ -1,6 +1,8 @@
 name: publish
 
 # `vinta-ai-workflows` and `vinta-ai-maestro`, published together from one tag.
+# Maestro Desktop carries the same version and builds from the same tag, in
+# `maestro-desktop-release.yml`.
 #
 # One workflow because they carry one version number: they are bumped, tagged
 # and published as a pair, and a consumer reading two different numbers for one
@@ -122,23 +124,12 @@ jobs:
       # version the manifests do not carry would publish something other than
       # what it says — the one failure that cannot be corrected afterwards,
       # because a version number on the registry is permanent.
-      - name: The tag and both manifests must agree
+      - name: The tag and every manifest must agree
         env:
           TAG: ${{ steps.version.outputs.version }}
-        run: |
-          node -e '
-            const { readFileSync } = require("node:fs")
-            const tag = process.env.TAG
-            const manifests = ["package.json", "packages/vinta-ai-maestro/package.json"]
-            const wrong = manifests.filter(
-              (path) => JSON.parse(readFileSync(path, "utf8")).version !== tag,
-            )
-            if (wrong.length > 0) {
-              console.error(`tag ${tag} does not match: ${wrong.join(", ")}`)
-              process.exit(1)
-            }
-            console.log(`tag ${tag} matches both manifests`)
-          '
+        # Both npm packages and Maestro Desktop's manifests (scripts/lockstep.mjs):
+        # the app ships from this same tag, in maestro-desktop-release.yml.
+        run: node scripts/lockstep.mjs check --tag "$TAG"
 
       # `latest` for a release, the prerelease identifier for a pre-release:
       # `0.7.0-alpha5` publishes under `alpha`. An alpha published as `latest`
@@ -156,7 +147,7 @@ jobs:
             require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\n`)
           '
 
-      # **Both tarballs before either publish.** `pnpm pack` runs
+      # **Every tarball before any publish.** `pnpm pack` runs
       # `vinta-ai-maestro`'s `prepack`, which is a real build and a real chance
       # to fail; packing first means a build failure stops the release instead
       # of leaving one of the pair on the registry and the other not.
@@ -170,10 +161,11 @@ jobs:
       # from, not the package being packed — so a `../../` that looks right from
       # inside `packages/` writes outside the checkout, and the publish below
       # then cannot find its own tarball. Root-relative, from the root, always.
-      - name: Pack both packages
+      - name: Pack every package
         run: |
           mkdir -p dist-tarballs
           pnpm pack --pack-destination dist-tarballs
+          pnpm --filter vinta-ai-maestro-tab pack --pack-destination dist-tarballs
           pnpm --filter vinta-ai-maestro pack --pack-destination dist-tarballs
           ls -l dist-tarballs
 
@@ -207,6 +199,16 @@ jobs:
           DIST_TAG: ${{ steps.dist.outputs.tag }}
         run: npm publish "./dist-tarballs/vinta-ai-workflows-${TAG}.tgz" --tag "$DIST_TAG"
 
+      # Before maestro, which depends on it (its deprecated
+      # `vinta-ai-maestro/prototype-lab` export re-exports this package).
+      - name: Publish vinta-ai-maestro-tab
+        if: ${{ inputs.dry_run != true }}
+        env:
+          NPM_CONFIG_LOGLEVEL: verbose
+          TAG: ${{ steps.version.outputs.version }}
+          DIST_TAG: ${{ steps.dist.outputs.tag }}
+        run: npm publish "./dist-tarballs/vinta-ai-maestro-tab-${TAG}.tgz" --tag "$DIST_TAG"
+
       - name: Publish vinta-ai-maestro
         if: ${{ inputs.dry_run != true }}
         env:
@@ -225,5 +227,6 @@ jobs:
             echo "### Published \`${TAG}\` under \`${DIST_TAG}\`"
             echo
             echo '- `vinta-ai-workflows`'
+            echo '- `vinta-ai-maestro-tab`'
             echo '- `vinta-ai-maestro`'
           } >> "$GITHUB_STEP_SUMMARY"

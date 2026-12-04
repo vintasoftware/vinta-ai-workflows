@@ -162,6 +162,15 @@ export interface RunExecutorOptions {
   /** Injected in tests, and on a platform with no notification channel. */
   readonly notifier?: Notifier
   /**
+   * Set when the run's attention watcher (`attention/run-watcher.ts`) is the
+   * OS channel for its pauses, failures and end. Then `await_human` raises
+   * nothing here, and a `notify` effect whose reason the watcher already
+   * announces from the journal is dropped: one notification per thing, from
+   * where the thing is journalled. A plan's own `notify` with any other reason
+   * still goes out from here.
+   */
+  readonly attentionWatched?: boolean
+  /**
    * Told when a node queues behind the integration worktree and when it is
    * let in — the one wait a node can be in that no status shows. The host
    * journals it as `node_wait`.
@@ -415,6 +424,7 @@ export class RunEffectExecutor implements EffectExecutor {
         // calling here, so the pause outlives a restart whatever this does.
         // §9.1's OS channel is what remains, and the browser channel is the
         // UI's, off the same journalled question.
+        if (this.#options.attentionWatched === true) return {}
         return await this.#notify(nodeId, 'waiting for the operator')
       case 'notify':
         return await this.#notify(nodeId, params['text'])
@@ -1784,10 +1794,12 @@ export class RunEffectExecutor implements EffectExecutor {
 
   /** Identifier plus a reason from a fixed vocabulary. Nothing else — see `notify.ts`. */
   async #notify(nodeId: string, text: unknown): Promise<EffectOutcome> {
+    const reason = notifyReason(text)
+    if (this.#options.attentionWatched === true && WATCHED_REASONS.has(reason)) return {}
     await this.#notifier.notify({
       scope: nodeId === '' ? 'run' : 'node',
       id: nodeId === '' ? this.#options.runId : nodeId,
-      reason: notifyReason(text),
+      reason,
     })
     return {}
   }
@@ -2022,6 +2034,16 @@ export class RunEffectExecutor implements EffectExecutor {
 }
 
 /** Convenience constructor, matching the shape the rest of the package uses. */
+/** Reasons the attention watcher announces from the journal; a `notify` effect carrying one is redundant. */
+const WATCHED_REASONS: ReadonlySet<string> = new Set([
+  'waiting for the operator',
+  'question waiting',
+  'phase failed',
+  'run failed',
+  'run finished',
+  'waiting on capacity',
+])
+
 export function createRunExecutor(options: RunExecutorOptions): RunEffectExecutor {
   return new RunEffectExecutor(options)
 }
