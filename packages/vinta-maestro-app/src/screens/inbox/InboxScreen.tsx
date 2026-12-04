@@ -7,7 +7,7 @@ import { router, Stack } from 'expo-router'
 import { StyleSheet, View } from 'react-native'
 
 import { useMaestro } from '@/api/maestro'
-import { useAttention, type AttentionItem } from '@/inbox/attention'
+import { useAttention, type AttentionGroup, type AttentionItem } from '@/inbox/attention'
 import { useTheme } from '@/theme'
 import { Group, Row, SkeletonRows } from '@/ui/lists'
 import { ago, EmptyState, ErrorState, Screen, SplitView, useNow } from '@/ui/layout'
@@ -15,11 +15,16 @@ import { Icon } from '@/ui/icon'
 import { rootOptions } from '@/ui/stack'
 import { Text } from '@/ui/text'
 
+const GROUPS: readonly { readonly id: AttentionGroup; readonly title: string; readonly footer?: string }[] = [
+  { id: 'blocking', title: 'Blocking a run', footer: 'A phase is parked until someone answers or retries it. No timer answers an agent’s question.' },
+  { id: 'runs', title: 'Runs' },
+  { id: 'features', title: 'Features' },
+]
+
 export default function InboxScreen() {
   const { daemon } = useMaestro()
   const { items, loading, error, refetch } = useAttention()
-  const blocking = items.filter((i) => i.blocking)
-  const rest = items.filter((i) => !i.blocking)
+  const groups = GROUPS.map((group) => ({ ...group, items: items.filter((i) => i.group === group.id) })).filter((g) => g.items.length > 0)
 
   const list = (
     <Screen onRefresh={refetch} testID="inbox">
@@ -37,20 +42,13 @@ export default function InboxScreen() {
         <EmptyState icon="check" title="Nothing needs you" body="Agents’ questions, failed phases, interviews and reviews land here. You’ll get a notification too, while the app is open." />
       ) : (
         <>
-          {blocking.length > 0 && (
-            <Group title="Blocking a run" footer="A phase is parked until someone answers. No timer answers an agent’s question.">
-              {blocking.map((item) => (
+          {groups.map((group) => (
+            <Group key={group.id} title={group.title} footer={group.footer}>
+              {group.items.map((item) => (
                 <ItemRow key={item.key} item={item} />
               ))}
             </Group>
-          )}
-          {rest.length > 0 && (
-            <Group title="Features">
-              {rest.map((item) => (
-                <ItemRow key={item.key} item={item} />
-              ))}
-            </Group>
-          )}
+          ))}
         </>
       )}
     </Screen>

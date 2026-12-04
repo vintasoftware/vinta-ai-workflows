@@ -87,7 +87,7 @@ export function DaemonDetail({ daemon, onForgotten, titled = true }: { readonly 
         {permission === 'ask' && <Row title="Allow notifications" subtitle="The system asks once" onPress={() => void requestNotificationPermission().then((ok) => setPermission(ok ? 'granted' : 'denied'))} />}
         {permission === 'denied' && <Row title="Notifications are off for Maestro" subtitle="Turn them on in Settings" chevron={false} />}
         <ToggleRow label="An agent asks a question or a round is ready" on={daemon.notify.questions} onChange={toggle('questions')} tint={tones.ok.strong} />
-        <ToggleRow label="A phase fails or a run is interrupted" on={daemon.notify.failures} onChange={toggle('failures')} tint={tones.ok.strong} />
+        <ToggleRow label="Something fails, stalls or waits on capacity" on={daemon.notify.failures} onChange={toggle('failures')} tint={tones.ok.strong} />
         <ToggleRow label="A review or a prototype waits for you" on={daemon.notify.reviews} onChange={toggle('reviews')} tint={tones.ok.strong} />
       </Group>
 

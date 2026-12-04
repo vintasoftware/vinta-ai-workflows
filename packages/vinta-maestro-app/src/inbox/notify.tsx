@@ -2,17 +2,21 @@
  * Local notifications for new Needs you items, raised by the app after it reads them from the
  * daemon: nothing passes through a push service.
  *
- * The text is the kind of item and the ids, never the question or any repository text, the same
- * default the desktop evaluation set for the OS channel: a lock screen is not where an agent's
- * question belongs. Tapping one opens the item. Only fires while the app runs; waking a closed app
- * needs the opt-in push relay (SPEC §25.4).
+ * The text is maestro's fixed sentence for the kind (`ATTENTION_TEXT`) and the ids, never the
+ * question, a phase's name or any repository text, as maestro's own OS notifier does (SPEC §11): a
+ * lock screen is not where an agent's question belongs. An item is new when its key is: maestro keys
+ * it by the journalled thing it announces, so a daemon restart announces nothing twice. Tapping one
+ * opens the item. Only fires while the app runs; waking a closed app needs the opt-in push relay
+ * (SPEC §25.4).
  */
 import * as Notifications from 'expo-notifications'
 import { router } from 'expo-router'
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 
+import { ATTENTION_TEXT } from '../../../vinta-ai-maestro/src/attention/attention.ts'
 import { useMaestro } from '../api/maestro'
+import type { PairedDaemon } from '../daemons/store'
 import { useAttention, type AttentionItem } from './attention'
 
 Notifications.setNotificationHandler({
@@ -24,25 +28,15 @@ Notifications.setNotificationHandler({
   }),
 })
 
-const KIND_TEXT: Record<AttentionItem['kind'], string> = {
-  question: 'A phase is waiting for you',
-  failed: 'A phase failed',
-  interrupted: 'A run was interrupted',
-  answers: 'An interview round is ready',
-  review: 'Ready for your review',
-  feedback: 'A prototype is waiting for feedback',
-  stalled: 'A session stalled',
-}
-
 /** Which per-daemon toggle covers an item (Daemon screen → Notifications). */
-const TOGGLE: Record<AttentionItem['kind'], 'questions' | 'failures' | 'reviews'> = {
+const TOGGLE: Record<AttentionItem['kind'], keyof PairedDaemon['notify']> = {
   question: 'questions',
-  answers: 'questions',
-  failed: 'failures',
-  interrupted: 'failures',
-  stalled: 'failures',
+  interview: 'questions',
   review: 'reviews',
-  feedback: 'reviews',
+  failed: 'failures',
+  stalled: 'failures',
+  capacity: 'failures',
+  finished: 'finished',
 }
 
 export function AttentionNotifier() {
@@ -90,7 +84,7 @@ async function notify(project: string, item: AttentionItem): Promise<void> {
     if (!granted) return
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: KIND_TEXT[item.kind],
+        title: ATTENTION_TEXT[item.kind],
         body: `${project} · ${idsOf(item)}`,
         data: { href: hrefString(item) },
       },
@@ -103,8 +97,8 @@ async function notify(project: string, item: AttentionItem): Promise<void> {
 
 /** The ids the item points at, nothing else (no names: a phase name is plan prose). */
 function idsOf(item: AttentionItem): string {
-  const params = typeof item.href === 'object' && 'params' in item.href ? (item.href.params as Record<string, string>) : {}
-  return Object.values(params).join(' / ')
+  const { runId, nodeId, authoringId } = item.scope
+  return [runId, nodeId, authoringId].filter((id) => id !== undefined).join(' / ')
 }
 
 function hrefString(item: AttentionItem): string {

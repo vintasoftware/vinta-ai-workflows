@@ -1,28 +1,40 @@
 /**
  * What waits on a person, on the daemon in front: the Needs you inbox and the tab's badge.
  *
- * Derived here from the runs list, each live run's snapshot and the authoring index, because maestro
- * has no attention feed yet. `GET /api/attention` (the desktop evaluation's phase 2, SPEC §25.4)
- * replaces this when it lands. What blocks a run leads: an agent's question or a gate parks a phase
- * until someone answers, and no timer answers for them (SPEC §9.1).
+ * maestro decides what that is, once, for every surface (SPEC §9.1): the app reads
+ * `GET /api/attention` and only labels it. The feed is content-free (kinds, ids, a fixed reason), so
+ * the names an item shows here (a workflow, a phase, a feature's first line) come from the reads the
+ * other screens already make, and an item whose labels have not arrived yet shows its ids.
+ *
+ * The app polls the snapshot: React Native has no `EventSource` for `/api/attention/events`. The
+ * snapshot lists what is open, never a finished run (the stream announces that once, SPEC §10), so a
+ * run finishing is not something the app can tell about.
  */
 import { useQueries } from '@tanstack/react-query'
 import type { Href } from 'expo-router'
 import { useMemo } from 'react'
 
+import type { AttentionKind, AttentionReason, AttentionScope } from '../../../vinta-ai-maestro/src/attention/attention.ts'
 import type { AuthoringRecord } from '../../../vinta-ai-maestro/src/authoring/wire.ts'
 import type { RunSnapshot, RunSummary } from '../../../vinta-ai-maestro/src/daemon/schemas.ts'
+import type { AttentionEntry } from '../api/attention'
 import { useMaestro } from '../api/maestro'
 import { useDaemonQuery } from '../api/query'
-import type { IconName } from '../ui/icon'
+import { titleOf } from '../screens/features/model'
 import type { Tone } from '../theme'
+import type { IconName } from '../ui/icon'
 
-export type AttentionKind = 'question' | 'failed' | 'interrupted' | 'answers' | 'review' | 'feedback' | 'stalled'
+export type { AttentionKind }
+
+/** Where the inbox lists an item. */
+export type AttentionGroup = 'blocking' | 'runs' | 'features'
 
 export interface AttentionItem {
-  /** Stable across polls, for notification de-duplication. */
+  /** maestro's key: stable across polls and daemon restarts, for notification de-duplication. */
   readonly key: string
   readonly kind: AttentionKind
+  readonly reason: AttentionReason
+  readonly scope: AttentionScope
   readonly title: string
   readonly subtitle: string
   /** Milliseconds since epoch, for ordering and "4 min". */
@@ -30,12 +42,11 @@ export interface AttentionItem {
   readonly href: Href
   readonly tone: Tone
   readonly icon: IconName
-  /** Blocks a run: sorts first. */
-  readonly blocking: boolean
+  readonly group: AttentionGroup
 }
 
-const POLL_MS = 10_000
-const LIVE: ReadonlySet<RunSummary['status']> = new Set(['running', 'interrupted', 'paused'])
+const POLL_MS = 5_000
+const LABEL_POLL_MS = 10_000
 
 const SKILL_NOUN: Record<AuthoringRecord['skill'], string> = {
   'create-spec': 'Spec',
@@ -45,109 +56,104 @@ const SKILL_NOUN: Record<AuthoringRecord['skill'], string> = {
   'vinta-bootstrap-ai-tools': 'Project setup',
 }
 
+const GROUP_ORDER: Readonly<Record<AttentionGroup, number>> = { blocking: 0, runs: 1, features: 2 }
+
+interface Labels {
+  readonly runs: ReadonlyMap<string, RunSummary>
+  readonly snapshots: ReadonlyMap<string, RunSnapshot>
+  readonly sessions: ReadonlyMap<string, AuthoringRecord>
+}
+
 export function useAttention(): { readonly items: readonly AttentionItem[]; readonly loading: boolean; readonly error: boolean; readonly refetch: () => Promise<unknown> } {
   const { daemon, clients } = useMaestro()
-  const runs = useDaemonQuery(['runs'], (c) => c.runs.runs(), { refetchInterval: POLL_MS })
-  const authoring = useDaemonQuery(['authoring'], (c) => c.authoring.index(), { refetchInterval: POLL_MS })
-  const live = (runs.data ?? []).filter((r) => LIVE.has(r.status))
+  const attention = useDaemonQuery(['attention'], (c) => c.attention.snapshot(), { refetchInterval: POLL_MS })
+  const entries = useMemo(() => (attention.data ?? []).filter((e) => e.open), [attention.data])
+
+  const wantsRuns = entries.some((e) => e.scope.runId !== undefined)
+  const wantsSessions = entries.some((e) => e.scope.authoringId !== undefined)
+  const runs = useDaemonQuery(['runs'], (c) => c.runs.runs(), { refetchInterval: LABEL_POLL_MS, enabled: wantsRuns })
+  const authoring = useDaemonQuery(['authoring'], (c) => c.authoring.index(), { refetchInterval: LABEL_POLL_MS, enabled: wantsSessions })
+  // Phase names live in the run's snapshot: read it only for runs with a phase waiting, under the
+  // key the run screen reads it with, so the two share one cache entry.
+  const phaseRuns = [...new Set(entries.flatMap((e) => (e.scope.runId !== undefined && e.scope.nodeId !== undefined ? [e.scope.runId] : [])))]
   const snapshots = useQueries({
-    queries: live.map((run) => ({
-      queryKey: [daemon?.id ?? 'none', 'run', run.runId],
+    queries: phaseRuns.map((runId) => ({
+      queryKey: [daemon?.id ?? 'none', 'run', runId],
       enabled: clients !== null,
-      refetchInterval: POLL_MS,
-      queryFn: () => clients!.runs.snapshot(run.runId),
+      refetchInterval: LABEL_POLL_MS,
+      queryFn: () => clients!.runs.snapshot(runId),
     })),
   })
 
   const snapshotData = snapshots.map((s) => s.data)
   const items = useMemo(() => {
-    const out: AttentionItem[] = []
-    for (const snapshot of snapshotData) if (snapshot !== undefined) out.push(...fromRun(snapshot))
-    for (const run of runs.data ?? []) {
-      if (run.status === 'interrupted') {
-        out.push({
-          key: `run:${run.runId}:interrupted`,
-          kind: 'interrupted',
-          title: `${run.workflowId} was interrupted`,
-          subtitle: 'Resume it from the computer, or stop it',
-          since: run.endedAt ?? run.startedAt,
-          href: { pathname: '/runs/[runId]', params: { runId: run.runId } },
-          tone: 'attention',
-          icon: 'pause',
-          blocking: true,
-        })
-      }
+    const labels: Labels = {
+      runs: new Map((runs.data ?? []).map((r) => [r.runId, r])),
+      snapshots: new Map(snapshotData.flatMap((s) => (s === undefined ? [] : [[s.run.runId, s] as const]))),
+      sessions: new Map((authoring.data?.sessions ?? []).map((s) => [s.id, s])),
     }
-    for (const session of authoring.data?.sessions ?? []) {
-      const item = fromSession(session)
-      if (item !== null) out.push(item)
-    }
-    return out.sort((a, b) => Number(b.blocking) - Number(a.blocking) || b.since - a.since)
+    return entries.map((entry) => label(entry, labels)).sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || b.since - a.since)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(snapshotData.map((s) => s?.cursor)), runs.data, authoring.data])
+  }, [entries, runs.data, authoring.data, JSON.stringify(snapshotData.map((s) => s?.cursor))])
 
   return {
     items,
-    loading: runs.isPending || authoring.isPending,
-    error: runs.isError && authoring.isError,
-    refetch: () => Promise.all([runs.refetch(), authoring.refetch(), ...snapshots.map((s) => s.refetch())]),
+    loading: attention.isPending,
+    error: attention.isError,
+    refetch: () => Promise.all([attention.refetch(), runs.refetch(), authoring.refetch(), ...snapshots.map((s) => s.refetch())]),
   }
 }
 
-function fromRun(snapshot: RunSnapshot): AttentionItem[] {
-  const out: AttentionItem[] = []
-  for (const node of snapshot.nodes) {
-    const href: Href = { pathname: '/runs/[runId]/nodes/[nodeId]', params: { runId: snapshot.run.runId, nodeId: node.nodeId } }
-    if (node.status === 'awaiting_human') {
-      out.push({
-        key: `node:${snapshot.run.runId}:${node.nodeId}:awaiting`,
-        kind: 'question',
-        title: `${node.name} needs you`,
-        subtitle: `${snapshot.run.workflowId} · wave ${node.wave}${node.step === null ? '' : ` · ${node.step}`}`,
-        since: snapshot.run.startedAt,
-        href,
-        tone: 'attention',
-        icon: 'question',
-        blocking: true,
-      })
-    } else if (node.status === 'failed' && snapshot.run.status === 'running') {
-      out.push({
-        key: `node:${snapshot.run.runId}:${node.nodeId}:failed`,
-        kind: 'failed',
-        title: `${node.name} failed`,
-        subtitle: `${snapshot.run.workflowId} · retry it or look at why`,
-        since: snapshot.run.startedAt,
-        href,
-        tone: 'error',
-        icon: 'gate',
-        blocking: true,
-      })
-    }
+function label(entry: AttentionEntry, labels: Labels): AttentionItem {
+  const { runId, nodeId, authoringId } = entry.scope
+  const base = { key: entry.key, kind: entry.kind, reason: entry.reason, scope: entry.scope, since: entry.since }
+  const look = LOOK[entry.kind]
+
+  if (authoringId !== undefined) {
+    const session = labels.sessions.get(authoringId)
+    const noun = session === undefined ? 'Session' : SKILL_NOUN[session.skill]
+    const name = session === undefined ? authoringId : titleOf(session)
+    const href: Href = { pathname: '/features/session/[id]', params: { id: authoringId } }
+    const title =
+      entry.kind === 'interview'
+        ? session?.round == null
+          ? `${name}: a round is ready`
+          : `${name}: round ${session.round} is ready`
+        : entry.kind === 'review'
+          ? session?.status === 'awaiting_feedback'
+            ? `${noun} is waiting for feedback`
+            : `${noun} ready for review`
+          : entry.kind === 'failed'
+            ? `${noun} failed`
+            : `${noun} stalled`
+    const subtitle = entry.kind === 'interview' ? `${noun} interview · the agent is waiting for your answers` : name
+    return { ...base, ...look, icon: session?.status === 'awaiting_feedback' ? 'prototype' : look.icon, title, subtitle, href, group: 'features' }
   }
-  return out
+
+  const run = runId === undefined ? undefined : labels.runs.get(runId)
+  const workflow = run?.workflowId ?? runId ?? 'A run'
+  if (runId !== undefined && nodeId !== undefined) {
+    const node = labels.snapshots.get(runId)?.nodes.find((n) => n.nodeId === nodeId)
+    const phase = node?.name ?? nodeId
+    const href: Href = { pathname: '/runs/[runId]/nodes/[nodeId]', params: { runId, nodeId } }
+    const title = entry.kind === 'failed' ? `${phase} failed` : `${phase} needs you`
+    const detail =
+      entry.reason === 'question waiting' ? 'an agent asked a question' : entry.kind === 'failed' ? 'retry it or look at why' : 'waiting for you'
+    return { ...base, ...look, icon: entry.kind === 'failed' ? 'gate' : look.icon, title, subtitle: `${workflow} · ${detail}`, href, group: 'blocking' }
+  }
+
+  const href: Href = runId === undefined ? '/runs' : { pathname: '/runs/[runId]', params: { runId } }
+  const title = entry.kind === 'capacity' ? `${workflow} is waiting on capacity` : entry.kind === 'failed' ? `${workflow} failed` : `${workflow}: ${entry.reason}`
+  const subtitle = entry.kind === 'capacity' ? 'Phases resume when the harness has room' : runId ?? ''
+  return { ...base, ...look, title, subtitle, href, group: 'runs' }
 }
 
-function fromSession(session: AuthoringRecord): AttentionItem | null {
-  const noun = SKILL_NOUN[session.skill]
-  const since = Date.parse(session.updated_at)
-  const href: Href = { pathname: '/features/session/[id]', params: { id: session.id } }
-  const label = firstLine(session.prompt)
-  switch (session.status) {
-    case 'awaiting_answers':
-      return { key: `session:${session.id}:answers:${session.round ?? 0}`, kind: 'answers', title: `${label}: round ${session.round ?? ''} is ready`.replace(/ :/, ':'), subtitle: `${noun} interview · the agent is waiting for your answers`, since, href, tone: 'attention', icon: 'interview', blocking: false }
-    case 'awaiting_review':
-      return { key: `session:${session.id}:review`, kind: 'review', title: `${noun} ready for review`, subtitle: label, since, href, tone: 'attention', icon: 'review', blocking: false }
-    case 'awaiting_feedback':
-      return { key: `session:${session.id}:feedback:${session.delivered}`, kind: 'feedback', title: `${noun} is waiting for feedback`, subtitle: label, since, href, tone: 'attention', icon: 'prototype', blocking: false }
-    case 'stalled':
-    case 'interrupted':
-      return { key: `session:${session.id}:${session.status}`, kind: 'stalled', title: `${noun} ${session.status === 'stalled' ? 'stalled' : 'was interrupted'}`, subtitle: label, since, href, tone: 'wait', icon: 'hourglass', blocking: false }
-    default:
-      return null
-  }
-}
-
-function firstLine(text: string): string {
-  const line = text.split('\n').find((l) => l.trim().length > 0)?.trim() ?? 'Untitled feature'
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+const LOOK: Readonly<Record<AttentionKind, { readonly tone: Tone; readonly icon: IconName }>> = {
+  question: { tone: 'attention', icon: 'question' },
+  interview: { tone: 'attention', icon: 'interview' },
+  review: { tone: 'attention', icon: 'review' },
+  failed: { tone: 'error', icon: 'error' },
+  finished: { tone: 'ok', icon: 'check' },
+  capacity: { tone: 'wait', icon: 'hourglass' },
+  stalled: { tone: 'wait', icon: 'hourglass' },
 }

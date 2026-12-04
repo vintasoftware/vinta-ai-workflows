@@ -20,6 +20,7 @@ import { createAuthoringClient, type AuthoringClient } from '../../../vinta-ai-m
 import { createClient, type Client } from '../../../vinta-ai-maestro/ui/src/client.ts'
 import { createPlansClient, type PlansClient } from '../../../vinta-ai-maestro/ui/src/plans-client.ts'
 import { useDaemons, type PairedDaemon } from '../daemons/store'
+import { createAttentionClient, type AttentionClient } from './attention'
 import { hello, originOf } from './hello'
 
 export interface Clients {
@@ -27,6 +28,7 @@ export interface Clients {
   readonly authoring: AuthoringClient
   readonly plans: PlansClient
   readonly architectures: ArchitecturesClient
+  readonly attention: AttentionClient
 }
 
 /**
@@ -151,6 +153,7 @@ export function MaestroProvider({ children }: { children: ReactNode }) {
       authoring: createAuthoringClient(origin, token),
       plans: createPlansClient(origin, token),
       architectures: createArchitecturesClient(origin, token),
+      attention: createAttentionClient(origin, token),
     }
   }, [origin, token, status])
 

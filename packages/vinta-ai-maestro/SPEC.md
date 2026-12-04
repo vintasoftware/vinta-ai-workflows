@@ -1834,6 +1834,8 @@ Those answer `403 device_forbidden`. `ui` applies the rule before it forwards an
 
 A device acts as the person holding it: what it does is journalled as the operator's, as it is when `ui` forwards it to a job under `ui`'s own token. The terminal's refusal is the `pty` channel's `error` frame with the reason `device_forbidden`. `ui` forwards none of a device socket's frames to a job, so the job's terminal is never asked. The pairing and device-list routes are the operator's token's alone: the coordinator's, an agent's and a prototype server's are refused there too.
 
+The app's **Needs you** inbox, its tab badge and its local notifications read `GET /api/attention` (§9.1, §10) with the device token, so a phone is told about what the page and Maestro Desktop are told about. It polls the snapshot, since React Native has no `EventSource`, and so never hears that a run finished: the snapshot does not list one. The feed carries no text, so the names a row shows come from the runs, run and authoring reads the device makes anyway, and a notification carries the kind's fixed sentence (`ATTENTION_TEXT`) and the ids only, as the OS channel does (§11).
+
 ### 25.4 On the wire
 
 The schemas and their types are in `src/daemon/device-wire.ts`, which imports only `zod` so the app can import it type-only: `HelloResponse`, `PairingWindow`, `PairingState`, `PairClaimRequest`, `PairClaimResponse`, `PairTokenRequest`, `PairTokenPending`, `PairTokenResponse`, `DeviceRecord`, `DeviceListResponse`, `DeviceRevokeResponse` and `DeviceSelf`, with `DEVICE_PROTOCOL`. They follow the rest of the API (`schemas.ts`): a field that may be absent in a response is `null`, not missing — `device`, `words`, `reason`, `model`, `revokedAt` — and times are epoch milliseconds. The Bytewords list and `bytewords` are in `src/daemon/bytewords.ts`, with no imports, so the app can draw the words itself from the code and its nonce. The list is © Blockchain Commons under BSD-2-Clause-Patent, and the file carries its licence; a build that ships it in binary form (the app) must reproduce that notice in its documentation or about screen.
@@ -1857,6 +1859,5 @@ The claim's `nonce` is the phone's own randomness, 8 to 512 characters; `device.
 ### 25.5 Not done here
 
 - **Push while the app is closed.** The desktop evaluation's option B (`ai-plans/2026-12-03-maestro-desktop-app-evaluation.md` §3.1) adds it per device on top of this pairing record.
-- **One feed of what needs a person.** The app derives its inbox from the runs and authoring lists. `GET /api/attention` (the same evaluation, phase 2) replaces that when it lands.
 - **The prototype server on a phone.** It stays loopback-only (§22.3). The app shows the conversation and approval, and opens the prototype on the computer.
 - **Pairing across projects.** A device pairs with one `ui`, so with one project.
