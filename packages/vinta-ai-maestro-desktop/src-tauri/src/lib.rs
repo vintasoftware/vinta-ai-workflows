@@ -19,6 +19,7 @@ mod registry;
 mod remote;
 mod runtime;
 mod supervisor;
+mod ui_api;
 #[cfg(feature = "updater")]
 mod updater;
 mod wsl;
@@ -137,6 +138,8 @@ struct AppInfo {
     notification_detail: NotificationDetail,
     /// Whether this build updates itself.
     updates: bool,
+    /// Whether "Add WSL project" applies: Windows only.
+    wsl: bool,
 }
 
 fn views(shared: &Shared) -> Vec<ProjectView> {
@@ -191,6 +194,7 @@ fn app_info(state: tauri::State<'_, Arc<Shared>>) -> AppInfo {
         runtime_error: runtime.and_then(|found| found.err()),
         notification_detail: lock(&state.registry).notification_detail(),
         updates: cfg!(feature = "updater"),
+        wsl: cfg!(windows),
     }
 }
 
@@ -286,6 +290,82 @@ fn connected(app: &AppHandle, shared: &Arc<Shared>, id: &str, url: String, token
     std::thread::spawn(move || watch_attention(watcher_app, watcher_shared, watcher_id, url, token, stop));
     changed(app);
     let _ = show(app, shared, id, None);
+}
+
+/// Adds a WSL project picked from the distro list, by the path inside the distro. Windows only.
+#[tauri::command]
+async fn add_wsl_project(app: AppHandle, distro: String, linux_path: String) -> Result<String, String> {
+    if !cfg!(windows) {
+        return Err("WSL projects are added on Windows".into());
+    }
+    let linux_path = linux_path.trim().trim_end_matches('/').to_string();
+    if !wsl::valid_distro(&distro) {
+        return Err("pick a distro from the list".into());
+    }
+    if !wsl::valid_linux_path(&linux_path) || linux_path.is_empty() || linux_path.contains('\\') {
+        return Err("give the project's folder as a path inside the distro, such as /home/you/project".into());
+    }
+    let shared = Arc::clone(app.state::<Arc<Shared>>().inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        // The distro's own share: the registry recognises it as a WSL project (`wsl::parse_unc`).
+        let unc = format!(r"\\wsl.localhost\{distro}{}", linux_path.replace('/', r"\"));
+        let entry = lock(&shared.registry).add(Path::new(&unc))?;
+        changed(&app);
+        Ok(entry.id)
+    })
+    .await
+    .map_err(|_| "adding the project did not finish".to_string())?
+}
+
+/// The distros installed in WSL, for "Add WSL project".
+#[tauri::command]
+async fn list_wsl_distros() -> Result<Vec<String>, String> {
+    if !cfg!(windows) {
+        return Err("WSL projects are added on Windows".into());
+    }
+    tauri::async_runtime::spawn_blocking(wsl::list_distros).await.map_err(|error| error.to_string())?
+}
+
+/// "Open in browser": a one-time link from the project's `ui`, so no URL the browser sees
+/// carries the token (maestro SPEC §10).
+#[tauri::command]
+async fn open_in_browser(app: AppHandle, id: String) -> Result<(), String> {
+    let shared = Arc::clone(app.state::<Arc<Shared>>().inner());
+    let link = tauri::async_runtime::spawn_blocking(move || {
+        let (url, token) = {
+            let live = lock(&shared.live);
+            let ui = live.get(&id).and_then(|entry| entry.ui.as_ref()).ok_or("the project is not open")?;
+            (ui.handshake.url.clone(), ui.handshake.token.clone())
+        };
+        ui_api::open_link(&url, &token)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    app.opener().open_url(link, None::<&str>).map_err(|error| error.to_string())
+}
+
+/// What to tell the person before closing a project, if anything: a WSL project with live runs,
+/// on a machine whose `.wslconfig` lets WSL stop an idle distro (desktop plan §3.7).
+#[tauri::command]
+async fn close_warning(app: AppHandle, id: String) -> Result<Option<String>, String> {
+    let shared = Arc::clone(app.state::<Arc<Shared>>().inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (url, token) = {
+            let live = lock(&shared.live);
+            match live.get(&id).and_then(|entry| entry.ui.as_ref()) {
+                Some(ui) if ui.distro.is_some() => (ui.handshake.url.clone(), ui.handshake.token.clone()),
+                _ => return Ok(None),
+            }
+        };
+        if wsl::wslconfig().is_some_and(|text| wsl::idle_shutdown_off(&text)) {
+            return Ok(None);
+        }
+        // A `ui` that cannot answer has nothing to warn about that the person can act on.
+        let live = ui_api::live_runs(&url, &token).unwrap_or(0);
+        Ok((live > 0).then(|| wsl::idle_warning(live)))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -757,6 +837,10 @@ pub fn run() {
             open_project,
             add_remote_project,
             connect_remote,
+            add_wsl_project,
+            list_wsl_distros,
+            open_in_browser,
+            close_warning,
             close_project,
             show_project,
             waiting,

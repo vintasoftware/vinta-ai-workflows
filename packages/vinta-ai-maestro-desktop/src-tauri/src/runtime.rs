@@ -15,6 +15,11 @@ use crate::env::ResolvedEnv;
 pub const NODE_ENV: &str = "VINTA_AI_MAESTRO_DESKTOP_NODE";
 pub const CLI_ENV: &str = "VINTA_AI_MAESTRO_DESKTOP_CLI";
 
+/// What maestro's `ui` reads the installer's path from (`src/authoring/install.ts`).
+pub const WORKFLOWS_CLI_ENV: &str = "VINTA_AI_WORKFLOWS_CLI";
+/// The installer's file name, at the top of its runtime folder and of this repo.
+pub const WORKFLOWS_SCRIPT: &str = "vinta-ai-workflows.mjs";
+
 #[derive(Clone, Debug)]
 pub struct Runtime {
     pub node: PathBuf,
@@ -23,6 +28,9 @@ pub struct Runtime {
     pub cli: PathBuf,
     /// `bundled`, `override` or `workspace`. Shown in the app's settings.
     pub source: &'static str,
+    /// The `vinta-ai-workflows` CLI beside maestro, which a project's page runs to install the
+    /// bootstrap skills (maestro SPEC §21.6). Each `ui` gets it as `VINTA_AI_WORKFLOWS_CLI`.
+    pub workflows_cli: Option<PathBuf>,
 }
 
 impl Runtime {
@@ -32,7 +40,12 @@ impl Runtime {
         } else {
             Vec::new()
         };
-        Runtime { node, node_args, cli, source }
+        Runtime { node, node_args, cli, source, workflows_cli: None }
+    }
+
+    fn with_workflows_cli(mut self, path: PathBuf) -> Runtime {
+        self.workflows_cli = path.is_file().then_some(path);
+        self
     }
 }
 
@@ -45,13 +58,15 @@ pub fn locate(resource_dir: Option<&Path>, env: &ResolvedEnv) -> Result<Runtime,
         let node = runtime.join("node").join(if cfg!(windows) { "node.exe" } else { "bin/node" });
         let cli = runtime.join("maestro").join("dist").join("cli").join("bin.js");
         if node.is_file() && cli.is_file() {
-            return Ok(Runtime::for_cli(node, cli, "bundled"));
+            let workflows = runtime.join("vinta-ai-workflows").join(WORKFLOWS_SCRIPT);
+            return Ok(Runtime::for_cli(node, cli, "bundled").with_workflows_cli(workflows));
         }
     }
     if cfg!(debug_assertions) {
         let cli = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vinta-ai-maestro/src/cli/bin.ts");
         if let (Some(node), true) = (env.which("node"), cli.is_file()) {
-            return Ok(Runtime::for_cli(node, cli, "workspace"));
+            let workflows = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(WORKFLOWS_SCRIPT);
+            return Ok(Runtime::for_cli(node, cli, "workspace").with_workflows_cli(workflows));
         }
     }
     Err("this build carries no maestro runtime: run `pnpm run stage` before bundling".into())

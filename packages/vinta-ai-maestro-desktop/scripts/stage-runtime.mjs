@@ -5,6 +5,9 @@
  *
  *   runtime/node/bin/node            (runtime/node/node.exe on Windows)
  *   runtime/maestro/dist/cli/bin.js  maestro, built, with its production node_modules
+ *   runtime/vinta-ai-workflows/      the skills installer (`vinta-ai-workflows.mjs`, its
+ *                                    skills and schemas), which a project's page runs
+ *                                    to install the bootstrap skills (maestro SPEC §21.6)
  *
  * The Node is the one running this script unless `--node` names another, and it
  * must be Node 22: maestro's native modules (node-pty, better-sqlite3) are
@@ -20,7 +23,7 @@
  *   node scripts/stage-runtime.mjs [--dry-run] [--node <path>] [--skip-build]
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -62,8 +65,14 @@ const appVersion = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')).v
 const maestroVersion = JSON.parse(readFileSync(join(maestro, 'package.json'), 'utf8')).version
 if (appVersion !== maestroVersion) fail(`the app is ${appVersion} and maestro is ${maestroVersion}: they ship in lockstep`)
 
+const workflowsVersion = JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8')).version
+if (appVersion !== workflowsVersion) fail(`the app is ${appVersion} and vinta-ai-workflows is ${workflowsVersion}: they ship in lockstep`)
+/** What the installer reads at runtime: itself, its version, and what it copies into a project. */
+const WORKFLOWS_FILES = ['vinta-ai-workflows.mjs', 'package.json', 'skills', 'schemas']
+
 const nodeTarget = process.platform === 'win32' ? join(runtime, 'node', 'node.exe') : join(runtime, 'node', 'bin', 'node')
 const maestroTarget = join(runtime, 'maestro')
+const workflowsTarget = join(runtime, 'vinta-ai-workflows')
 
 const plan = [
   `node ${nodeVersion} from ${node}`,
@@ -71,6 +80,8 @@ const plan = [
   values['skip-build'] ? 'maestro: using its existing dist/' : 'maestro: pnpm --filter vinta-ai-maestro build',
   `maestro ${maestroVersion} with production dependencies (pnpm deploy --prod, hoisted, no symlinks)`,
   `  -> ${maestroTarget}`,
+  `vinta-ai-workflows ${workflowsVersion}: ${WORKFLOWS_FILES.join(', ')}`,
+  `  -> ${workflowsTarget}`,
 ]
 console.log(`stage-runtime${dryRun ? ' (dry run, nothing written)' : ''}:\n  ${plan.join('\n  ')}`)
 if (dryRun) process.exit(0)
@@ -87,15 +98,20 @@ const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
 const run = (args) => execFileSync(pnpm, args, { cwd: workspace, stdio: 'inherit', shell: process.platform === 'win32' })
 if (!values['skip-build']) run(['--filter', 'vinta-ai-maestro', 'build'])
 if (!existsSync(join(maestro, 'dist', 'cli', 'bin.js'))) fail('maestro has no dist/cli/bin.js: build it first')
-// --legacy: the workspace does not inject workspace packages, and maestro depends on none at runtime.
+// --legacy: the workspace does not inject workspace packages; legacy deploy copies maestro's one
+// (vinta-ai-maestro-tab) in as a real directory.
 // node-linker=hoisted: real directories, because Tauri copies resources without their symlinks,
 // and pnpm's default layout is made of them.
 run(['--filter', 'vinta-ai-maestro', 'deploy', '--prod', '--legacy', '--config.node-linker=hoisted', maestroTarget])
 
+for (const entry of WORKFLOWS_FILES) {
+  cpSync(join(workspace, entry), join(workflowsTarget, entry), { recursive: true, dereference: true })
+}
+
 // What is left as a link is a `.bin` shim, which nothing at runtime uses. Any other link would
 // arrive in the bundle as nothing, so it stops the staging.
 const links = []
-for (const path of walk(maestroTarget)) {
+for (const path of [...walk(maestroTarget), ...walk(workflowsTarget)]) {
   if (!lstatSync(path).isSymbolicLink()) continue
   if (dirname(path).endsWith(`${sep}.bin`)) rmSync(path)
   else links.push(path)
@@ -110,4 +126,9 @@ const report = spawnSync(nodeTarget, [join(maestroTarget, 'dist', 'cli', 'bin.js
 const line = report.stdout.trim().split('\n').pop() ?? ''
 const staged = line.startsWith('{') ? JSON.parse(line).maestroVersion : undefined
 if (staged !== appVersion) fail(`the staged maestro reports ${staged}, expected ${appVersion}`)
-console.log(`stage-runtime: staged maestro ${staged} on node ${nodeVersion}`)
+// And the installer, by the same Node: `list` reads its skills and its version.
+const listed = spawnSync(nodeTarget, [join(workflowsTarget, 'vinta-ai-workflows.mjs'), 'list'], { encoding: 'utf8' })
+if (listed.status !== 0 || !listed.stdout.includes('vinta-bootstrap-ai-tools')) {
+  fail(`the staged vinta-ai-workflows did not list its skills:\n${listed.stderr}`)
+}
+console.log(`stage-runtime: staged maestro ${staged} and vinta-ai-workflows ${workflowsVersion} on node ${nodeVersion}`)

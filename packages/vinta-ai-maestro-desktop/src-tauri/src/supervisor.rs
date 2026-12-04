@@ -74,6 +74,9 @@ pub fn start(runtime: &Runtime, env: &ResolvedEnv, project: &Path) -> Result<Run
         .current_dir(project)
         .env_clear()
         .envs(&env.vars);
+    if let Some(workflows) = &runtime.workflows_cli {
+        command.env(crate::runtime::WORKFLOWS_CLI_ENV, workflows);
+    }
     launch(command)
 }
 
@@ -239,6 +242,26 @@ mod tests {
         let (kept, token) = crate::remote::parse(&format!("{url}/?token={}", ui.handshake.token)).unwrap();
         assert!(crate::remote::probe(&kept, &token).is_ok());
         assert!(crate::remote::probe(&kept, "not-the-token").unwrap_err().contains("refused"));
+
+        // "Open in browser": a one-time link that carries no token, and opens once.
+        let link = crate::ui_api::open_link(&url, &ui.handshake.token).expect("an open link");
+        assert!(link.starts_with(&format!("{url}/open/")) && !link.contains(&ui.handshake.token), "{link}");
+        let page = ureq::get(&link).call().expect("the link opens").into_string().unwrap();
+        assert!(page.contains(&ui.handshake.token));
+        assert!(matches!(ureq::get(&link).call(), Err(ureq::Error::Status(404, _))), "the link opened twice");
+        assert_eq!(crate::ui_api::live_runs(&url, &ui.handshake.token), Ok(0));
+
+        // The page offers to install the bootstrap skills only when the runtime carries the CLI.
+        let index: serde_json::Value = serde_json::from_str(
+            &ureq::get(&format!("{url}/api/authoring"))
+                .set("Authorization", &format!("Bearer {}", ui.handshake.token))
+                .call()
+                .expect("the authoring index")
+                .into_string()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(index["setup"]["installer"].as_bool(), Some(runtime.workflows_cli.is_some()), "{}", index["setup"]);
 
         stop_child(&mut ui.child);
         let _ = std::fs::remove_dir_all(&project);

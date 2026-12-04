@@ -8,7 +8,7 @@
  * project's operator token, so it is kept apart from this one, which holds no
  * token and is the only window with access to the app's commands.
  */
-import { FolderPlus, House, LoaderCircle, Network, Plus, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
+import { FolderPlus, House, LoaderCircle, Network, Plus, Settings as SettingsIcon, Terminal, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { cn } from 'vinta-design-system/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
@@ -22,8 +22,9 @@ import { Home } from './views/Home.tsx'
 import { ProjectDetails } from './views/ProjectDetails.tsx'
 import { AddRemote } from './views/RemoteForm.tsx'
 import { Settings } from './views/Settings.tsx'
+import { AddWsl } from './views/WslForm.tsx'
 
-export type View = { at: 'home' } | { at: 'settings' } | { at: 'add-remote' } | { at: 'project'; id: string }
+export type View = { at: 'home' } | { at: 'settings' } | { at: 'add-remote' } | { at: 'add-wsl' } | { at: 'project'; id: string }
 
 export interface Snapshot {
   info: AppInfo | null
@@ -133,6 +134,12 @@ export function App({ bridge }: { bridge: Bridge }) {
             <Network />
             Add remote project
           </Button>
+          {info?.wsl === true && (
+            <Button variant="ghost" size="sm" className="justify-start" data-action="add-wsl" onClick={() => setView({ at: 'add-wsl' })}>
+              <Terminal />
+              Add WSL project
+            </Button>
+          )}
           <SidebarButton current={view.at === 'settings'} onClick={() => setView({ at: 'settings' })}>
             <SettingsIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="flex-1 text-left">Settings</span>
@@ -184,6 +191,19 @@ export function App({ bridge }: { bridge: Bridge }) {
             }
           />
         )}
+        {view.at === 'add-wsl' && (
+          <AddWsl
+            bridge={bridge}
+            onCancel={() => setView({ at: 'home' })}
+            onAdd={(distro, linuxPath) =>
+              attempt(async () => {
+                const id = await bridge.addWslProject(distro, linuxPath)
+                await refresh()
+                setView({ at: 'project', id })
+              })
+            }
+          />
+        )}
         {view.at === 'project' && current !== undefined && (
           <ProjectDetails
             key={current.id}
@@ -192,6 +212,7 @@ export function App({ bridge }: { bridge: Bridge }) {
             onOpen={() => attempt(() => bridge.openProject(current.id))}
             onConnect={(address) => attempt(() => bridge.connectRemote(current.id, address))}
             onShow={() => attempt(() => bridge.showProject(current.id))}
+            onBrowser={() => attempt(() => bridge.openInBrowser(current.id))}
             onClose={() => attempt(() => bridge.closeProject(current.id))}
             onRemove={() =>
               attempt(async () => {

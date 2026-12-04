@@ -25,6 +25,7 @@ export function ProjectDetails({
   onOpen,
   onConnect,
   onShow,
+  onBrowser,
   onClose,
   onRemove,
 }: {
@@ -33,11 +34,22 @@ export function ProjectDetails({
   onOpen: () => void
   onConnect: (address: string) => Promise<void>
   onShow: () => void
+  onBrowser: () => void
   onClose: () => void
   onRemove: () => void
 }) {
   const [check, setCheck] = useState<CheckState>({ at: 'running' })
   const [confirmRemove, setConfirmRemove] = useState(false)
+  /** Set while the person reads why closing may stop runs (a WSL project's, desktop plan §3.7). */
+  const [closeWarning, setCloseWarning] = useState<string | null>(null)
+
+  const askToClose = () => {
+    bridge.closeWarning(project.id).then(
+      (warning) => (warning === null ? onClose() : setCloseWarning(warning)),
+      // The warning is advice; failing to work it out never keeps a project open.
+      () => onClose(),
+    )
+  }
 
   const remote = project.kind === 'remote'
   const runCheck = useCallback(() => {
@@ -63,19 +75,49 @@ export function ProjectDetails({
           {KIND[project.kind] !== null && <Badge variant="outline">{KIND[project.kind]}</Badge>}
           <Badge variant={STATE[project.state].tone}>{STATE[project.state].label}</Badge>
           {project.state === 'ready' && <Button onClick={onShow}>Go to project</Button>}
+          {project.state === 'ready' && (
+            <Button variant="outline" data-action="open-in-browser" onClick={onBrowser}>
+              Open in browser
+            </Button>
+          )}
           {!remote && (project.state === 'closed' || project.state === 'failed') && (
             <Button onClick={onOpen} disabled={blocked}>
               {project.state === 'failed' ? 'Restart' : 'Open'}
             </Button>
           )}
           {(project.state === 'ready' || project.state === 'starting') && (
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" data-action="close-project" onClick={askToClose}>
               Close project
             </Button>
           )}
         </>
       }
     >
+      {closeWarning !== null && project.state === 'ready' && (
+        <Alert data-warning="wsl-idle">
+          <TriangleAlert />
+          <AlertTitle>Runs are still going</AlertTitle>
+          <AlertDescription>
+            <p>{closeWarning}</p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                data-action="close-anyway"
+                onClick={() => {
+                  setCloseWarning(null)
+                  onClose()
+                }}
+              >
+                Close anyway
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setCloseWarning(null)}>
+                Keep it open
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
       {remote && project.state !== 'ready' && (
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">Connect</h2>
@@ -134,8 +176,8 @@ export function ProjectDetails({
                   <AlertTitle>This project is not set up yet</AlertTitle>
                   <AlertDescription>
                     It needs its config and skills before maestro can run plans. Open it and choose Set up this project on its
-                  New feature page: an agent interviews you there and writes them. It needs the bootstrap skills first, so run{' '}
-                  <code className="font-mono">npx vinta-ai-workflows install</code> in its folder if the page asks.
+                    New feature page. The page shows the bootstrap skills it would copy into the project and installs them once
+                    you confirm, then an agent interviews you there and writes the rest.
                   </AlertDescription>
                 </Alert>
               )}

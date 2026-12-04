@@ -19,6 +19,11 @@
 //! - **Stopping.** Ending `wsl.exe` does not end the Linux process, so the app
 //!   sends SIGTERM to the pid the handshake reported, inside the distro.
 //!
+//! - **Installing the bootstrap skills.** The runtime carries the `vinta-ai-workflows`
+//!   CLI too, and `env` hands its path inside the distro to the `ui`, as
+//!   `VINTA_AI_WORKFLOWS_CLI` (maestro SPEC §21.6). A runtime without it leaves maestro
+//!   printing the install command instead.
+//!
 //! Every value reaches the distro as an argument, never spliced into a shell string.
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -113,7 +118,13 @@ pub fn command(distro: &str, linux_path: &str, runtime_dir: &str, args: &[&str])
             "bash",
             "-lc",
             r#"exec "$0" "$@""#,
+            "env",
         ])
+        .arg(format!(
+            "{}={runtime_dir}/vinta-ai-workflows/{}",
+            crate::runtime::WORKFLOWS_CLI_ENV,
+            crate::runtime::WORKFLOWS_SCRIPT
+        ))
         .arg(format!("{runtime_dir}/node/bin/node"))
         .arg(format!("{runtime_dir}/maestro/dist/cli/bin.js"))
         .args(args);
@@ -147,6 +158,72 @@ pub fn reachable(url: &str) -> bool {
 pub const UNREACHABLE: &str = "maestro started inside WSL, but Windows cannot reach its port. In WSL's \
 default (NAT) networking, check that localhostForwarding is not turned off in .wslconfig. In mirrored \
 networking, allow the port through the Hyper-V firewall. Maestro never binds beyond 127.0.0.1 to work around this.";
+
+/// The distros `wsl.exe -l -q` lists, for "Add WSL project".
+pub fn list_distros() -> Result<Vec<String>, String> {
+    let output = Command::new("wsl.exe")
+        .args(["-l", "-q"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| "WSL is not installed on this machine".to_string())?;
+    if !output.status.success() {
+        return Err("WSL has no distros installed yet".into());
+    }
+    Ok(decode_list(&output.stdout))
+}
+
+/// `wsl.exe` writes UTF-16LE to a pipe (and UTF-8 when `WSL_UTF8=1` is set).
+pub fn decode_list(bytes: &[u8]) -> Vec<String> {
+    let utf16 = bytes.len().is_multiple_of(2)
+        && (bytes.starts_with(&[0xFF, 0xFE]) || (!bytes.is_empty() && bytes.iter().skip(1).step_by(2).all(|&b| b == 0)));
+    let text = if utf16 {
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    text.lines()
+        .map(|line| line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'))
+        .filter(|name| valid_distro(name))
+        .map(String::from)
+        .collect()
+}
+
+/// The text of the person's `%USERPROFILE%\.wslconfig`, if there is one.
+pub fn wslconfig() -> Option<String> {
+    let home = std::env::var_os("USERPROFILE")?;
+    std::fs::read_to_string(Path::new(&home).join(".wslconfig")).ok()
+}
+
+/// Whether `.wslconfig` turns off a distro's idle shutdown: `instanceIdleTimeout=-1` under `[general]`.
+/// Anything else, a missing file included, leaves WSL's default (it stops an idle distro after 15s).
+pub fn idle_shutdown_off(wslconfig: &str) -> bool {
+    let mut section = String::new();
+    let mut off = false;
+    for raw in wslconfig.lines() {
+        let line = raw.split(['#', ';']).next().unwrap_or("").trim();
+        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            section = name.trim().to_ascii_lowercase();
+        } else if let Some((key, value)) = line.split_once('=') {
+            if section == "general" && key.trim().eq_ignore_ascii_case("instanceIdleTimeout") {
+                off = value.trim() == "-1";
+            }
+        }
+    }
+    off
+}
+
+/// What the person reads before closing a WSL project that still has live runs.
+pub fn idle_warning(live: usize) -> String {
+    let runs = if live == 1 { "1 run is".to_string() } else { format!("{live} runs are") };
+    format!(
+        "{runs} still going in this project. Once the app stops holding the distro open, WSL may shut it \
+         down when it is idle, which stops those runs; maestro picks them back up when you open the project \
+         again. To keep them going, leave the project open, or set instanceIdleTimeout=-1 under [general] in \
+         your .wslconfig."
+    )
+}
 
 #[cfg(test)]
 mod tests {
@@ -195,8 +272,13 @@ mod tests {
                 r#"exec "$0" "$@""#
             ]
         );
+        assert_eq!(args[8], "env");
         assert_eq!(
-            args[8],
+            args[9],
+            "VINTA_AI_WORKFLOWS_CLI=/home/dev/.local/share/vinta-ai-maestro/0.11.0/vinta-ai-workflows/vinta-ai-workflows.mjs"
+        );
+        assert_eq!(
+            args[10],
             "/home/dev/.local/share/vinta-ai-maestro/0.11.0/node/bin/node"
         );
         assert_eq!(args.last().unwrap(), "/home/dev/it's here");
@@ -207,5 +289,22 @@ mod tests {
         assert!(valid_linux_path("/home/dev/shop"));
         assert!(!valid_linux_path("home/dev"));
         assert!(!valid_linux_path("/home/../etc"));
+    }
+
+    #[test]
+    fn reads_the_distro_list_in_either_encoding() {
+        let utf16: Vec<u8> = "\u{feff}Ubuntu-24.04\r\nDebian\r\n\r\n".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        assert_eq!(decode_list(&utf16), vec!["Ubuntu-24.04", "Debian"]);
+        assert_eq!(decode_list(b"Ubuntu\nnot a distro\n"), vec!["Ubuntu"]);
+        assert!(decode_list(b"").is_empty());
+    }
+
+    #[test]
+    fn idle_shutdown_is_off_only_for_minus_one_under_general() {
+        assert!(idle_shutdown_off("[general]\ninstanceIdleTimeout = -1\n"));
+        assert!(idle_shutdown_off("[wsl2]\nmemory=8GB\n[General]\nInstanceIdleTimeout=-1 # keep runs\n"));
+        assert!(!idle_shutdown_off("[wsl2]\ninstanceIdleTimeout=-1\n"));
+        assert!(!idle_shutdown_off("[general]\ninstanceIdleTimeout=60000\n"));
+        assert!(!idle_shutdown_off(""));
     }
 }

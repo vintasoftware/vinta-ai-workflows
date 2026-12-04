@@ -116,6 +116,65 @@ describe('remote projects', () => {
   })
 })
 
+describe('opening in a browser, and WSL projects', () => {
+  it('opens an open project in the browser through the app, never with a token in the window', async () => {
+    const bridge = fakeBridge()
+    const open = vi.spyOn(bridge, 'openInBrowser')
+    await mount(bridge)
+    fireEvent.click(screen.getAllByText('storefront')[0]!)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }))
+    await act(async () => {})
+    expect(open).toHaveBeenCalledWith('p0000000000000001')
+  })
+
+  it('adds a project from a listed distro and its Linux folder', async () => {
+    const bridge = fakeBridge()
+    const add = vi.spyOn(bridge, 'addWslProject')
+    await mount(bridge)
+    fireEvent.click(screen.getByRole('button', { name: 'Add WSL project' }))
+    await act(async () => {})
+    fireEvent.change(screen.getByLabelText('Distro'), { target: { value: 'Debian' } })
+    fireEvent.change(screen.getByLabelText('Folder inside the distro'), { target: { value: '/home/dev/shop' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add this folder' }))
+    await act(async () => {})
+    expect(add).toHaveBeenCalledWith('Debian', '/home/dev/shop')
+    expect(screen.getByRole('heading', { name: 'shop' })).toBeTruthy()
+  })
+
+  it('warns before closing a WSL project whose runs WSL may stop, and closes only when asked', async () => {
+    const bridge = fakeBridge()
+    const close = vi.spyOn(bridge, 'closeProject')
+    await mount(bridge)
+    fireEvent.click(screen.getAllByText('ledger')[0]!)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Close project' }))
+    await act(async () => {})
+    expect(screen.getByText(/1 run is still going/)).toBeTruthy()
+    expect(close).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it open' }))
+    expect(screen.queryByText(/1 run is still going/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close project' }))
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    await act(async () => {})
+    expect(close).toHaveBeenCalledWith('p0000000000000003')
+  })
+
+  it('closes a local project without asking', async () => {
+    const bridge = fakeBridge()
+    const close = vi.spyOn(bridge, 'closeProject')
+    await mount(bridge)
+    fireEvent.click(screen.getAllByText('storefront')[0]!)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Close project' }))
+    await act(async () => {})
+    expect(close).toHaveBeenCalledWith('p0000000000000001')
+  })
+})
+
 describe('text', () => {
   it('says ids and ages, nothing else', () => {
     expect(itemRef({ key: 'k', kind: 'interview', scope: { authoringId: 's2' }, since: 0, route: '#/', reason: 'interview waiting' })).toBe('session s2')

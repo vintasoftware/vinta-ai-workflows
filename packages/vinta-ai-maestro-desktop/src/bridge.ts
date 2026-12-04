@@ -53,6 +53,8 @@ export interface AppInfo {
   notificationDetail: NotificationDetail
   /** Whether this build updates itself. */
   updates: boolean
+  /** Whether "Add WSL project" applies (Windows). */
+  wsl: boolean
 }
 
 export type CheckStatus = 'pass' | 'warn' | 'fail'
@@ -78,6 +80,14 @@ export interface Bridge {
   addRemoteProject(address: string, name: string): Promise<string>
   /** Connects a listed remote project again, from the address its `ui` printed this time. */
   connectRemote(id: string, address: string): Promise<void>
+  /** The distros installed in WSL. */
+  listWslDistros(): Promise<string[]>
+  /** Adds a project by its folder inside a distro. Returns its id. */
+  addWslProject(distro: string, linuxPath: string): Promise<string>
+  /** Opens an open project's page in the person's browser, through a one-time link. */
+  openInBrowser(id: string): Promise<void>
+  /** What to tell the person before closing this project, or null: a WSL project's live runs. */
+  closeWarning(id: string): Promise<string | null>
   removeProject(id: string): Promise<void>
   openProject(id: string): Promise<void>
   closeProject(id: string): Promise<void>
@@ -117,6 +127,10 @@ export async function tauriBridge(): Promise<Bridge> {
     addProject: (path) => invoke('add_project', { path }),
     addRemoteProject: (address, name) => invoke('add_remote_project', { address, name }),
     connectRemote: (id, address) => invoke('connect_remote', { id, address }),
+    listWslDistros: () => invoke('list_wsl_distros'),
+    addWslProject: (distro, linuxPath) => invoke('add_wsl_project', { distro, linuxPath }),
+    openInBrowser: (id) => invoke('open_in_browser', { id }),
+    closeWarning: (id) => invoke('close_warning', { id }),
     removeProject: (id) => invoke('remove_project', { id }),
     openProject: (id) => invoke('open_project', { id }),
     closeProject: (id) => invoke('close_project', { id }),
@@ -147,7 +161,10 @@ export function fakeBridge(): Bridge {
   const projects: ProjectView[] = [
     { id: 'p0000000000000001', name: 'storefront', path: '/Users/dev/code/storefront', kind: 'local', lastOpened: 1_764_000_000_000, state: 'ready', message: null, version: '0.11.0', waiting: 1 },
     { id: 'p0000000000000002', name: 'billing-api', path: '/Users/dev/code/billing-api', kind: 'local', lastOpened: null, state: 'closed', message: null, version: null, waiting: 0 },
+    { id: 'p0000000000000003', name: 'ledger', path: '\\\\wsl.localhost\\Ubuntu\\home\\dev\\ledger', kind: 'wsl', lastOpened: 1_763_900_000_000, state: 'ready', message: null, version: '0.11.0', waiting: 0 },
   ]
+  /** Runs still going, by project: the WSL one has one, so closing it warns. */
+  const liveRuns: Record<string, number> = { p0000000000000003: 1 }
   const items: Record<string, AttentionItem[]> = {
     p0000000000000001: [
       { key: 'run|r1|p3|e1', kind: 'question', scope: { runId: 'r1', nodeId: 'p3' }, since: Date.now() - 4 * 60_000, route: '#/runs/r1/nodes/p3', reason: 'waiting for the operator' },
@@ -176,6 +193,7 @@ export function fakeBridge(): Bridge {
       runtimeError: null,
       notificationDetail: detail,
       updates: false,
+      wsl: true,
     }),
     listProjects: async () => projects.map((project) => ({ ...project, waiting: items[project.id]?.length ?? 0 })),
     waiting: async () =>
@@ -204,6 +222,25 @@ export function fakeBridge(): Bridge {
       project.path = fakeRemote(address)
       project.state = 'ready'
       notify()
+    },
+    listWslDistros: async () => ['Ubuntu', 'Debian'],
+    addWslProject: async (distro, linuxPath) => {
+      if (!linuxPath.startsWith('/')) throw new Error("give the project's folder as a path inside the distro, such as /home/you/project")
+      const path = `\\\\wsl.localhost\\${distro}${linuxPath.replaceAll('/', '\\')}`
+      if (projects.some((project) => project.path === path)) throw new Error('already in the list')
+      const id = `p${(projects.length + 1).toString(16).padStart(16, '0')}`
+      projects.push({ id, name: linuxPath.split('/').pop() ?? linuxPath, path, kind: 'wsl', lastOpened: null, state: 'closed', message: null, version: null, waiting: 0 })
+      notify()
+      return id
+    },
+    openInBrowser: async (id) => {
+      if (find(id).state !== 'ready') throw new Error('the project is not open')
+    },
+    closeWarning: async (id) => {
+      const project = find(id)
+      const live = liveRuns[id] ?? 0
+      if (project.kind !== 'wsl' || project.state !== 'ready' || live === 0) return null
+      return `${live === 1 ? '1 run is' : `${live} runs are`} still going in this project. Once the app stops holding the distro open, WSL may shut it down when it is idle, which stops those runs; maestro picks them back up when you open the project again.`
     },
     removeProject: async (id) => {
       projects.splice(projects.indexOf(find(id)), 1)
