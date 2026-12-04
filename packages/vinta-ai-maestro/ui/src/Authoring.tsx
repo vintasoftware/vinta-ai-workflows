@@ -52,6 +52,7 @@ import { HostedInterview } from './Interview.tsx'
 import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote, Panel } from './Panel.tsx'
 import type { Tone } from './status.ts'
+import { SharePanel } from './Share.tsx'
 import { Transcript } from './Transcript.tsx'
 
 const STATUS: Readonly<Record<AuthoringStatus, { readonly tone: Tone; readonly label: string }>> = {
@@ -590,6 +591,7 @@ export function AuthoringView({ authoring, sessionId }: { readonly authoring: Au
               act={act}
             />
           )}
+          <SharePanel authoring={authoring} sessionId={session.id} refreshKey={`${session.status}:${session.updated_at}`} />
           {interviewed && (
             <Panel title="Interview" data-authoring-interview>
               <HostedInterview client={interview} onRoundOpen={setRoundOpen} />
