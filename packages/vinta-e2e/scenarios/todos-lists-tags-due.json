@@ -9,7 +9,7 @@
     "decisions": [
       "Vendors: Claude Code only. Project name `todos-app`, default branch `main`, plans dir `ai-plans`. No code host (no remote): agents open no PRs — the schema values for branches only / local.",
       "Commands: build `npm run build`, unit tests `npm test`, type check `npm run typecheck` (as `commands.typecheck`, and wherever the schema puts a static check). No e2e.",
-      "Foundation skills: `create-spec`, `plan-feature`, `open-pr-from-context`, `interview-ui` (required), `plan-architecture`, the plan-execution family (`implement-plan` and its sub-skills, `amend-plan`), `write-unit-test`, `deslop-comments`, `thermo-nuclear-code-quality-review` and whatever those require. Disable `add-e2e-test` and the rest.",
+      "Foundation skills: `create-spec`, `plan-feature`, `open-pr-from-context`, `interview-ui` (required), `plan-architecture`, the plan-execution family (`implement-plan` and its sub-skills, `amend-plan`), `write-unit-test`, `deslop-comments`, `thermo-nuclear-review-loop` and whatever those require. Disable `add-e2e-test` and the rest.",
       "Integrations: `prototype-lab: enabled`, `pr-review-canvas: disabled`.",
       "Maestro: the bootstrap's normal `maestro:` section, with gates from the commands.",
       "Worktrees: the option that provisions lanes with dependencies (`npm ci`), working with the `file:.vendor/…tgz` dependency. `run_options.implement-plan.max_parallel_lanes: 3`, `parallel_phases: true`. `agent_models` unset."

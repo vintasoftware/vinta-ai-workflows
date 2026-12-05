@@ -221,7 +221,7 @@ Then re-enter step 1 of the main flow.
 
 ### Explicit-only skills (0.10.0)
 
-**Detect**: a workflow skill under `ai-tools/skills/` whose frontmatter lacks `disable-model-invocation: true`, or whose directory lacks `agents/openai.yaml`. The workflow skills are the ones [vinta-derive-skills](../vinta-derive-skills/SKILL.md) lists under **Workflow skills load only when invoked by name**: `plan-feature`, `create-spec`, `create-qa-use-cases`, `open-pr-from-context`, `thermo-nuclear-review-loop`, `thermo-nuclear-code-quality-review`, `handoff`, `prepare-worktree`, `interview-ui`, `plan-architecture`, the plan-execution unit, `systematic-debugging` and `handoff-to-client`. Other skills keep loading by description, so leave them alone.
+**Detect**: a workflow skill under `ai-tools/skills/` whose frontmatter lacks `disable-model-invocation: true`, or whose directory lacks `agents/openai.yaml`. The workflow skills are the ones [vinta-derive-skills](../vinta-derive-skills/SKILL.md) lists under **Workflow skills load only when invoked by name**: `plan-feature`, `create-spec`, `create-qa-use-cases`, `open-pr-from-context`, `thermo-nuclear-review-loop`, `handoff`, `prepare-worktree`, `interview-ui`, `plan-architecture`, the plan-execution unit, `systematic-debugging` and `handoff-to-client`. Other skills keep loading by description, so leave them alone.
 
 **Why**: workflow skills used to load as soon as their description matched the conversation. A long `plan-feature` or `implement-plan` body could enter context during an unrelated question, and a workflow could start when nobody asked for it. Now they load only when someone invokes them by name. Links between skills still resolve, because the agent reads the linked `SKILL.md` directly.
 
@@ -229,6 +229,21 @@ Then re-enter step 1 of the main flow.
 
 1. For each workflow skill found by **Detect**, insert `disable-model-invocation: true` right after the `description:` line, and write `agents/openai.yaml` with `policy.allow_implicit_invocation: false`. Change nothing else in the file. That way the migration also works on a body the user declined to refresh or edited by hand.
 2. Re-run the setup script so vendors that receive copies instead of symlinks pick up the change.
+
+### `thermo-nuclear-code-quality-review` removed (0.11.0)
+
+**Detect**: `.vinta-ai-workflows.yaml` has a `foundation_skills.thermo-nuclear-code-quality-review` key. A project bootstrapped on 0.11.0 or later has no such key — skip.
+
+**Why**: the opt-in deep audit duplicated the review the project already runs. [thermo-nuclear-review-loop](../vinta-derive-skills/resources/foundation-skills/thermo-nuclear-review-loop/SKILL.md) always ships, holds the same structural-simplification standard in its Review Standard, and can be run by name over any commit, branch or range, not only inside `review-phase`. It also fixes what it finds, where the audit only reported. The package no longer ships or refreshes the audit skill, and the config key is deprecated and ignored.
+
+**Steps** — when `ai-tools/skills/thermo-nuclear-code-quality-review/` does not exist (the key was `disabled`, or the directory is already gone), delete the key and report it; there is nothing to ask. Otherwise one `AskUserQuestion` for the whole migration:
+
+- `Remove it (Recommended)` — delete the skill and its config key; the team runs `thermo-nuclear-review-loop` for deliberate deep reviews.
+- `Keep it as a project skill` — delete only the config key and leave the directory in place as a skill the project owns. The package never updates it again.
+- `Skip` — change nothing; the migration is offered again at the next sync.
+
+1. On `Remove it`: delete `ai-tools/skills/thermo-nuclear-code-quality-review/`, plus any copy or symlink of it under the vendor skill directories (`.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`). Then `grep -rn 'thermo-nuclear-code-quality-review' AGENTS.md ai-tools/` and show each remaining mention with a proposed rewrite to `thermo-nuclear-review-loop`; apply the ones the user approves.
+2. On `Remove it` or `Keep it as a project skill`: delete the `foundation_skills.thermo-nuclear-code-quality-review` line from `.vinta-ai-workflows.yaml`. That is what stops this migration from being offered again.
 
 ## Pitfalls
 

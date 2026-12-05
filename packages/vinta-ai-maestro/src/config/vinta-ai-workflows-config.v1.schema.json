@@ -245,7 +245,8 @@
           "enum": ["enabled", "disabled"]
         },
         "thermo-nuclear-code-quality-review": {
-          "description": "Opt-in deep structural-maintainability audit of a diff — abstraction quality, giant files, spaghetti-condition growth — harsher than the standard per-phase review. Copy-verbatim foundation skill (bucket A). Read-only; hands each fix to the `fixer` agent. Invoked deliberately by the user; never auto-run on every diff. The per-phase review (`thermo-nuclear-review-loop`) already applies a structural-simplification lens; this skill is the deliberate deep audit.",
+          "description": "**Deprecated since 0.11.0, and ignored.** The skill was removed: its structural-simplification standard lives in `thermo-nuclear-review-loop`, which always ships and can be run by name over any commit, branch or range. Kept so existing configs still validate; remove it at your next edit (`vinta-sync-ai-tools` offers to).",
+          "deprecated": true,
           "type": "string",
           "enum": ["enabled", "disabled"]
         },
