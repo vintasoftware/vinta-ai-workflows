@@ -426,6 +426,10 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A long path in an answer option stays inside its button.** On an agent's
+  question in maestro's page, an option whose label or description was one long
+  word with no break in it, such as a file path or an identifier, ran past the
+  option's button and over the one beside it. It now wraps inside the button.
 - **A plan may cite any part of its architecture.** A plan session built from
   an architecture failed its check when a phase's **Architecture** line named
   a risk or a diagram, reporting an id "the architecture does not have" when it

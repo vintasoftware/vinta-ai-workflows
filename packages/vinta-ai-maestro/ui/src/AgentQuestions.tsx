@@ -269,7 +269,7 @@ export function AgentQuestions({
                         Change
                       </button>
                     </dt>
-                    <dd className="text-sm" data-review-answer>
+                    <dd className="text-sm wrap-anywhere" data-review-answer>
                       {summary(question, toAnswer(question, choiceAt(index)))}
                     </dd>
                   </div>
@@ -454,7 +454,9 @@ function QuestionStep({
                 className={choiceClass(selected) + ' disabled:opacity-60'}
               >
                 <Mark multi={multi} selected={selected} />
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                {/* `anywhere`, not `break-words`: the label is a flex item, and only `anywhere` lets a
+                    path or identifier with no break in it shrink to the button's width. */}
+                <span className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere">
                   <span className="flex flex-wrap items-center gap-2 font-medium">
                     {label}
                     {recommended && (
