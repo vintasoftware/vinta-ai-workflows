@@ -21,7 +21,7 @@ It spends about an hour of real agent time, so it never runs in `pnpm test` or C
 
 ## Running it
 
-Needs the `claude` CLI signed in, `ffmpeg`, and, for the browser run, Playwright's Chromium (`pnpm --filter vinta-e2e exec playwright install chromium` once).
+Needs the `claude` CLI signed in, `ffmpeg`, and Playwright's Chromium (`pnpm --filter vinta-e2e exec playwright install chromium` once), which the desktop run uses for its demo only.
 
 ```bash
 pnpm --filter vinta-e2e e2e run
@@ -49,16 +49,16 @@ A run the machine died under resumes the same way. If it died during the run sta
 
 ## The desktop run
 
-With `--desktop`, the whole run happens in Maestro Desktop, and nothing opens a browser. Prepare installs no skills, and the stages go like this:
+With `--desktop`, the whole run happens in Maestro Desktop, and nothing opens a browser until the demo of the built app. Prepare installs no skills, and the stages go like this:
 
 1. **bootstrap**: the person adds the project in Maestro Desktop, sees the check say it is not set up yet, opens it, and clicks **Go to project**. The app shows maestro's page in the project's own window. There the page's install step installs the bootstrap skills for Claude Code, and **Set up this project** starts `vinta-bootstrap-ai-tools`, which interviews on the page. The scripted person answers each round from the scenario's `bootstrap.answers`, with `bootstrap.defaultText` for free text no rule matches. Then the person runs the prototype-lab install the setup prints and writes prototype-lab's config and tabs files, which the setup prints for a person to add and never writes. They come from `templates/prototype-lab/<template>/`, and a file the project already has is kept.
 2. **spec**, **architecture**, **plan** and **run** go as in the browser run, on maestro's page in the project's window, through the `ui` the app started.
 3. **prototype**: **Open prototype** on the session page opens the viewer in the app's prototype window, and the person works the viewer and its Maestro tab there.
-4. **verify** runs as in the browser run. **demo** is skipped: the built app is a web app, and this run opens no browser. The run stage ends with the closing card instead.
+4. **verify** runs as in the browser run. Then Maestro Desktop quits, and **demo** walks the built web app in the browser as the browser run does. Playwright records it as a segment of its own, so the walkthrough goes from the app's windows straight into the demo and ends on the closing card.
 
 The harness drives the app's windows through its debug-only driver: [`window-page.ts`](src/window-page.ts) is a small stand-in for the Playwright locators the flow uses (role and name, label, text, CSS, filters), resolved inside the window, with Playwright's auto-waiting and a click made of pointer and mouse events. The window the run is on is placed where the screen recording crops, and is the only window kept on top. The recording is one segment per session, like the browser's.
 
-It needs `ffmpeg` and the `claude` CLI, but no Chromium, and on top of that:
+It needs `ffmpeg`, the `claude` CLI and Playwright's Chromium (for the demo), and on top of that:
 
 - A Rust toolchain. Prepare builds a debug Maestro Desktop with its `e2e` feature (`pnpm tauri build --debug --no-bundle --features e2e`), which lets the harness drive the app's windows over a loopback port with a token. Release builds never carry it.
 - Screen Recording permission for the terminal that runs the harness (System Settings → Privacy & Security → Screen Recording). Prepare captures one frame to check it, and stops with that instruction when it is missing.
