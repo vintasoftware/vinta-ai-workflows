@@ -161,7 +161,12 @@ Per platform it:
    (`scripts/release-config.mjs`), so no key, endpoint or signing command is
    committed;
 4. builds a `.dmg`, an NSIS installer, an AppImage and a `.deb`;
-5. uploads them to a **draft** GitHub release, `maestro-desktop-<version>`.
+5. attaches them to the version's GitHub release (the one the release tag
+   announces; created as a draft if it does not exist yet).
+
+A pull request that touches the pipeline runs the same builds without
+attaching anything, and `workflow_dispatch` with a `tag` rebuilds and attaches
+a release's installers from any ref.
 
 Each piece that needs an account turns itself off when its secrets are missing,
 and the installers are then unsigned. The workflow's header lists the secrets.

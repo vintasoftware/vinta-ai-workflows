@@ -118,6 +118,38 @@ for (const path of [...walk(maestroTarget), ...walk(workflowsTarget)]) {
 }
 if (links.length > 0) fail(`symlinks the bundle would drop:\n  ${links.join('\n  ')}`)
 
+// Native prebuilds for other platforms. Packages such as better-sqlite3 ship one binary per
+// platform (`prebuilds/<platform>-<arch>[...]`), and the bundle needs only this machine's: the
+// rest is dead weight, and worse, the AppImage bundler resolves the libraries of every ELF it
+// finds, so `linuxmusl-x64.node` failed the Linux build looking for musl's libc. `linuxmusl`
+// is not `linux`, so the exact platform match drops it on a glibc build.
+const prebuildFor = (name) => {
+  const [platform, arch] = name.replace(/\.node$/, '').split('-')
+  return platform === process.platform && arch === process.arch
+}
+const pruned = []
+for (const path of [...walk(maestroTarget)]) {
+  if (!path.endsWith(`${sep}prebuilds`) || !existsSync(path) || !lstatSync(path).isDirectory()) continue
+  for (const entry of readdirSync(path)) {
+    if (prebuildFor(entry)) continue
+    rmSync(join(path, entry), { recursive: true, force: true })
+    pruned.push(join(path, entry).slice(maestroTarget.length + 1))
+  }
+}
+if (pruned.length > 0) console.log(`stage-runtime: dropped ${pruned.length} prebuilds for other platforms`)
+
+// The pruning must not have taken the one binary this platform loads: open a database with the
+// staged Node from the staged tree.
+const sqlite = spawnSync(
+  nodeTarget,
+  [
+    '-e',
+    `const r = require('node:module').createRequire(${JSON.stringify(join(maestroTarget, 'package.json'))}); new (r('better-sqlite3'))(':memory:').prepare('select 1').get()`,
+  ],
+  { encoding: 'utf8' },
+)
+if (sqlite.status !== 0) fail(`the staged better-sqlite3 does not load:\n${sqlite.stderr}`)
+
 // The app's own project check, run by the staged pair: proves the runtime starts, and says its version.
 // It exits non-zero when the folder is not a set-up project; the report is on stdout either way.
 const report = spawnSync(nodeTarget, [join(maestroTarget, 'dist', 'cli', 'bin.js'), 'doctor', '--project', '--json', '--repo', workspace], {
