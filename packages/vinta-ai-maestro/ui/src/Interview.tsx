@@ -943,34 +943,38 @@ function DecisionView({
           />
         </VStack>
       ) : (
-        <div
-          role={decision.input.type === 'multi' ? 'group' : 'radiogroup'}
-          aria-label={decision.title}
-          className={cn('grid gap-3 sm:grid-cols-2', waived && 'opacity-50')}
-          data-options
-        >
-          {options.map((option) => (
-            <OptionCard
-              key={option.value}
-              option={option}
-              multi={decision.input.type === 'multi'}
-              selected={answer.values.includes(option.value)}
-              disabled={disabled}
-              client={client}
-              onPick={() => onChange((before) => pick(decision, before, option.value))}
-            />
-          ))}
-          {offersOther(decision) && (
-            <OtherCard
-              label={decision.input.other_label ?? 'Something else'}
-              placeholder={decision.input.other_placeholder ?? 'Describe it'}
-              multi={decision.input.type === 'multi'}
-              value={answer.other}
-              selected={answer.other.trim() !== ''}
-              disabled={disabled}
-              onChange={(other) => onChange((before) => typeOther(decision, before, other))}
-            />
-          )}
+        // Two per row only where the column itself is wide enough for two: on a phone, and beside the
+        // outline and the chat on a mid-sized window, each option gets its own row.
+        <div className="@container">
+          <div
+            role={decision.input.type === 'multi' ? 'group' : 'radiogroup'}
+            aria-label={decision.title}
+            className={cn('grid gap-3 @2xl:grid-cols-2', waived && 'opacity-50')}
+            data-options
+          >
+            {options.map((option) => (
+              <OptionCard
+                key={option.value}
+                option={option}
+                multi={decision.input.type === 'multi'}
+                selected={answer.values.includes(option.value)}
+                disabled={disabled}
+                client={client}
+                onPick={() => onChange((before) => pick(decision, before, option.value))}
+              />
+            ))}
+            {offersOther(decision) && (
+              <OtherCard
+                label={decision.input.other_label ?? 'Something else'}
+                placeholder={decision.input.other_placeholder ?? 'Describe it'}
+                multi={decision.input.type === 'multi'}
+                value={answer.other}
+                selected={answer.other.trim() !== ''}
+                disabled={disabled}
+                onChange={(other) => onChange((before) => typeOther(decision, before, other))}
+              />
+            )}
+          </div>
         </div>
       )}
 
