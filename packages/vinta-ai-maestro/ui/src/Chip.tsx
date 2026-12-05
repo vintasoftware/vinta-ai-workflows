@@ -15,8 +15,10 @@ import type { Tone } from './status.ts'
  */
 export function Chip({ tone, children }: { readonly tone: Tone; readonly children: ReactNode }) {
   return (
-    <Badge variant={tone} className="chip" data-tone={tone}>
-      {children}
+    // A badge never wraps or shrinks, so one holding an agent's words is capped at its
+    // container's width and its text cut with an ellipsis; the full text stays in the tooltip.
+    <Badge variant={tone} className="chip max-w-full" data-tone={tone} title={typeof children === 'string' ? children : undefined}>
+      <span className="min-w-0 truncate">{children}</span>
     </Badge>
   )
 }

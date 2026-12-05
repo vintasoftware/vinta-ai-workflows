@@ -613,7 +613,9 @@ function RoundForm({
       data-round={round.round}
       data-readonly={readOnly ? '' : undefined}
     >
-      <div className="grid flex-1 @5xl:grid-cols-[260px_minmax(0,1fr)_340px]">
+      {/* `grid-cols-1` is a column that may shrink: the default one is as wide as its widest
+          unbreakable line, which pushed the whole page past a phone's screen. */}
+      <div className="grid flex-1 grid-cols-1 @5xl:grid-cols-[260px_minmax(0,1fr)_340px]">
         <Rail
           placed={placed}
           draft={draft}
@@ -1045,7 +1047,8 @@ function OptionCard({
 }) {
   const [details, setDetails] = useState(false)
   return (
-    <div className="flex flex-col gap-2" data-option={option.value} data-selected={selected ? '' : undefined}>
+    // `min-w-0` on both cards: a grid item is otherwise at least as wide as its widest badge, which does not wrap.
+    <div className="flex min-w-0 flex-col gap-2" data-option={option.value} data-selected={selected ? '' : undefined}>
       <button
         type="button"
         role={multi ? 'checkbox' : 'radio'}
@@ -1090,8 +1093,8 @@ function OptionCard({
               const label = typeof tag === 'string' ? tag : tag.label
               const tone = typeof tag === 'string' ? 'neutral' : (tag.tone ?? 'neutral')
               return (
-                <Badge key={at} variant={TAG_TONE[tone]}>
-                  {label}
+                <Badge key={at} variant={TAG_TONE[tone]} className="max-w-full" title={label}>
+                  <span className="min-w-0 truncate">{label}</span>
                 </Badge>
               )
             })}
@@ -1143,7 +1146,7 @@ function OtherCard({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-xl border bg-card p-4 shadow-xs transition-[border-color,box-shadow]',
+        'flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-xs transition-[border-color,box-shadow]',
         selected ? 'border-primary ring-[3px] ring-ring/30' : 'hover:border-ring/60',
       )}
       data-option="__other"

@@ -19,6 +19,28 @@
 @source '../../../design-system/src';
 
 /*
+ * Agents write paths, URLs, branch names and identifiers into nearly every
+ * view, and a word with no break in it otherwise runs past its card, or off a
+ * phone's screen where the page does not scroll sideways. `anywhere` rather
+ * than `break-word`: most of this text sits in flex and grid items, and only
+ * `anywhere` lets an item shrink below its longest word. Text that must stay
+ * on one line (`whitespace-nowrap`, `truncate`, `pre`) is unaffected.
+ */
+@layer base {
+  body {
+    overflow-wrap: anywhere;
+  }
+  /* A fieldset is as wide as its widest unbreakable child unless told otherwise,
+     which is how one long badge pushed a whole question past its card. */
+  fieldset {
+    min-inline-size: 0;
+  }
+  legend {
+    max-inline-size: 100%;
+  }
+}
+
+/*
  * `<vinta-dag>`, re-skinned through its own custom properties (`--vdag-*`
  * pierce the shadow boundary; nothing else does). The status colours are the
  * design system's tones, so the graph and the badges beside it agree — waiting
