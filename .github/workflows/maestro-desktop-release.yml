@@ -220,7 +220,7 @@ jobs:
             packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.dmg
             packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.app.tar.gz*
             packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*-setup.exe*
-            packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.AppImage*
+            packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/appimage/*.AppImage*
             packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.deb
           if-no-files-found: error
 
