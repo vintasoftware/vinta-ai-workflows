@@ -476,7 +476,19 @@ async function prototypeViewer(ctx: FlowContext, id: string): Promise<string> {
     )
   }
   if (view.server === null) throw new Error('the prototype viewer did not start')
-  return view.server.entry
+  // The page's Open prototype link carries what the bare entry does not, such
+  // as the page's theme (`?theme=`); open the viewer at it, as a person would.
+  const link = ctx.recorder.page
+    .locator(`a${action('open-prototype')}`)
+    .filter({ visible: true })
+    .first()
+  const href = await waitUntil(
+    'the page to link the prototype',
+    async () =>
+      (await link.count()) > 0 ? ((await link.getAttribute('href')) ?? undefined) : undefined,
+    { timeoutMs: 10_000, intervalMs: 300 },
+  ).catch(() => undefined)
+  return href ?? view.server.entry
 }
 
 export async function prototypeStage(ctx: FlowContext): Promise<void> {
