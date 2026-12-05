@@ -19,7 +19,8 @@ import { InterviewRoundSchema } from '../../src/interview/document.ts'
 import type { InterviewState } from '../../src/interview/wire.ts'
 import type { PresenceResponse } from '../../src/daemon/schemas.ts'
 import type { HostReviewRequest } from '../../src/authoring/wire.ts'
-import { AuthoringList, AuthoringView, withViewerLinks } from '../src/Authoring.tsx'
+import { AuthoringList, AuthoringView, withViewerLinks, withViewerTheme } from '../src/Authoring.tsx'
+import { THEME_STORAGE_KEY, ThemeProvider } from '../src/theme.tsx'
 import { ReviewChat } from '../src/ReviewChat.tsx'
 import { AuthoringRefused, type AuthoringClient } from '../src/authoring-client.ts'
 import type { InterviewClient } from '../src/interview-client.ts'
@@ -697,7 +698,8 @@ test('a prototype session opens the prototype, shows the conversation and approv
   await waitFor(() => expect(page.container.querySelector('[data-authoring-prototype]')).not.toBeNull())
   expect(page.container.querySelector('h1, [data-view="authoring-session"]')?.textContent).toContain('Prototype of tags-spec.md')
   const open = page.container.querySelector('[data-action="open-prototype"]') as HTMLAnchorElement
-  expect(open.href).toBe('http://127.0.0.1:6007/#/p/order-tags')
+  // No theme chosen: the viewer is told to follow the system, as this page does.
+  expect(open.href).toBe('http://127.0.0.1:6007/?theme=system#/p/order-tags')
   expect(open.target).toBe('_blank')
   const entries = [...page.container.querySelectorAll('[data-field="prototype-chat"] > li')]
   expect(entries.map((entry) => entry.getAttribute('data-from'))).toEqual(['agent', 'person'])
@@ -727,6 +729,30 @@ test('a prototype session without its server offers to start it', async () => {
   await waitFor(() => expect(client.calls).toContain('start-prototype-server'))
 })
 
+test('the viewer is opened in the operator’s theme', async () => {
+  localStorage.setItem(THEME_STORAGE_KEY, 'dark')
+  try {
+    const client = double({ session: prototypeSession(), prototype: feedback() })
+    const page = render(
+      <ThemeProvider>
+        <AuthoringView authoring={client} sessionId="proto-20261130-abcdef" />
+      </ThemeProvider>,
+    )
+    await waitFor(() => expect(page.container.querySelector('[data-action="open-prototype"]')).not.toBeNull())
+    const open = page.container.querySelector('[data-action="open-prototype"]') as HTMLAnchorElement
+    expect(open.href).toBe('http://127.0.0.1:6007/?theme=dark#/p/order-tags')
+  } finally {
+    localStorage.removeItem(THEME_STORAGE_KEY)
+  }
+})
+
+test('a viewer address takes the theme in its query and keeps its route', () => {
+  expect(withViewerTheme('http://localhost:6007/#/p/billing/refunds/list?component=a%2Fb', 'light')).toBe(
+    'http://localhost:6007/?theme=light#/p/billing/refunds/list?component=a%2Fb',
+  )
+  expect(withViewerTheme('http://localhost:6007/?theme=light#/p/x', 'dark')).toBe('http://localhost:6007/?theme=dark#/p/x')
+})
+
 test('the agent’s prototype: links open the running viewer at what they name', () => {
   const server = { url: 'http://localhost:6007', entry: 'http://localhost:6007/#/p/order-tags' }
   const text = 'See [the filter](prototype:?screen=list&component=order-card/Button~1&viewport=mobile), [empty](prototype:?screen=list&variant=empty) and [the question](prototype:?note=q1).'
@@ -734,6 +760,9 @@ test('the agent’s prototype: links open the running viewer at what they name',
     'See [the filter](http://localhost:6007/#/p/billing/refunds/list?component=order-card%2FButton~1), [empty](http://localhost:6007/#/p/billing/refunds/list/empty) and **the question**.',
   )
   expect(withViewerLinks(text, { server: null, slug: 'order-tags' })).toBe('See **the filter**, **empty** and **the question**.')
+  expect(withViewerLinks('[empty](prototype:?screen=list&variant=empty)', { server, slug: 'order-tags' }, 'dark')).toBe(
+    '[empty](http://localhost:6007/?theme=dark#/p/order-tags/list/empty)',
+  )
 })
 
 const ARCH = 'ai-plans/2026-11-29-tags/2026-11-29-tags.architecture.json'

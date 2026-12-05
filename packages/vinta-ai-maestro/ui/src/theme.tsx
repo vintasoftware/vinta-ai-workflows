@@ -35,6 +35,11 @@ export function useResolvedTheme(): ResolvedTheme {
   return useContext(ThemeContext).resolved
 }
 
+/** The operator's choice itself, `system` included: what a page on another origin is told. */
+export function useThemePreference(): ThemePreference {
+  return useContext(ThemeContext).preference
+}
+
 /** system → light → dark → system. Three states, one button, no menu. */
 const NEXT: Readonly<Record<ThemePreference, ThemePreference>> = {
   system: 'light',
