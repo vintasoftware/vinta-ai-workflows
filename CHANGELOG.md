@@ -33,10 +33,9 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   per-environment write policy before the browser opens, keeps an incremental
   write ledger with a reversal recorded per entry, and writes a report plus a
   PR `Q.A.` section. Template-rendered from
-  `vinta-derive-skills/resources/dev-desk-check-template.md`. It is **not** wired
-  into `implement-plan`'s phase gate — a browser pass per phase is too slow,
-  the same reasoning that keeps `run_e2e` off — and it hand-rolls no browser
-  tooling: with no browser skill or MCP in the harness it says so and stops.
+  `vinta-derive-skills/resources/dev-desk-check-template.md`. It hand-rolls no
+  browser tooling: with no browser skill or MCP in the harness it says so and
+  stops.
 
   `qa-review` is the portable path for product managers and designers: the same
   walk and the same report shape with git, diffs, dev servers, service probes,
@@ -75,7 +74,27 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to hosted storage would move records outside the managed platform's access
   controls and audit logging.
 
-- **New `run_options.dev-desk-check` block** — `screenshots`, `scope`
+- **`dev-desk-check` runs per phase by default.** `plan-feature` judges each
+  phase at plan time and writes a `**Desk check**: yes — <what to walk>` /
+  `no — <why>` line. A phase is marked `yes` when a user can reach its change
+  through the browser from the `local` environment, end to end. `implement-plan`
+  runs the skill in a new **phase mode** after each marked phase's review, asks
+  about it at Step 0 (question g), and has the implementer fix the Blocker and
+  Major findings the phase's own diff caused. In a `vinta-ai-maestro` run,
+  `plan-feature` emits an `after_review` `dev-desk-check` chore and puts it on
+  the marked nodes' `extra_chores` only. Phase mode walks only the app served
+  from the phase's own worktree. It never walks a sibling checkout's dev
+  server, and it treats `writes: confirm` as `forbidden`, because nobody is
+  there to authorise a write. Bootstrap now recommends `dev-desk-check` by
+  default for any project with a user-facing frontend. `qa-review` stays
+  opt-in.
+
+- **New `run_options.dev-desk-check.per_phase`** (default `true`). Set `false`
+  to keep the skill for manual runs. Plans still carry their **Desk check**
+  lines, but no chore is emitted and `implement-plan`'s Step 0 question
+  defaults to no.
+
+- **New `run_options.dev-desk-check` block** — `per_phase`, `screenshots`, `scope`
   (`diff` / `use-cases` / `description`), `browser`, `dry_run`. Read by both
   skills; `qa-review` ignores what has no meaning without a checkout.
 

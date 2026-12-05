@@ -268,7 +268,7 @@ Ten skills are part of the foundation set but aren't always needed. Ask explicit
 
 8. **`plan-architecture`** — does the team want an optional architecture step between a feature's spec (and agreed prototype) and its implementation plan? The agent interviews the person about placement, components, data model, key flows and cross-cutting concerns, drawing each option as a Mermaid diagram, then writes an `architecture.v1` document (components, flows, data model, ADR-style decisions, risks, build order) beside the spec, takes it through review until it is approved, and `plan-feature` plans from it. `AskUserQuestion` options: `Yes — enable`, `No — skip`. Recommend `Yes` when `interview-ui` = Yes (its browser rounds are where the diagrams are drawn and compared), and for projects with several services, stores or queues, where features regularly cross a boundary. It works in chat without `interview-ui`; the review page and the `architecture validate` / `render` commands come from `vinta-ai-maestro`. It ships as a user-invoked skill and is optional per feature: a small feature still goes straight from spec to plan. No follow-up config — the body is project-agnostic.
 
-9. **`dev-desk-check`** — should agents be able to QA a change by driving a real browser through the app: preflight the environment, walk the flows a user would, and report what actually renders? Ask only when the project has a user-facing frontend. `AskUserQuestion` options: `Yes — enable`, `No — skip`. Recommend `Yes` whenever the project has a frontend, and especially when `run_options.run_e2e` is off — nothing else exercises the browser then. Note the prerequisite: the skill needs a browser skill or MCP in the harness and refuses to run without one; it ships no browser tooling of its own.
+9. **`dev-desk-check`** — should agents be able to QA a change by driving a real browser through the app: preflight the environment, walk the flows a user would, and report what actually renders? Ask only when the project has a user-facing frontend; with none, set `disabled` without asking. **Default-on with a frontend**: `AskUserQuestion` options `Yes — enable (Recommended)`, `No — skip`, and a "skip the rest" answer counts as `Yes` here. Explain what the default does. `plan-feature` marks each phase whose change a user can reach in the browser `**Desk check**: yes`, and `implement-plan` (after that phase's review) and `vinta-ai-maestro` (as a chore on that node) run the skill on exactly those phases. The other phases are never walked. That is the only browser pass a plan run gets, because `run_options.run_e2e` is off by default. Note the prerequisite: the skill needs a browser skill or MCP in the harness and refuses to run without one; it ships no browser tooling of its own.
 
    **Follow-up only when `dev-desk-check` = Yes (or `qa-review` = Yes — the two share one config block).** These land under `skills.dev-desk-check.*`. Ask them once, even if both skills are enabled.
 
@@ -282,6 +282,7 @@ Ten skills are part of the foundation set but aren't always needed. Ask explicit
    - **Design source.** `AskUserQuestion`: `Figma (live, via MCP)`, `Designer-supplied exports`, `None — skip the design pass`. On Figma, ask for the file / node URL; on exports, the directory. On `None` the design pass is skipped, and the rendered skill records the skip under *Not tested* rather than dropping it.
    - **Escalation contact (optional).** Open prose: who a reviewer asks when blocked (`#acme-eng on Slack`, `the on-call engineer`). Mostly matters for `qa-review`, whose holder has no repo. Omit and the render says "the engineer who gave you this file".
    - **Report dir + use-cases path.** Defaults `.vinta-ai-workflows/qa` and `QA_USE_CASES.md`. Keep the report default under the gitignored `.vinta-ai-workflows/` unless every environment is `data_sensitivity: none` — `client` and `phi` require it.
+   - **Per-phase run.** `AskUserQuestion` (only when `dev-desk-check` = Yes): `Desk-check every phase the plan marks (Recommended)`, `Manual runs only`. Lands in `run_options.dev-desk-check.per_phase` (`true` / `false`). With `Manual runs only`, plans still get their **Desk check** lines but no run executes them.
    - **Per-run defaults.** `AskUserQuestion` for `screenshots` (default on) and default `scope` (`diff` / `use-cases` / `description`), plus open prose for the preferred `browser` tool name. Land in `run_options.dev-desk-check.*`.
 
 10. **`qa-review`** — do product managers or designers on this project need to QA a feature themselves, in a browser, without a code checkout? `AskUserQuestion` options: `Yes — enable`, `No — skip`. Asked **independently** of `dev-desk-check` — a project can take the engineer path alone, the review path alone, or both — but it renders from the same `skills.dev-desk-check` config block, so ask the follow-ups above exactly once. Recommend `Yes` for teams where a PM or designer signs off on a flow before release. Explain what they get: one self-contained `SKILL.md` an engineer hands over, which works when dropped into their own agent setup with no repo, no terminal, and no install.
@@ -475,7 +476,7 @@ foundation_skills:
   handoff: enabled  # always ships — project-agnostic session-continuation handoff docs
   handoff-to-client: <Optional foundation skills → handoff-to-client answer → enabled | disabled; only asked for API-only repos>
   write-unit-test: <enabled when a unit-test framework was detected (Project conventions → Test framework(s)); disabled when none found — default-on, not an opt-in>
-  dev-desk-check: <Optional foundation skills → dev-desk-check answer → enabled | disabled>
+  dev-desk-check: <Optional foundation skills → dev-desk-check answer → enabled | disabled; default enabled when a user-facing frontend was detected, disabled without asking when none was>
   qa-review: <Optional foundation skills → qa-review answer → enabled | disabled>
 
 foundation_agents:
@@ -510,6 +511,7 @@ run_options:
     blast_radius_signal_threshold: 2
   # Only emit this block when foundation_skills.dev-desk-check or qa-review = enabled.
   dev-desk-check:
+    per_phase: <dev-desk-check follow-up → true (default) | false; omit when only qa-review is enabled>
     screenshots: true
     scope: <diff | use-cases | description>   # qa-review supports use-cases | description only
     browser: <preferred browser tool as the harness names it; omit to let the skill pick>

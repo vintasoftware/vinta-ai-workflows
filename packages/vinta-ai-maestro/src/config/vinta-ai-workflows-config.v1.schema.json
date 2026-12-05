@@ -286,7 +286,7 @@
           "enum": ["enabled", "disabled"]
         },
         "dev-desk-check": {
-          "description": "Drive a real browser through the app as a user, judge what renders, and produce evidence someone who wasn't there can trust — the manual counterpart to `add-e2e-test`'s automation. Plan source is the branch diff, ids from the project's QA use-cases doc, or a ticket. Template-rendered (bucket B) from `vinta-derive-skills/resources/dev-desk-check-template.md` and opt-in (bucket C). Invoked deliberately — never wired into `implement-plan`'s phase gate, because a browser pass per phase is too slow (the same reasoning that keeps `run_options.run_e2e` off). When `enabled`, project-level configuration lives under `skills.dev-desk-check` — the same block `qa-review` renders from.",
+          "description": "Drive a real browser through the app as a user, judge what renders, and produce evidence someone who wasn't there can trust — the manual counterpart to `add-e2e-test`'s automation. Plan source is the branch diff, ids from the project's QA use-cases doc, or a ticket. Template-rendered (bucket B) from `vinta-derive-skills/resources/dev-desk-check-template.md` and opt-in (bucket C). Default-on for projects with a user-facing frontend: bootstrap recommends `enabled` whenever the inventory finds one. Besides being invoked by hand, it runs per phase by default — `plan-feature` marks each phase whose change a user can reach through a browser flow `**Desk check**: yes`, and `implement-plan` (after that phase's review) or `vinta-ai-maestro` (as the `dev-desk-check` chore on that node's `extra_chores`) runs it on exactly those phases. `run_options.dev-desk-check.per_phase` turns that off. When `enabled`, project-level configuration lives under `skills.dev-desk-check` — the same block `qa-review` renders from.",
           "type": "string",
           "enum": ["enabled", "disabled"]
         },
@@ -1056,10 +1056,15 @@
           }
         },
         "dev-desk-check": {
-          "description": "Per-run defaults for `dev-desk-check` and `qa-review`. Both read this one block; `qa-review` ignores the options that have no meaning without a checkout. The skill still asks per run — these are the suggested defaults shown.",
+          "description": "Per-run defaults for `dev-desk-check` and `qa-review`. Both read this one block; `qa-review` ignores the options that have no meaning without a checkout. A by-hand run still asks — these are the suggested defaults shown; a per-phase run takes them as given.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "per_phase": {
+              "description": "Run `dev-desk-check` on every plan phase marked `**Desk check**: yes` — `implement-plan` after the phase's review, and `vinta-ai-maestro` through the `dev-desk-check` chore `plan-feature` emits on those nodes' `extra_chores`. Default `true`. `false` keeps the skill for manual runs only: `plan-feature` still judges and writes the `**Desk check**:` line but emits no chore, and `implement-plan`'s Step 0 defaults its desk-check question to no. Only meaningful when `foundation_skills.dev-desk-check` is `enabled`.",
+              "type": "boolean",
+              "default": true
+            },
             "screenshots": {
               "description": "Capture a screenshot per distinct rendered state during the walk. Default `true` — a report with no evidence is hard for someone who wasn't there to trust. Screenshot handling is still bounded by the environment's `data_sensitivity`.",
               "type": "boolean",

@@ -1,0 +1,31 @@
+# Login is manual only: the agent can never type a password, so the schema has
+# no way to express an automated login the skills would have to refuse.
+schema_version: 1
+vinta_ai_workflows_version: 0.11.0
+project:
+  name: acme
+  default_branch: main
+  code_host: github
+  stack_summary: pnpm + Vite + React 19
+  ai_plans_dir: ai-plans
+commands:
+  lint: pnpm lint
+  test_unit: pnpm test
+policies:
+  pr_creation: agents-create
+  ai_coauthor: allowed
+  commit_style: conventional
+  stage_pattern: git add <paths>
+vendors: [claude]
+foundation_skills:
+  dev-desk-check: enabled
+foundation_agents:
+  implementer: enabled
+skills:
+  dev-desk-check:
+    environments:
+      local:
+        base_url: http://localhost:5173
+        writes: free
+    auth:
+      login: automated

@@ -1,6 +1,6 @@
 ---
 name: dev-desk-check
-description: Drive a real browser through {{PROJECT_NAME}} as a user and report what actually renders — the manual pass that complements automated e2e. Takes a plan from the branch diff, from QA use-case ids, or from a ticket; preflights the frontend and backend for the chosen environment ({{QA_ENVIRONMENT_NAMES}}); walks the flows; and writes an evidence-backed report to {{QA_REPORT_DIR}} plus a Q.A. section on the PR. Enforces this project's per-environment write policy and data-sensitivity rules before it opens the browser. Use when the user says "desk check this branch", "QA this branch", "check this in the browser", "does this actually work", "walk through the new flow", or before handing a UI change to review.
+description: Drive a real browser through {{PROJECT_NAME}} as a user and report what actually renders — the manual pass that complements automated e2e. Takes a plan from the branch diff, from QA use-case ids, or from a ticket; preflights the frontend and backend for the chosen environment ({{QA_ENVIRONMENT_NAMES}}); walks the flows; and writes an evidence-backed report to {{QA_REPORT_DIR}} plus a Q.A. section on the PR. Enforces this project's per-environment write policy and data-sensitivity rules before it opens the browser. Use when the user says "desk check this branch", "QA this branch", "check this in the browser", "does this actually work", "walk through the new flow", or before handing a UI change to review. Also runs per phase, unattended, on the phases a plan marks `**Desk check**: yes` — implement-plan after each such phase's review, and vinta-ai-maestro as the `dev-desk-check` chore.
 ---
 
 # Dev desk check
@@ -16,9 +16,12 @@ is opt-in and usually skipped. So the whole job is to judge **what renders, not 
 that compiles, a route that is registered, a query that returns 200 and a passing unit test are all evidence
 about code — none of them is evidence that a user can complete the flow.
 
-This skill is invoked deliberately. It is **not wired into `implement-plan`'s phase gate**: a browser pass per
-phase is too slow to sit in a loop, the same reasoning that keeps `run_options.run_e2e` off by default. Run it
-when a UI change is ready to be believed.
+Run it two ways. **By hand**, when a UI change is ready to be believed. **Per phase**, by default: a plan marks
+each phase whose change a user can reach through the browser `**Desk check**: yes`, and `implement-plan` (after
+that phase's review) or `vinta-ai-maestro` (as the `dev-desk-check` chore) runs this skill in phase mode on
+exactly those phases. Phases with nothing a user can reach are never walked, which is what keeps a browser pass
+per phase affordable. `run_options.dev-desk-check.per_phase: false` turns the per-phase run off for the project.
+See [Phase mode](#phase-mode--one-plan-phase-unattended).
 
 ## Before anything else — browser tooling
 
@@ -34,6 +37,35 @@ alongside this one. Pick by preference:
 what you looked for, and stop. Do **not** hand-roll Playwright, Puppeteer, Selenium or a headless-Chrome
 script to get around it: writing automation is another skill's job, an unreviewed throwaway harness produces
 evidence nobody can reproduce, and a browser pass this skill did not actually drive is worse than no pass.
+
+## Phase mode — one plan phase, unattended
+
+When a plan-execution run invokes this skill for one phase — `implement-plan` after the phase's review, or a
+`vinta-ai-maestro` `dev-desk-check` chore — the run is already resolved and nobody is waiting to answer Step 0.
+Everything below applies, with these differences:
+
+- **Environment: the one named `local`, served from this working tree.** No other environment is walked in
+  phase mode. When no environment is named `local`, stop with `SKIPPED — no local environment declared`.
+- **Walk this tree's code, never another checkout's.** A plan's phases often run in their own worktrees, and
+  the dev server on the `local` base URL may be serving the main checkout or a sibling lane. Before opening the
+  browser, check which directory the process listening on that port runs from (`lsof -a -p <pid> -d cwd` on
+  macOS/Linux). When it is not this working tree, start this tree's own app with `frontend_start` on a free port
+  when the command can take one, and walk that address instead. When neither works, stop with
+  `BLOCKED — the local app is served from another checkout`. A pass over someone else's code is worse than none.
+- **Plan source: the phase's own diff** (`git diff <phase base>...HEAD`), not the PR base. The phase's
+  **Acceptance** line and its **Desk check** line are the expected outcomes, stated before the browser opens.
+- **No Step 0 questions.** Screenshots follow `run_options.dev-desk-check.screenshots`; `dry_run` is ignored.
+- **Writes: `free` proceeds, with the ledger. `confirm` and `forbidden` both act as `forbidden`**: there is no
+  operator authorising writes before the browser opens, so every write the walk would need is recorded and
+  proposed, never made.
+- **Login is still manual.** When a surface needs a signed-in session, ask the person to sign in at the URL —
+  through the harness's question tool when one is attached, otherwise with a `status: NEEDS_INPUT` report —
+  and wait. Never type a password.
+- **Report only. This skill never fixes.** Return the findings; the caller decides which are this phase's to
+  fix. Skip [Phase 7](#phase-7--pr-deliverable): the phase has no PR yet, and the caller carries the result
+  into it. Name the report `{{QA_REPORT_DIR}}/<YYYY-MM-DD>-phase-<id>.md`.
+- **End with one line** the caller can read: `Desk check: PASS`, `Desk check: FINDINGS <n> (<blockers>
+  blocker, <majors> major)`, `Desk check: BLOCKED — <reason>` or `Desk check: SKIPPED — <reason>`.
 
 ## Step 0 — Resolve the run
 
@@ -377,6 +409,6 @@ The run is complete when:
 - **The report exists** at `{{QA_REPORT_DIR}}`, follows the skeleton, and states the browser tool, viewport
   and environment actually used.
 - **The PR carries a `## Q.A.` section** reflecting this run — or the report says explicitly that no PR
-  exists.
+  exists, or the run was in phase mode and its final `Desk check:` line went to the caller.
 - **Every finding carries a severity and an *introduced by this change* verdict**, and every visual finding
   was reproduced on a fresh capture.

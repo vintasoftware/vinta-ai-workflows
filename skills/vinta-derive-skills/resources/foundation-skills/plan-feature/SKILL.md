@@ -411,6 +411,22 @@ In the phase body, name the spec file path under **Tests → E2E**. If the phase
 
 Doesn't fit → split: `Phase 4a — Static validation`, `Phase 4b — Resolution engine`, `Phase 4c — Apply engine`, `Phase 4d — View wiring`.
 
+### Which phases get a desk check
+
+**Only when `.vinta-ai-workflows.yaml` has `foundation_skills.dev-desk-check: enabled`.** Otherwise write no **Desk check** line and skip this section.
+
+The project's `dev-desk-check` skill drives a real browser through the app and reports what renders. By default it runs on **every phase this plan marks `**Desk check**: yes`**, right after that phase's review: `implement-plan` runs it, and so does a `vinta-ai-maestro` run through the chore under "The dev-desk-check chore". A browser pass costs minutes, so judge each phase now, while you know what it builds. The run executes the judgement you write and never guesses.
+
+Mark a phase `yes` when, once it merges, a user can reach what it changed **through the browser, from the project's `local` environment, end to end**. That is the same bar a happy-path e2e spec has to clear. It covers a new or changed page, modal, wizard step, table column, gated action, empty state or error state, and a shared component whose look or behaviour changed.
+
+Mark it `no`, with the reason, when:
+
+- **Nothing a user sees changed:** a backend endpoint with no screen calling it yet, a migration, a bot, a management command, a type-only or internal refactor, CI or tooling.
+- **The UI is not reachable yet:** scaffolding a later phase wires up. Say which phase (`no — reachable from Phase 4b`), and mark that later phase `yes`.
+- **It is only reachable behind a flag nobody can turn on locally.** A flag the `local` environment can enable is reachable. Name the flag in the `yes` line so the run knows to check it.
+
+Write `yes` with what to walk, the screens and states plus what each should show, so the run has an expected result before the browser opens. One line is enough: `yes — /settings/folders: empty state, create a folder, rename it inline; the list re-sorts by name`. When `run_options.dev-desk-check.per_phase` is `false`, still write the line. It records the judgement, and a person can run the skill by hand from it. Only the run stops being automatic.
+
 ### Phase template
 
 ```markdown
@@ -442,6 +458,8 @@ Tests:
 <!-- e2e:start -->
 - **E2E** (only when e2e coverage was opted into at Step 0 AND this phase reaches the browser): {e2e/tests/<app>/<id>-<slug>.spec.ts} — happy path covering the new flow. Spec writes screenshots to the Playwright default output dir via `testInfo.outputPath(...)`; post-run copy step moves them into `pr-screenshots/<id>-<step>.png`. Follow [add-e2e-test](../add-e2e-test/SKILL.md).
 <!-- e2e:end -->
+
+**Desk check** (only when `.vinta-ai-workflows.yaml` has `foundation_skills.dev-desk-check: enabled`): `yes — {the screens and states a user reaches from the local environment, and what each should show}` or `no — {why: nothing a user reaches, or reachable only from Phase N}`. See "Which phases get a desk check".
 
 **Assigned to**: `{crew-id}` (Tier {N}) — {why this phase needs that tier, in the rubric's terms}. See "Staff the plan".
 
@@ -742,6 +760,7 @@ First key in the file is `"$schema"`, pointing at `https://github.com/vintasoftw
 | `gates.<id>` | The checks a phase must pass, as **shell commands run in the phase's lane** — the project's real typecheck / test / lint invocations, not an agent and not prose. **Declare only what the project does not already supply** (see "What the project already says"): a gate the project configures by type is available under the type's name without an entry here, and an entry with `"type"` overrides just the fields it sets. **An entry that overrides a project gate must carry `"type"`** — `{ "type": "test", "requires": ["test-suite"] }`. Without `type`, `{ "requires": [...] }` is a new gate with no `cmd`, and the schema rejects it. Give a slow plan-specific gate `requires` naming the pool it contends for, and a `timeout_s` that is generous rather than tight. |
 | `chores.<id>` | Agent turns a phase runs once its gates are green. **Always emit the `review` and `deslop` chores below unless `maestro.chores.review` / `maestro.chores.deslop` already declare them** — `review` is the phase's code review (see "The review chore") and `deslop` the comment-hygiene pass, and without them a maestro run has neither. Add another only when the plan genuinely needs one (a changelog entry, a translation extraction); a chore is a model turn per phase, so each one has to earn it. |
 | `chores.review-canvas` | **Emit only when `.vinta-ai-workflows.yaml` has `integrations.pr-review-canvas: enabled`.** An `after_pr` chore: maestro runs it once each phase's PR is open, and it posts a review canvas on that PR. Emit it exactly as shown under "The review-canvas chore" below. Never emit it when the integration is `disabled` or absent. The skill it names is installed only when the integration is enabled. |
+| `chores.dev-desk-check` | **Emit only when `.vinta-ai-workflows.yaml` has `foundation_skills.dev-desk-check: enabled` and `run_options.dev-desk-check.per_phase` is not `false`, and at least one phase is marked `**Desk check**: yes`.** An `after_review` chore that walks the phase's changed screens in a browser. Emit it exactly as shown under "The dev-desk-check chore" below. **Never put it in `defaults.chores`**: only the marked phases name it, through `nodes[].extra_chores`. |
 | `codegen.<id>` | The project's generators — the commands that write files other files determine: the OpenAPI schema, the API client generated from it, a route tree, a GraphQL schema — plus a formatter a pre-commit hook would otherwise run. `{ "cmd": "<the command>", "inputs": [<globs it reads>], "outputs": [<globs it writes>], "after": [<steps first>] }`, and `"format": true` with `{changed_files}` in `cmd` for a formatter. **Omit the whole key when `maestro.codegen` already declares them**, and declare one here only when this plan adds a generator. See "Generated files and append-only registries". |
 | `append_only` | Files every phase only appends entries to — DI containers, URL route lists, notification-kind registries, beat schedules — as gitattributes patterns. **Omit when `maestro.append_only` already lists them**; a list here *replaces* the project's. See "Generated files and append-only registries". |
 | `defaults.chores` | `["review", "deslop"]`, plus `"review-canvas"` when that chore is emitted — or **omit the key** when `maestro.defaults.chores` already names the same list. The chores every phase runs unless it names its own. **Never write `"chores": []` to mean "the project's"**: an empty list *replaces* the project's list with nothing, and the run then runs no chore at all. |
@@ -751,6 +770,7 @@ First key in the file is `"$schema"`, pointing at `https://github.com/vintasoftw
 | `defaults.verify_gates` / `defaults.base_gates` | **Omit** — both default to `full`: a phase runs its gates' full commands once its review approves, and a multi-dependency phase's merged base is gated before it starts. Set `verify_gates: scoped` or `base_gates: off` only when the human says the suite is too slow for it, and say so in the plan. |
 | `defaults.gates` | The gate ids every phase runs. **Omit the key** when `maestro.defaults.gates` is already the list this plan wants; set it when most phases share a list the project does not name. A node with no `gates` key takes it. **Never `[]`**: that is a run with no gates. |
 | `nodes[].chores` | **Omit the key** on almost every phase — absent means the run-wide default. Name a list only to give one phase a different set, and `[]` only to deliberately opt one phase out. A list *replaces* the default rather than adding to it; `[]` is "no chores", never "the default". |
+| `nodes[].extra_chores` | `["dev-desk-check"]` on every phase marked `**Desk check**: yes` when `chores.dev-desk-check` is emitted; **omit the key** on every other phase. Unlike `chores`, it adds to the run-wide list instead of replacing it, so the phase still runs `review` and `deslop`. |
 | `nodes[]` | One per phase, in plan order. |
 | `nodes[].id` | `p` + the phase number, lowercased: `Phase 1` → `p1`, `Phase 4a` → `p4a`, `Phase 1b` → `p1b`. |
 | `nodes[].name` | The phase title without its `Phase N —` prefix. |
@@ -916,6 +936,21 @@ Emit this chore only when `.vinta-ai-workflows.yaml` has `integrations.pr-review
 ```
 
 `--data-dir .pr-review` is relative to the lane: a lane agent may write only inside its own worktree, and the tool's default data directory resolves to the main checkout, so every phase's canvas chore was refused and fell back to a scratch directory. `"when": "after_pr"` is what makes this work. Maestro runs the chore at the end of `integrate`, once the PR is open, and tells the agent the PR's URL and number. When no PR opened, it skips the chore. Do not give it `on_failure: "fail"`; maestro refuses that for an `after_pr` chore, because the phase is already merged. The integration never changes how the plan's phases are written, so the worked example below leaves this chore out.
+
+### The dev-desk-check chore
+
+Emit this chore only when `.vinta-ai-workflows.yaml` has `foundation_skills.dev-desk-check: enabled`, `run_options.dev-desk-check.per_phase` is not `false`, and at least one phase is marked `**Desk check**: yes`. Then give each of those phases `"extra_chores": ["dev-desk-check"]`, and leave `defaults.chores` alone:
+
+```json
+"dev-desk-check": {
+  "skill": "dev-desk-check",
+  "when": "after_review",
+  "prompt": "Run the dev-desk-check skill in phase mode over this phase: the `local` environment served from this worktree, this phase's diff as the plan source, and its Acceptance and Desk check lines as the expected outcome. Never walk an app served from another checkout. When this worktree cannot serve its own app, report the desk check as blocked and change nothing. Then fix the Blocker and Major findings this phase's diff caused, walk those surfaces again, and commit the fixes. Report every other finding without fixing it. Keep the report and screenshots in the skill's report directory, which is gitignored, and end with the skill's `Desk check:` line.",
+  "description": "A browser desk check of the screens this phase changed, on the phases the plan marked for one."
+}
+```
+
+`"when": "after_review"` runs it once the phase's review approved, on the implementer's own session, before the gates run again on the final tree. A fix the desk check prompts is gated like any other. Leave out `on_failure`: a desk check that could not run (no browser tool, the app not served from the lane) is journalled and the phase continues, which is the right trade for a pass that depends on a running app. The worked example below leaves this chore out.
 
 ### Worked example
 
@@ -1408,6 +1443,7 @@ When in doubt, model the plan after a recent example under `ai-plans/` — look 
 - [ ] **Nothing copied from `.vinta-ai-workflows.yaml`.** Gates the project supplies are referenced by type name or declared with `"type"` and only the overriding fields (never a `requires`-only entry without `"type"`); pools, chores, `project` and `defaults` the project already declares are not repeated — and not replaced with `[]`.
 - [ ] `review` (with `"when": "review"`) and `deslop` are declared and named in `defaults.chores`, in that order — here, or by the project's `maestro:` section — so every phase is reviewed once its gates are green and gets the comment pass after the review approves. No node carries its own `chores` unless that phase genuinely needs a different set.
 - [ ] `chores.review-canvas` (with `"when": "after_pr"`) is declared and in `defaults.chores` **if and only if** `.vinta-ai-workflows.yaml` has `integrations.pr-review-canvas: enabled`.
+- [ ] When `foundation_skills.dev-desk-check: enabled`, every phase carries a **Desk check** line judged by "Which phases get a desk check". When `run_options.dev-desk-check.per_phase` is also not `false`: `chores.dev-desk-check` (with `"when": "after_review"`) is declared, every phase marked `yes` carries `"extra_chores": ["dev-desk-check"]`, no other node does, and `defaults.chores` does not name it.
 - [ ] `pipelines` is omitted — `defaults.pipeline: standard-phase` is enough, and the executor supplies it.
 - [ ] **Validated with `vinta-ai-maestro validate --json`, exit `0`**, when maestro is installed, and again after every edit made during review. When it is not installed, the final message says the workflow was checked against its `$schema` only, and nothing was installed.
 - [ ] **Review offered** with `AskUserQuestion` (review page / in chat / done for now). On the review page: the URL went to the human and nowhere else, every sent comment got an answer on its own thread, and the loop ended on `approved` or on the human stopping it, with the page's server stopped. The `.review.json` beside the plan was written only by `review reply` and the page.
