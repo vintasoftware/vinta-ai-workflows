@@ -1,0 +1,26 @@
+# `per_phase` is a switch, not a list of phases: which phases get a desk check
+# is the plan's judgement (each phase's Desk check line), never the config's.
+schema_version: 1
+vinta_ai_workflows_version: 0.11.0
+project:
+  name: acme
+  default_branch: main
+  code_host: github
+  stack_summary: pnpm + Vite + React 19
+  ai_plans_dir: ai-plans
+commands:
+  lint: pnpm lint
+  test_unit: pnpm test
+policies:
+  pr_creation: agents-create
+  ai_coauthor: allowed
+  commit_style: conventional
+  stage_pattern: git add <paths>
+vendors: [claude]
+foundation_skills:
+  dev-desk-check: enabled
+foundation_agents:
+  implementer: enabled
+run_options:
+  dev-desk-check:
+    per_phase: [p1, p3]

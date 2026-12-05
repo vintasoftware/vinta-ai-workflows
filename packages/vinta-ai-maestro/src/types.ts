@@ -681,6 +681,16 @@ export const NodeSchema = z.strictObject({
         '— replaces it. Merging instead would leave no way to skip a run-wide chore on the one ' +
         'phase it makes no sense for.',
     ),
+  extra_chores: z
+    .array(Id)
+    .optional()
+    .describe(
+      'Chores this phase runs on top of the list `chores` resolves to, after it and in this ' +
+        'order. For a chore the plan judged only some phases need — a browser desk check on ' +
+        'the phases that change what a user sees — without restating the run-wide list on ' +
+        'each of them, which is how a phase ends up quietly missing one. An id the resolved ' +
+        'list already names runs once.',
+    ),
   harness: z.enum(HARNESS_IDS).optional().describe('Overrides defaults.harness.'),
   model: z
     .string()

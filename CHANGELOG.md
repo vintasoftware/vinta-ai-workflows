@@ -11,6 +11,112 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`nodes[].extra_chores` in `workflow.v1`.** A phase may name chores it runs
+  *on top of* the list `chores` / `defaults.chores` resolves to, instead of
+  replacing it. For a chore the plan judged only some phases need — the
+  `dev-desk-check` browser pass on the phases that change what a user sees —
+  without restating the run-wide list on each of them. Additive; maestro
+  validates the ids like `chores`, and the coordinator may not drop one.
+
+- **Two new opt-in foundation skills for browser QA: `dev-desk-check` and
+  `qa-review`.** Every QA path in this package was Playwright-shaped:
+  `create-qa-use-cases` generates a human checklist that nothing executes, and
+  `run_options.run_e2e` defaults off because the suite is slow. These two drive
+  a real browser through the app as a user, judge what renders, and produce
+  evidence someone who wasn't there can trust.
+
+  `dev-desk-check` is the engineer path: it takes a plan from the branch diff (vs
+  the PR's real base, resolved per `project.code_host` — "no PR" and "the CLI
+  failed" are different answers, and only the first falls back to the default
+  branch), from ids in the project's QA use-cases doc, or from a ticket. It
+  preflights services → frontend → backend, enforces the project's
+  per-environment write policy before the browser opens, keeps an incremental
+  write ledger with a reversal recorded per entry, and writes a report plus a
+  PR `Q.A.` section. Template-rendered from
+  `vinta-derive-skills/resources/dev-desk-check-template.md`. It hand-rolls no
+  browser tooling: with no browser skill or MCP in the harness it says so and
+  stops.
+
+  `qa-review` is the portable path for product managers and designers: the same
+  walk and the same report shape with git, diffs, dev servers, service probes,
+  PR edits and database access stripped out. It renders **self-contained** — no
+  relative links, no repo-dependent commands — so an engineer hands over the
+  single `SKILL.md` and it works with no checkout. Stable facts are inlined
+  (environment addresses, account role, design source, who to ask when
+  blocked); the QA use-cases doc deliberately is not, because a snapshot of a
+  checklist the repo keeps updating is worse than no snapshot. From
+  `vinta-derive-skills/resources/qa-review-template.md`.
+
+- **New `foundation_skills` enum entries `dev-desk-check` and `qa-review`** in
+  `schemas/vinta-ai-workflows-config.v1.schema.json`. They are **independent**
+  opt-ins — a project can take the engineer path alone, the review path alone,
+  or both — and both render from one shared config block.
+
+- **New `skills.dev-desk-check` config block**, read by both skills. Guard rails
+  are data, not prose: `environments.<name>` carries `base_url`, optional
+  `api_url` / `api_health_path`, an opt-in-by-absence `frontend_start` (no key
+  means probe and stop — a second dev server on an occupied port silently
+  invalidates a run), a required `writes` policy (`free` / `confirm` /
+  `forbidden`), a `data_sensitivity` level (`none` / `client` / `phi`), and an
+  optional `edge_proxy` that suppresses the `curl` preflight for environments
+  behind a WAF that answers non-browser traffic with a 403. Alongside it:
+  optional `services[]` (read-only time-bounded probes, `required` verdict,
+  local-only `start`), `auth` (manual login only — the agent can never type a
+  password — with account roles and **pointers to** where credentials live,
+  never credentials), `feature_flags`, `design_source`, `use_cases_path`,
+  `report_dir` and `escalation_contact`. Absent optional blocks strip their
+  region from the rendered body rather than shipping it empty.
+
+  `data_sensitivity` drives evidence handling, not just writes: `client` keeps
+  screenshots in the gitignored `report_dir` and off PRs and design tools;
+  `phi` additionally restricts the report and the write ledger to opaque ids
+  and removes the shareable-Artifact deliverable entirely, because publishing
+  to hosted storage would move records outside the managed platform's access
+  controls and audit logging.
+
+- **`dev-desk-check` runs per phase by default.** `plan-feature` judges each
+  phase at plan time and writes a `**Desk check**: yes — <what to walk>` /
+  `no — <why>` line. A phase is marked `yes` when a user can reach its change
+  through the browser from the `local` environment, end to end. `implement-plan`
+  runs the skill in a new **phase mode** after each marked phase's review, asks
+  about it at Step 0 (question g), and has the implementer fix the Blocker and
+  Major findings the phase's own diff caused. In a `vinta-ai-maestro` run,
+  `plan-feature` emits an `after_review` `dev-desk-check` chore and puts it on
+  the marked nodes' `extra_chores` only. Phase mode walks only the app served
+  from the phase's own worktree. It never walks a sibling checkout's dev
+  server, and it treats `writes: confirm` as `forbidden`, because nobody is
+  there to authorise a write. Bootstrap now recommends `dev-desk-check` by
+  default for any project with a user-facing frontend. `qa-review` stays
+  opt-in.
+
+- **New `run_options.dev-desk-check.per_phase`** (default `true`). Set `false`
+  to keep the skill for manual runs. Plans still carry their **Desk check**
+  lines, but no chore is emitted and `implement-plan`'s Step 0 question
+  defaults to no.
+
+- **New `run_options.dev-desk-check` block** — `per_phase`, `screenshots`, `scope`
+  (`diff` / `use-cases` / `description`), `browser`, `dry_run`. Read by both
+  skills; `qa-review` ignores what has no meaning without a checkout.
+
+- **Two new `vinta-bootstrap-ai-tools` interview questions** in the **Optional
+  foundation skills** group (now ten, up from eight), plus one shared block of
+  config follow-ups asked once when either skill is enabled: environments,
+  per-environment write policy and data sensitivity, edge proxies, backing
+  services, auth account pointers, feature-flag system, design source,
+  escalation contact, and per-run defaults.
+
+- **Sixteen new `vinta-derive-skills` placeholders** (`{{QA_*}}`) documented in
+  its placeholder table, plus a `qa-review`-specific **portability check** run
+  before the render is saved: it greps the output for relative links and
+  repo-dependent commands, because a config value spliced into a block can
+  break portability even when the template is clean.
+
+- **`vinta-update-project-skills` now flags `qa-review` for re-render on a
+  config change**, not only on a template change. Its body inlines facts its
+  holder cannot look up, so a changed `skills.dev-desk-check` makes the shipped
+  copy stale; the render carries a generation date and source commit to compare
+  against.
+
 - **Maestro pairs with phones and tablets (SPEC §25).** `vinta-ai-maestro ui
   --announce` publishes the daemon on the local network as
   `_vinta-maestro._tcp` and binds `0.0.0.0`, and `--pair` prints a pairing QR
