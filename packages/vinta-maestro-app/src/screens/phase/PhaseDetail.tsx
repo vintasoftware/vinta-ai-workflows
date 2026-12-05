@@ -59,6 +59,8 @@ const SETTLED_MS = 30_000
 const CHANGES_MS = 20_000
 /** Transcript rows drawn at first; earlier ones on request. A phone has no use for 500 at once. */
 const TRANSCRIPT_PAGE = 40
+/** The longest answer, in characters, that still reads on a button half a phone wide. */
+const SHORT_CHOICE = 14
 const NO_ASK: AgentAsk = { source: 'report', questions: [] }
 
 const ANSWERED_ELSEWHERE: NoticeState = {
@@ -293,10 +295,12 @@ export function PhaseDetail({ runId, nodeId, stream, layout }: { readonly runId:
         )
       } else if (question.kind === 'choice' && (question.choices ?? []).length > 0) {
         const choices = question.choices ?? []
+        // Side by side only when both fit on one line of half a phone; otherwise one per row, wrapping.
+        const beside = choices.length === 2 && choices.every((choice) => choice.length <= SHORT_CHOICE)
         footer = (
-          <View style={{ flexDirection: choices.length === 2 ? 'row' : 'column', gap: 8 }}>
+          <View style={{ flexDirection: beside ? 'row' : 'column', gap: 8 }}>
             {choices.map((choice, i) => (
-              <Button key={choice} title={choice} size="lg" flex={choices.length === 2} variant={i === 0 ? 'primary' : 'outline'} disabled={readOnly || busy} onPress={() => void act({ op: 'answer', body: { answer: choice } }, `Answered “${choice}”. The phase resumes.`)} />
+              <Button key={choice} title={choice} size="lg" flex={beside} wrap={!beside} variant={i === 0 ? 'primary' : 'outline'} disabled={readOnly || busy} onPress={() => void act({ op: 'answer', body: { answer: choice } }, `Answered “${choice}”. The phase resumes.`)} />
             ))}
           </View>
         )

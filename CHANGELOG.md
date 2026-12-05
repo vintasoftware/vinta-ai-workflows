@@ -433,6 +433,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   A path, a URL or a command with no space in it now wraps inside a project
   check line, an error message and the page heading instead of being cut off
   at the edge.
+- **The mobile app shows a long answer in full.** A phase question with two
+  choices put them side by side on one line each, so a long choice was cut
+  with an ellipsis and could not be read. Two short choices still sit side by
+  side; otherwise each gets its own row and wraps. A long value on the right
+  of a list row, such as a daemon's address or a model id, now wraps instead
+  of squeezing the row's title, and a long tool name in a transcript leaves
+  room for what the tool ran on.
 - **A plan may cite any part of its architecture.** A plan session built from
   an architecture failed its check when a phase's **Architecture** line named
   a risk or a diagram, reporting an id "the architecture does not have" when it
