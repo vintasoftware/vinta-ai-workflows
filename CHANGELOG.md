@@ -426,6 +426,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Maestro Desktop keeps long paths and messages inside their card.** A long
+  project path made the Projects table scroll sideways and pushed its Open
+  button out of view; the name and path now shorten with an ellipsis and show
+  in full on hover, and so does a long project name on a "Waiting on you" row.
+  A path, a URL or a command with no space in it now wraps inside a project
+  check line, an error message and the page heading instead of being cut off
+  at the edge.
 - **A plan may cite any part of its architecture.** A plan session built from
   an architecture failed its check when a phase's **Architecture** line named
   a risk or a diagram, reporting an id "the architecture does not have" when it
