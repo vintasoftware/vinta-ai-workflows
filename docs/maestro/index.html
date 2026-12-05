@@ -51,14 +51,18 @@
     .ph-h { padding: 10px 18px 8px; }
     .ph-h h3 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
     .ph-h span { font-size: 11.5px; color: var(--ds-muted); }
-    .ph-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 8px; padding: 4px 14px; }
+    .ph-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 8px; padding: 4px 14px;
+      /* A long list runs under the tab bar as a scrolling one would, instead of squeezing its cards. */
+      -webkit-mask-image: linear-gradient(#000 calc(100% - 30px), transparent); mask-image: linear-gradient(#000 calc(100% - 30px), transparent); }
+    .ph-list > * { flex: none; }
     .ph-group { margin-top: 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ds-muted); }
     .ph-item { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--ds-border); background: var(--ds-card); transition: border-color .3s, box-shadow .3s; }
     .ph-item .top { display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: var(--ds-muted); }
     .ph-item p { margin: 6px 0 0; line-height: 1.4; }
     .ph-item p.idle { margin: 0; color: var(--ds-muted); }
-    .ph-item .acts { display: flex; gap: 6px; margin-top: 9px; }
-    .ph-item .acts b, .ph-item .acts span { display: grid; place-items: center; height: 28px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+    /* One answer per row, as a phone lays options out: two side by side do not fit the card. */
+    .ph-item .acts { display: grid; gap: 6px; margin-top: 9px; }
+    .ph-item .acts b, .ph-item .acts span { display: grid; place-items: center; min-height: 30px; padding: 4px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 500; text-align: center; }
     .ph-item .acts b { background: var(--ds-primary); color: var(--ds-primary-fg); }
     .ph-item .acts span { border: 1px solid var(--ds-input); }
     #phone-q .asking, #phone-q .answered { display: none; }
@@ -81,7 +85,10 @@
     .desk-side .proj i { width: 7px; height: 7px; border-radius: 50%; background: var(--t-idle); }
     .desk-side .proj i.ok { background: var(--t-ok); }
     .desk-side .proj small { grid-column: 2; font-size: 11px; color: var(--ds-muted); }
-    .desk-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px; }
+    .desk-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px; container-type: inline-size; }
+    /* Beside the copy the window is narrow: the table gives up its last column rather than run past the edge. */
+    @container (max-width: 400px) { .desk .roster th:nth-child(4), .desk .roster td:nth-child(4) { display: none; } }
+    @container (max-width: 300px) { .desk .roster th:nth-child(3), .desk .roster td:nth-child(3) { display: none; } }
     .desk-main h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
     .wait-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--ds-border); background: var(--ds-card); }
     .wait-item div { display: grid; min-width: 0; }
@@ -307,6 +314,8 @@
     @media (max-width: 480px) {
       .app-nav { gap: 10px; font-size: 12px; }
       .ph-actions .ob:nth-child(n+5) { display: none; }
+      /* On a phone the roster keeps the node and its status: the row's Open link ran past the card. */
+      .panel-card .roster th:nth-child(2), .panel-card .roster td:nth-child(2), .panel-card .roster th:nth-child(6), .panel-card .roster td:nth-child(6) { display: none; }
       .dagcard { height: 260px; }
     }
   </style>
