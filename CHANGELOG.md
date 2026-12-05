@@ -412,6 +412,18 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `vinta-ai-maestro` from the project's devDependencies if the tab was its only
   use. Maestro's prototype session accepts either import until then.
 
+### Removed
+
+- **`thermo-nuclear-code-quality-review` foundation skill.** The opt-in deep audit is gone;
+  `thermo-nuclear-review-loop` replaces it. The loop always ships, carries the
+  same structural-simplification standard, fixes what it finds, and runs by
+  name over any commit, branch or range. The bootstrap interview no longer
+  asks about the audit, and `vinta-derive-skills` no longer copies it.
+  `foundation_skills.thermo-nuclear-code-quality-review` stays in the config schema as a deprecated,
+  ignored key, so existing configs still validate. `vinta-sync-ai-tools` has
+  a one-time migration that offers to delete the installed skill and the key,
+  or to keep the directory as a skill the project owns.
+
 ### Fixed
 
 - **A plan may cite any part of its architecture.** A plan session built from
