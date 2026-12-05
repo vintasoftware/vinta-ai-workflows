@@ -433,6 +433,16 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   breaks inside such a word when it has no other way to fit. A status chip or
   an option tag that is too long for its row is cut with an ellipsis and shows
   its full text on hover.
+- **A long path in an answer option stays inside its button.** On an agent's
+  question in maestro's page, an option whose label or description was one long
+  word with no break in it, such as a file path or an identifier, ran past the
+  option's button and over the one beside it. It now wraps inside the button.
+- **Each answer option gets its own row where there is no room for two.** The
+  options of an interview decision and of an agent's question went two to a
+  row by the window's width, so they stayed side by side and cramped in a
+  narrow column of a wide window: an interview beside its outline and chat, or
+  a question in a narrow panel. They now go two to a row only when their own
+  column is wide enough, and one to a row otherwise, as on a phone.
 - **A plan may cite any part of its architecture.** A plan session built from
   an architecture failed its check when a phase's **Architecture** line named
   a risk or a diagram, reporting an id "the architecture does not have" when it
