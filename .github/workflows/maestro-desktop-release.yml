@@ -197,9 +197,6 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           FEATURES: ${{ steps.config.outputs.features }}
           BUNDLES: ${{ matrix.bundles }}
-          # linuxdeploy's bundled `strip` predates the `.relr.dyn` sections in
-          # the staged Node and native modules, and fails the AppImage on them.
-          NO_STRIP: ${{ runner.os == 'Linux' && 'true' || '' }}
         run: |
           # A secret that is not configured still arrives, as an empty string,
           # and Tauri reads a set-but-empty variable as a value: an empty
@@ -207,7 +204,7 @@ jobs:
           # fail the unsigned macOS build. Absent means absent.
           for var in APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID \
                      TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
-                     AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID NO_STRIP; do
+                     AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID; do
             if [ -z "${!var:-}" ]; then unset "$var"; fi
           done
           # `--verbose`: a bundler failure otherwise reads only "failed to run
