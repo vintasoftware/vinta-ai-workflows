@@ -12,6 +12,15 @@ body,
   height: 100%;
 }
 
+/*
+ * Paths, commands and error text reach this window from the project and from maestro, and a path or
+ * a URL is one long word. `anywhere` rather than `break-word`: only it lets a flex child shrink
+ * below its longest word, so the text wraps inside its card instead of running past it.
+ */
+body {
+  overflow-wrap: anywhere;
+}
+
 /* A desktop app's chrome isn't selectable text; its content is. */
 [data-app-chrome] {
   -webkit-user-select: none;

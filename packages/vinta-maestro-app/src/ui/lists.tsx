@@ -134,7 +134,8 @@ const styles = StyleSheet.create({
   row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
   leading: { alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0, gap: 2 },
-  trailing: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // Capped, so a long value (an address, a model id) wraps inside it instead of squeezing the title to nothing.
+  trailing: { flexShrink: 0, maxWidth: '60%', flexDirection: 'row', alignItems: 'center', gap: 8 },
   trailingUnder: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4 },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
   skeletonDot: { width: 36, height: 36, borderRadius: 18 },

@@ -24,11 +24,13 @@ export interface ButtonProps {
   readonly style?: StyleProp<ViewStyle>
   /** Grows to fill a row. */
   readonly flex?: boolean
+  /** For a title someone else wrote, such as an answer to pick: it wraps and the button grows, instead of one line cut short. */
+  readonly wrap?: boolean
   readonly accessibilityHint?: string
   readonly testID?: string
 }
 
-export function Button({ title, onPress, variant = 'primary', size = 'md', icon, disabled = false, loading = false, style, flex = false, accessibilityHint, testID }: ButtonProps) {
+export function Button({ title, onPress, variant = 'primary', size = 'md', icon, disabled = false, loading = false, style, flex = false, wrap = false, accessibilityHint, testID }: ButtonProps) {
   const { colors, radius } = useTheme()
   const palette: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
     primary: { bg: colors.primary, fg: colors.primaryForeground },
@@ -55,8 +57,8 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', icon,
       }}
       style={({ pressed }) => [
         styles.button,
+        wrap ? { minHeight: height, paddingVertical: 10 } : { height },
         {
-          height,
           backgroundColor: bg,
           borderRadius: size === 'lg' ? radius + 4 : radius,
           paddingHorizontal: size === 'sm' ? 12 : 18,
@@ -68,7 +70,7 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', icon,
       ]}
     >
       {loading ? <ActivityIndicator color={fg} /> : icon !== undefined ? <Icon name={icon} size={18} color={fg} /> : null}
-      <Text variant={size === 'lg' ? 'headline' : 'subhead'} weight="600" style={{ color: fg }} numberOfLines={1}>
+      <Text variant={size === 'lg' ? 'headline' : 'subhead'} weight="600" align={wrap ? 'center' : undefined} style={[{ color: fg }, wrap && { flexShrink: 1 }]} numberOfLines={wrap ? undefined : 1}>
         {title}
       </Text>
     </Pressable>

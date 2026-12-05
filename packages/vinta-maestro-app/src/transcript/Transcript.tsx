@@ -133,7 +133,7 @@ function Entry({ row }: { readonly row: Row }) {
         style={styles.toolHead}
       >
         <Icon name={icon} size={15} color={colors.mutedForeground} />
-        <Text variant="footnote" weight="600" color={row.shape === 'thinking' ? 'muted' : 'foreground'}>
+        <Text variant="footnote" weight="600" color={row.shape === 'thinking' ? 'muted' : 'foreground'} numberOfLines={open ? undefined : 1} style={styles.toolLabel}>
           {label}
         </Text>
         <Text variant="footnote" color="muted" numberOfLines={open ? undefined : 1} style={{ flex: 1 }}>
@@ -182,5 +182,7 @@ const styles = StyleSheet.create({
   band: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 6 },
   bandLine: { height: StyleSheet.hairlineWidth, flexGrow: 1 },
   tool: { paddingHorizontal: 12, paddingVertical: 8 },
+  // Leaves the target beside it room when a tool's name is long.
+  toolLabel: { flexShrink: 1, maxWidth: '60%' },
   toolHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
 })

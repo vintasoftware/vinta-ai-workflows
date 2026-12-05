@@ -87,7 +87,9 @@ export function Home({
                   <span className="text-sm font-medium">{itemTitle(item)}</span>
                   <span className="truncate font-mono text-xs text-muted-foreground">{itemRef(item)}</span>
                 </span>
-                <Badge variant="outline">{project.projectName}</Badge>
+                <Badge variant="outline" className="max-w-40" title={project.projectName}>
+                  <span className="min-w-0 truncate">{project.projectName}</span>
+                </Badge>
                 <span className="w-14 shrink-0 text-right text-xs text-muted-foreground">{age(item.since)}</span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </button>
@@ -117,10 +119,11 @@ export function Home({
             <TableBody>
               {projects.map((project) => (
                 <TableRow key={project.id}>
-                  <TableCell className="pl-4">
-                    <button type="button" className="flex flex-col text-left" onClick={() => onSelect(project.id)}>
-                      <span className="font-medium">{project.name}</span>
-                      <span className="font-mono text-xs text-muted-foreground">{project.path}</span>
+                  {/* `w-full max-w-0`: the cell takes the width the other columns leave, and its text truncates to it. */}
+                  <TableCell className="w-full max-w-0 pl-4">
+                    <button type="button" className="flex w-full min-w-0 flex-col text-left" title={project.path} onClick={() => onSelect(project.id)}>
+                      <span className="truncate font-medium">{project.name}</span>
+                      <span className="truncate font-mono text-xs text-muted-foreground">{project.path}</span>
                     </button>
                   </TableCell>
                   <TableCell>
