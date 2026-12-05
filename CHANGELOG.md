@@ -426,6 +426,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Long paths, URLs and identifiers stay inside their card.** Across
+  maestro's pages, a word with no space in it, such as a file path, a URL, a
+  branch name or a class name, ran past the card, panel or message it was in,
+  and on a phone it made the whole interview page scroll sideways. Text now
+  breaks inside such a word when it has no other way to fit. A status chip or
+  an option tag that is too long for its row is cut with an ellipsis and shows
+  its full text on hover.
 - **A plan may cite any part of its architecture.** A plan session built from
   an architecture failed its check when a phase's **Architecture** line named
   a risk or a diagram, reporting an id "the architecture does not have" when it
