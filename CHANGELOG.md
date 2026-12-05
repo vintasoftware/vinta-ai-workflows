@@ -426,6 +426,10 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The mobile app's wordmark is no longer drawn as a button.** On iOS and
+  iPadOS 26 the Vinta AI Maestro wordmark at the top of each tab sat on a
+  Liquid Glass capsule, as a button does, though it does nothing when tapped.
+  It is now the plain wordmark.
 - **Maestro Desktop keeps long paths and messages inside their card.** A long
   project path made the Projects table scroll sideways and pushed its Open
   button out of view; the name and path now shorten with an ellipsis and show
