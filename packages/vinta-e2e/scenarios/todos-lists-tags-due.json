@@ -83,7 +83,7 @@
     { "do": "click", "target": { "role": "button", "name": "Add todo", "exact": true } },
     { "do": "expect", "target": { "text": "Pay the contractor", "exact": true } },
     { "do": "caption", "text": "Sort by due date: the overdue todo comes first" },
-    { "do": "click", "target": { "text": "Sort by due date", "exact": true } },
+    { "do": "click", "target": { "text": "/^Sort by due date(?!:)/" } },
     { "do": "caption", "text": "Filter by a tag" },
     { "do": "click", "target": { "label": "Filter by billing", "exact": true } },
     { "do": "expect", "target": { "text": "Review the contract", "exact": true }, "state": "hidden" },
