@@ -1,6 +1,6 @@
 {
   "name": "vinta-ai-maestro-desktop",
-  "version": "0.11.0-alpha001",
+  "version": "0.11.0-alpha002",
   "private": true,
   "description": "Maestro Desktop: one app per computer that supervises a vinta-ai-maestro ui per open project, lists what is waiting on you across them, and raises native notifications. Tauri 2 with a bundled Node.",
   "type": "module",

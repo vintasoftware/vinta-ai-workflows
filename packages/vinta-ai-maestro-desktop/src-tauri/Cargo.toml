@@ -1,6 +1,6 @@
 [package]
 name = "vinta-ai-maestro-desktop"
-version = "0.11.0-alpha001"
+version = "0.11.0-alpha002"
 description = "Maestro Desktop: one app for many projects, each served by its own vinta-ai-maestro ui."
 edition = "2021"
 publish = false
