@@ -32,6 +32,7 @@ import {
   PageHeaderMeta,
   PageHeaderTitle,
 } from 'vinta-design-system/layout'
+import type { ThemePreference } from 'vinta-design-system/lib/theme'
 import { cn } from 'vinta-design-system/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from 'vinta-design-system/ui/alert'
 import { Button } from 'vinta-design-system/ui/button'
@@ -56,6 +57,7 @@ import { HostedInterview } from './Interview.tsx'
 import { Prose } from './Markdown.tsx'
 import { EmptyNote, ErrorNote, Panel } from './Panel.tsx'
 import type { Tone } from './status.ts'
+import { useThemePreference } from './theme.tsx'
 import { SharePanel } from './Share.tsx'
 import { useMedia, useStickyFill } from './sticky-fill.ts'
 import { Transcript } from './Transcript.tsx'
@@ -1117,6 +1119,7 @@ function PrototypePanel({
   readonly busy: boolean
   readonly act: (work: () => Promise<unknown>) => Promise<void>
 }) {
+  const theme = useThemePreference()
   const closed = FINAL.has(session.status)
   const approved = view.approved_at !== null
   const note = closed
@@ -1134,7 +1137,7 @@ function PrototypePanel({
         <div className="flex flex-wrap items-center gap-2">
           {view.server !== null ? (
             <Button asChild>
-              <a href={view.server.entry} target="_blank" rel="noreferrer" data-action="open-prototype">
+              <a href={withViewerTheme(view.server.entry, theme)} target="_blank" rel="noreferrer" data-action="open-prototype">
                 Open prototype
               </a>
             </Button>
@@ -1192,11 +1195,27 @@ const describeReference = (reference: PrototypeReference): string => {
 }
 
 /**
+ * A viewer address with the operator's theme in its query string (§22.3). The
+ * viewer runs on its own origin and cannot read this page's stored theme, so
+ * it is told: prototype-lab 0.6.2 draws its chrome by `?theme=`, and an older
+ * viewer ignores it. The `#/p/…` route stays as it was.
+ */
+export function withViewerTheme(href: string, theme: ThemePreference): string {
+  const url = new URL(href)
+  url.searchParams.set('theme', theme)
+  return url.href
+}
+
+/**
  * The agent's `prototype:` links (§22.4) drive the viewer from its Maestro tab.
  * Here they become links into the running viewer, at the screen and component
  * they name, or plain emphasis when no server runs or they name a comment.
  */
-export function withViewerLinks(text: string, view: Pick<PrototypeView, 'server' | 'slug'>): string {
+export function withViewerLinks(
+  text: string,
+  view: Pick<PrototypeView, 'server' | 'slug'>,
+  theme?: ThemePreference,
+): string {
   return text.replace(/\[([^\]]+)\]\(prototype:([^)\s]*)\)/g, (_match, label: string, target: string) => {
     const params = new URLSearchParams(target.replace(/^\/*\??/, ''))
     const screen = params.get('screen')
@@ -1208,11 +1227,13 @@ export function withViewerLinks(text: string, view: Pick<PrototypeView, 'server'
       .map(encodeURIComponent)
       .join('/')
     const query = component === null || component === '' ? '' : `?component=${encodeURIComponent(component)}`
-    return `[${label}](${view.server.url}/#/p/${path}${query})`
+    const base = theme === undefined ? `${view.server.url}/` : withViewerTheme(`${view.server.url}/`, theme)
+    return `[${label}](${base}#/p/${path}${query})`
   })
 }
 
 function PrototypeChat({ view }: { readonly view: PrototypeView }) {
+  const theme = useThemePreference()
   const { chat } = view
   if (chat.length === 0) return <EmptyNote>No messages yet.</EmptyNote>
   return (
@@ -1227,7 +1248,7 @@ function PrototypeChat({ view }: { readonly view: PrototypeView }) {
             {entry.from === 'agent' ? 'Agent' : 'You'} · {when(entry.at)}
           </div>
           {entry.from === 'agent' ? (
-            <Prose text={withViewerLinks(entry.text, view)} />
+            <Prose text={withViewerLinks(entry.text, view, theme)} />
           ) : (
             <p className="whitespace-pre-wrap text-sm">{entry.text}</p>
           )}

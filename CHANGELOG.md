@@ -130,6 +130,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   out of the page or the viewer still opens in the browser. The viewer's window
   gets no token and no app commands.
 
+- **The prototype viewer follows maestro's theme.** **Open prototype** and the
+  agent's links into the viewer now pass the page's theme (`?theme=light`, `dark`
+  or `system`), so the viewer's chrome matches maestro's in the browser and in
+  Maestro Desktop. The prototype's screens keep the project's own look. This needs
+  `vinta-prototype-lab` 0.6.2 or later; an older viewer ignores the parameter.
+  maestro and `vinta-ai-maestro-tab` now develop against 0.6.2.
+
 - **`vinta-ai-maestro-tab`, the Maestro tab as its own package.** A project that
   prototypes now installs `vinta-prototype-lab` and `vinta-ai-maestro-tab`, a small
   React package with no native modules, instead of `vinta-ai-maestro`:

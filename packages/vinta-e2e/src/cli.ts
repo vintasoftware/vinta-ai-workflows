@@ -409,21 +409,7 @@ async function executeLocked({
     architecture: async () => architectureStage(await context()),
     plan: async () => planStage(await context()),
     async run() {
-      const ctx = await context()
-      await runStage(ctx)
-      if (state.desktop !== undefined)
-        await ctx.recorder.card(
-          [
-            'Desktop setup',
-            'spec',
-            ...(scenario.prototype === null ? [] : ['prototype']),
-            ...(scenario.architecture === null ? [] : ['architecture']),
-            'plan',
-            'built',
-          ].join(' → '),
-          'Every artefact came from an agent; every decision from the scripted person, in Maestro Desktop',
-          4500,
-        )
+      await runStage(await context())
     },
     async verify() {
       const branch = state.run?.branch
@@ -443,6 +429,12 @@ async function executeLocked({
         await maestro.stop()
         maestro = null
       }
+      // The desktop run's app has done its part: the demo is of the built web
+      // app, in the browser, recorded as a segment of its own after the app's.
+      if (desktop !== null) {
+        await desktop.quit().catch(() => {})
+        desktop = null
+      }
       recorder ??= await Recorder.open(videoDir, { headed })
       // A demo re-runs from scratch, so a failed attempt's footage is left out of the walkthrough.
       const attempt = { segment: recorder.segment, from: recorder.elapsed() }
@@ -456,15 +448,17 @@ async function executeLocked({
       } finally {
         save()
       }
+      const inDesktop = state.desktop !== undefined
       await recorder.card(
         [
-          'Spec',
+          inDesktop ? 'Desktop setup' : 'Spec',
+          ...(inDesktop ? ['spec'] : []),
           ...(scenario.prototype === null ? [] : ['prototype']),
           ...(scenario.architecture === null ? [] : ['architecture']),
           'plan',
           'shipped',
         ].join(' → '),
-        'Every artefact came from an agent; every decision from the scripted person, on the page',
+        `Every artefact came from an agent; every decision from the scripted person, ${inDesktop ? 'in Maestro Desktop' : 'on the page'}`,
         4500,
       )
     },
@@ -485,9 +479,7 @@ async function executeLocked({
       if (stage === null) break
       if (
         (stage === 'prototype' && scenario.prototype === null) ||
-        (stage === 'architecture' && scenario.architecture === null) ||
-        // The desktop run never opens a browser, and the built app is a web app.
-        (stage === 'demo' && state.desktop !== undefined)
+        (stage === 'architecture' && scenario.architecture === null)
       ) {
         state.stages[stage] = {
           status: 'skipped',
