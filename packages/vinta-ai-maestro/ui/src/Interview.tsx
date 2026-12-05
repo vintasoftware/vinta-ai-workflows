@@ -613,7 +613,9 @@ function RoundForm({
       data-round={round.round}
       data-readonly={readOnly ? '' : undefined}
     >
-      <div className="grid flex-1 @5xl:grid-cols-[260px_minmax(0,1fr)_340px]">
+      {/* `grid-cols-1` is a column that may shrink: the default one is as wide as its widest
+          unbreakable line, which pushed the whole page past a phone's screen. */}
+      <div className="grid flex-1 grid-cols-1 @5xl:grid-cols-[260px_minmax(0,1fr)_340px]">
         <Rail
           placed={placed}
           draft={draft}
@@ -943,34 +945,38 @@ function DecisionView({
           />
         </VStack>
       ) : (
-        <div
-          role={decision.input.type === 'multi' ? 'group' : 'radiogroup'}
-          aria-label={decision.title}
-          className={cn('grid gap-3 sm:grid-cols-2', waived && 'opacity-50')}
-          data-options
-        >
-          {options.map((option) => (
-            <OptionCard
-              key={option.value}
-              option={option}
-              multi={decision.input.type === 'multi'}
-              selected={answer.values.includes(option.value)}
-              disabled={disabled}
-              client={client}
-              onPick={() => onChange((before) => pick(decision, before, option.value))}
-            />
-          ))}
-          {offersOther(decision) && (
-            <OtherCard
-              label={decision.input.other_label ?? 'Something else'}
-              placeholder={decision.input.other_placeholder ?? 'Describe it'}
-              multi={decision.input.type === 'multi'}
-              value={answer.other}
-              selected={answer.other.trim() !== ''}
-              disabled={disabled}
-              onChange={(other) => onChange((before) => typeOther(decision, before, other))}
-            />
-          )}
+        // Two per row only where the column itself is wide enough for two: on a phone, and beside the
+        // outline and the chat on a mid-sized window, each option gets its own row.
+        <div className="@container">
+          <div
+            role={decision.input.type === 'multi' ? 'group' : 'radiogroup'}
+            aria-label={decision.title}
+            className={cn('grid gap-3 @2xl:grid-cols-2', waived && 'opacity-50')}
+            data-options
+          >
+            {options.map((option) => (
+              <OptionCard
+                key={option.value}
+                option={option}
+                multi={decision.input.type === 'multi'}
+                selected={answer.values.includes(option.value)}
+                disabled={disabled}
+                client={client}
+                onPick={() => onChange((before) => pick(decision, before, option.value))}
+              />
+            ))}
+            {offersOther(decision) && (
+              <OtherCard
+                label={decision.input.other_label ?? 'Something else'}
+                placeholder={decision.input.other_placeholder ?? 'Describe it'}
+                multi={decision.input.type === 'multi'}
+                value={answer.other}
+                selected={answer.other.trim() !== ''}
+                disabled={disabled}
+                onChange={(other) => onChange((before) => typeOther(decision, before, other))}
+              />
+            )}
+          </div>
         </div>
       )}
 
@@ -1041,7 +1047,8 @@ function OptionCard({
 }) {
   const [details, setDetails] = useState(false)
   return (
-    <div className="flex flex-col gap-2" data-option={option.value} data-selected={selected ? '' : undefined}>
+    // `min-w-0` on both cards: a grid item is otherwise at least as wide as its widest badge, which does not wrap.
+    <div className="flex min-w-0 flex-col gap-2" data-option={option.value} data-selected={selected ? '' : undefined}>
       <button
         type="button"
         role={multi ? 'checkbox' : 'radio'}
@@ -1086,8 +1093,8 @@ function OptionCard({
               const label = typeof tag === 'string' ? tag : tag.label
               const tone = typeof tag === 'string' ? 'neutral' : (tag.tone ?? 'neutral')
               return (
-                <Badge key={at} variant={TAG_TONE[tone]}>
-                  {label}
+                <Badge key={at} variant={TAG_TONE[tone]} className="max-w-full" title={label}>
+                  <span className="min-w-0 truncate">{label}</span>
                 </Badge>
               )
             })}
@@ -1139,7 +1146,7 @@ function OtherCard({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-xl border bg-card p-4 shadow-xs transition-[border-color,box-shadow]',
+        'flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-xs transition-[border-color,box-shadow]',
         selected ? 'border-primary ring-[3px] ring-ring/30' : 'hover:border-ring/60',
       )}
       data-option="__other"
