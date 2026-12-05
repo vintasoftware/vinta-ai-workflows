@@ -11,6 +11,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`nodes[].extra_chores` in `workflow.v1`.** A phase may name chores it runs
+  *on top of* the list `chores` / `defaults.chores` resolves to, instead of
+  replacing it. For a chore the plan judged only some phases need — the
+  `dev-desk-check` browser pass on the phases that change what a user sees —
+  without restating the run-wide list on each of them. Additive; maestro
+  validates the ids like `chores`, and the coordinator may not drop one.
+
 - **Two new opt-in foundation skills for browser QA: `dev-desk-check` and
   `qa-review`.** Every QA path in this package was Playwright-shaped:
   `create-qa-use-cases` generates a human checklist that nothing executes, and

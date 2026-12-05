@@ -59,6 +59,30 @@ describe('which chores a node runs', () => {
     expect(choreIdsFor(workflow, node(workflow, 'p1'))).toEqual(['deslop', 'changelog'])
   })
 
+  it('adds extra_chores after the resolved list, once each', () => {
+    const workflow = staffed((doc) => {
+      doc.chores.desk = { prompt: 'Walk the changed screens in a browser.' }
+      doc.defaults.chores = ['deslop']
+      doc.nodes[0].extra_chores = ['desk', 'deslop', 'desk']
+      doc.nodes[1].chores = ['changelog']
+      doc.nodes[1].extra_chores = ['desk']
+    })
+
+    expect(choreIdsFor(workflow, node(workflow, 'p1'))).toEqual(['deslop', 'desk'])
+    expect(choreIdsFor(workflow, node(workflow, 'p2'))).toEqual(['changelog', 'desk'])
+    // A phase that names no extra keeps the run-wide list alone.
+    expect(choreIdsFor(workflow, node(workflow, 'p3'))).toEqual(['deslop'])
+  })
+
+  it('refuses an extra chore nobody declared', () => {
+    const doc = JSON.parse(readFileSync(join(HERE, 'fixtures', 'golden-workflow.json'), 'utf8'))
+    doc.nodes[0].extra_chores = ['desk']
+    const result = parseWorkflow(doc)
+
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(formatIssues(result.issues)).toMatch(/extra_chores.*unknown chore "desk"/)
+  })
+
   it('runs nothing when neither the node nor the defaults name a chore', () => {
     const workflow = staffed(() => {})
 

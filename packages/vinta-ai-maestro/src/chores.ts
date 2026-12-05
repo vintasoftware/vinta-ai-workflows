@@ -13,6 +13,10 @@
  * it makes no sense for, and the plan's author would have to drop it from
  * `defaults` and repeat it on every other node instead.
  *
+ * `node.extra_chores` is the one addition: chores this phase runs after that
+ * list, for a chore the plan judged only some phases need. It adds and never
+ * replaces, so a phase that names one still runs the run-wide list.
+ *
  * An id naming no declared chore is dropped here and refused by `validate.ts`.
  * A resolver that threw would turn an authoring mistake into a phase that dies
  * mid-run, long after the document could have been fixed.
@@ -23,9 +27,11 @@ import type { Chore, ChoreTiming, Node, Workflow } from './types.ts'
 /** The chore ids this node runs, in order, before any of them are resolved. */
 export function choreIdsFor(
   workflow: Pick<Workflow, 'defaults'>,
-  node: Pick<Node, 'chores'>,
+  node: Pick<Node, 'chores' | 'extra_chores'>,
 ): readonly string[] {
-  return node.chores ?? workflow.defaults.chores
+  const base = node.chores ?? workflow.defaults.chores
+  const extra = (node.extra_chores ?? []).filter((id, i, all) => !base.includes(id) && all.indexOf(id) === i)
+  return extra.length === 0 ? base : [...base, ...extra]
 }
 
 /** One resolved chore: its id, so the journal can name it, and its declaration. */
@@ -44,7 +50,7 @@ export interface ResolvedChore {
  */
 export function choresFor(
   workflow: Pick<Workflow, 'defaults' | 'chores'>,
-  node: Pick<Node, 'chores'>,
+  node: Pick<Node, 'chores' | 'extra_chores'>,
   when?: ChoreTiming,
 ): readonly ResolvedChore[] {
   return choreIdsFor(workflow, node).flatMap((id) => {

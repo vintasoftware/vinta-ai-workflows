@@ -1156,6 +1156,15 @@
               "pattern": "^[a-z0-9][a-z0-9-]*$"
             }
           },
+          "extra_chores": {
+            "description": "Chores this phase runs on top of the list `chores` resolves to, after it and in this order. For a chore the plan judged only some phases need — a browser desk check on the phases that change what a user sees — without restating the run-wide list on each of them, which is how a phase ends up quietly missing one. An id the resolved list already names runs once.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            }
+          },
           "harness": {
             "description": "Overrides defaults.harness.",
             "type": "string",

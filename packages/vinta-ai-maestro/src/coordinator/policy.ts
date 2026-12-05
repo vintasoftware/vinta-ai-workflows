@@ -118,6 +118,9 @@ export function coordinatorRefusals(
     for (const chore of dropped(node.chores ?? [], next.chores ?? [])) {
       refuse(['nodes', node.id, 'chores'], `${node.id} may not lose chore "${chore}"`)
     }
+    for (const chore of dropped(node.extra_chores ?? [], next.extra_chores ?? [])) {
+      refuse(['nodes', node.id, 'extra_chores'], `${node.id} may not lose chore "${chore}"`)
+    }
   }
 
   for (const gate of dropped(before.defaults.gates ?? [], after.defaults.gates ?? [])) {

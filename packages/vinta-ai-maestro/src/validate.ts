@@ -137,6 +137,11 @@ export function validateWorkflow(workflow: Workflow, options: ValidateOptions = 
         issues.push({ path: ['nodes', i, 'chores', j], message: `unknown chore "${chore}"` })
       }
     })
+    node.extra_chores?.forEach((chore, j) => {
+      if (!choreIds.has(chore)) {
+        issues.push({ path: ['nodes', i, 'extra_chores', j], message: `unknown chore "${chore}"` })
+      }
+    })
 
     if (node.crew !== undefined) {
       if (!crewIds.has(node.crew)) {
