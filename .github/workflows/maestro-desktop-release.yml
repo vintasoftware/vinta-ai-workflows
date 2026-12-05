@@ -5,8 +5,10 @@ name: maestro-desktop-release
 # It runs from the same release tag that `publish.yml` publishes the
 # npm packages from (desktop plan §3.6: the app, maestro and the skills installer
 # share one version). Per platform it stages Node 22 and maestro into `runtime/`,
-# signs what it can, and builds the installers into a draft GitHub release named
-# after the tag, for a person to read and publish. Everything that needs an
+# signs what it can, builds the installers and attaches them to that tag's
+# GitHub release — the one the `release` skill creates — so the release a person
+# reads carries the app beside the npm packages. When the release does not exist
+# yet it is created as a draft, for a person to read and publish. Everything that needs an
 # account is optional and turns itself off when its secrets are absent; the build
 # then still produces unsigned installers, as workflow artifacts:
 #
@@ -29,7 +31,24 @@ name: maestro-desktop-release
 on:
   push:
     tags: ['[0-9]*']
-  workflow_dispatch: {}
+  # The build, without attaching anything, whenever the pipeline itself changes.
+  # This workflow otherwise only runs on a release tag, which is the worst moment
+  # to learn that it is broken: 0.11.0-alpha002 shipped without installers
+  # because every leg failed there for the first time.
+  pull_request:
+    paths:
+      - '.github/workflows/maestro-desktop-release.yml'
+      - 'packages/vinta-ai-maestro-desktop/scripts/**'
+      - 'packages/vinta-ai-maestro-desktop/src-tauri/tauri.conf.json'
+      - 'scripts/lockstep.mjs'
+  # Rebuilds a release's installers from the chosen ref and attaches them to the
+  # release named by `tag`; without `tag` it only builds (workflow artifacts).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release to attach the installers to, e.g. 0.11.0-alpha002. Must match every manifest on this ref. Empty: build only.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -37,7 +56,7 @@ permissions:
 # Like publish.yml: a release is not cancellable in any useful sense.
 concurrency:
   group: maestro-desktop-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Node 22 for linux-x64 and maestro, as a tarball (an artifact keeps no file modes).
@@ -78,7 +97,7 @@ jobs:
       matrix:
         include:
           - { platform: macos-arm64, os: macos-latest, bundles: 'app,dmg' }
-          - { platform: macos-x64, os: macos-13, bundles: 'app,dmg' }
+          - { platform: macos-x64, os: macos-15-intel, bundles: 'app,dmg' }
           - { platform: windows-x64, os: windows-latest, bundles: 'nsis' }
           - { platform: linux-x64, os: ubuntu-22.04, bundles: 'appimage,deb' }
     defaults:
@@ -110,10 +129,14 @@ jobs:
         working-directory: .
 
       # The tag is the version; every manifest must carry it (desktop plan: lockstep).
+      # `bash`, not the runner's default: on Windows that is PowerShell, which
+      # reads `"$TAG"` as its own (empty) variable, and the check then compared
+      # every manifest against nothing.
       - name: The tag and every manifest agree
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || (inputs.tag || '') != ''
+        shell: bash
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: node scripts/lockstep.mjs check --tag "$TAG"
         working-directory: .
 
@@ -174,8 +197,22 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           FEATURES: ${{ steps.config.outputs.features }}
           BUNDLES: ${{ matrix.bundles }}
+          # linuxdeploy's bundled `strip` predates the `.relr.dyn` sections in
+          # the staged Node and native modules, and fails the AppImage on them.
+          NO_STRIP: ${{ runner.os == 'Linux' && 'true' || '' }}
         run: |
-          args=(build --bundles "$BUNDLES" --config src-tauri/tauri.release.json)
+          # A secret that is not configured still arrives, as an empty string,
+          # and Tauri reads a set-but-empty variable as a value: an empty
+          # APPLE_SIGNING_IDENTITY made it run `codesign` with identity "" and
+          # fail the unsigned macOS build. Absent means absent.
+          for var in APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID \
+                     TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+                     AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID NO_STRIP; do
+            if [ -z "${!var:-}" ]; then unset "$var"; fi
+          done
+          # `--verbose`: a bundler failure otherwise reads only "failed to run
+          # linuxdeploy", with the tool's own output swallowed.
+          args=(build --verbose --bundles "$BUNDLES" --config src-tauri/tauri.release.json)
           if [ -n "$FEATURES" ]; then args+=(--features "$FEATURES"); fi
           pnpm tauri "${args[@]}"
 
@@ -190,14 +227,17 @@ jobs:
             packages/vinta-ai-maestro-desktop/src-tauri/target/release/bundle/**/*.deb
           if-no-files-found: error
 
-  # A draft, so a person reads it before anyone can download it. With the
-  # updater key the uploads include the signed update archives (`.sig` beside
-  # each); writing `latest.json` to the update host is left for when that host
-  # is chosen (see the header).
-  draft:
-    name: draft release
+  # Onto the tag's own release, beside the npm packages it announces. The
+  # `release` skill creates that release right after pushing the tag, long before
+  # the builds finish; if it is missing anyway, a draft takes its place, so a
+  # person still reads it before anyone can download it. With the updater key
+  # the uploads include the signed update archives (`.sig` beside each); writing
+  # `latest.json` to the update host is left for when that host is chosen (see
+  # the header).
+  attach:
+    name: attach to the release
     needs: release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || (inputs.tag || '') != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -207,14 +247,20 @@ jobs:
         with:
           path: installers
           pattern: maestro-desktop-*
-      - name: Draft the release
+      - name: Attach the installers
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          prerelease=""
-          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
-          gh release view "maestro-desktop-$TAG" > /dev/null 2>&1 || \
-            gh release create "maestro-desktop-$TAG" --draft $prerelease --verify-tag=false --target "$GITHUB_SHA" \
-              --title "Maestro Desktop $TAG" --notes "Maestro Desktop $TAG, built from the $TAG release. Same version as vinta-ai-workflows and vinta-ai-maestro."
-          find installers -type f -print0 | xargs -0 gh release upload "maestro-desktop-$TAG" --clobber
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            prerelease=""
+            case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+            gh release create "$TAG" --draft $prerelease --verify-tag \
+              --title "$TAG" --notes "Maestro Desktop installers for $TAG. Same version as vinta-ai-workflows and vinta-ai-maestro."
+          fi
+          find installers -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
+          {
+            echo "### Installers attached to \`${TAG}\`"
+            echo
+            find installers -type f -exec basename {} \; | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"

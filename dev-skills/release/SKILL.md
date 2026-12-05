@@ -152,7 +152,7 @@ git push origin "<new>"
 
 Two consequences worth holding onto:
 
-- **The same tag builds Maestro Desktop.** `.github/workflows/maestro-desktop-release.yml` stages Node 22 and maestro, signs what its secrets allow, and uploads the installers to a **draft** GitHub release named `maestro-desktop-<new>`, marked pre-release for an alpha. Nothing reaches anyone until a person reads that draft and publishes it; say so to the user, with the release's URL once the run is green. Unsigned installers (no Apple or Microsoft secrets yet) are for testing only.
+- **The same tag builds Maestro Desktop.** `.github/workflows/maestro-desktop-release.yml` stages Node 22 and maestro, signs what its secrets allow, and attaches the installers to the `<new>` GitHub release created below (if that release does not exist yet when the builds finish, it creates it as a draft, pre-release for an alpha, for a person to read and publish). Tell the user, with the release's URL once the run is green. A failed leg is re-run with `gh workflow run maestro-desktop-release --ref <branch> -f tag=<new>`. Unsigned installers (no Apple or Microsoft secrets yet) are for testing only.
 - **The tag is the only instruction the registry gets.** The workflow refuses to publish if the tag and any manifest disagree (`lockstep.mjs check --tag`), which is why Step 4 sets them all — but a tag pushed against the wrong commit publishes that commit, and a version number on npm is permanent.
 - **Do not publish by hand afterwards.** The version is already there; a second attempt fails, and a *first* one racing the workflow is how two different tarballs end up claiming one version.
 
@@ -209,7 +209,7 @@ If `latest` currently resolves to a pre-release — which it does on a package w
 7. `git branch --contains <new> | tr -d ' *'` → includes `<release-branch>`. Cheap, and it catches the one failure the count above cannot: a tag created while standing somewhere other than where it was pushed.
 8. `gh release view "<new>" --json isPrerelease,tagName` → exists, and `isPrerelease` is `true` for an alpha and `false` for a stable.
 9. `gh run list --workflow=publish --limit=1` → a run for this tag. **Watch it to completion** rather than assuming: the publish is the only step of a release that cannot be redone, so a failure needs to be read now, while the person who cut it is still here. A green run means all three packages are on the registry under the right dist-tag; `npm view vinta-ai-workflows@<new> version` confirms it independently.
-10. `gh run list --workflow=maestro-desktop-release --limit=1` → a run for this tag; when green, `gh release view "maestro-desktop-<new>" --json isDraft` → `true`. The draft is the user's to publish.
+10. `gh run list --workflow=maestro-desktop-release --limit=1` → a run for this tag; when green, `gh release view "<new>" --json assets --jq '.assets[].name'` → a `.dmg` per Mac architecture, a `-setup.exe`, an `.AppImage` and a `.deb`.
 
 ## Pitfalls
 
