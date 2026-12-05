@@ -31,7 +31,12 @@ export function rootOptions(title: string) {
     title,
     headerLargeTitle: Platform.OS === 'ios',
     headerLargeTitleShadowVisible: false,
-    // Android's title sits at the leading edge, so the wordmark goes to the trailing one.
-    ...(Platform.OS === 'ios' ? { headerLeft: () => <Brand /> } : { headerRight: () => <Brand /> }),
+    // The wordmark is a signature, not a control. On iOS 26 a header item sits on a Liquid Glass
+    // capsule like a button unless it says otherwise, so it goes in as a custom item with that
+    // background hidden. Android's title sits at the leading edge, so there the wordmark goes to the
+    // trailing one, where a header view has no background of its own.
+    ...(Platform.OS === 'ios'
+      ? { unstable_headerLeftItems: () => [{ type: 'custom' as const, element: <Brand />, hidesSharedBackground: true }] }
+      : { headerRight: () => <Brand /> }),
   } as const
 }
